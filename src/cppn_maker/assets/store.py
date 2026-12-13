@@ -125,6 +125,15 @@ class AssetStore:
     def path(self, asset_id: str) -> Path:
         return self._paths[asset_id]
 
+    def remove(self, asset_id: str) -> None:
+        path = self._paths.pop(asset_id, None)
+        if path is not None:
+            path.unlink(missing_ok=True)
+        self._alpha.pop(asset_id, None)
+        self._mean_grey.pop(asset_id, None)
+        for key in [k for k in self._images if k[0] == asset_id]:
+            del self._images[key]
+
     def ids(self) -> list[str]:
         return sorted(self._paths)
 

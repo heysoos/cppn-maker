@@ -1,0 +1,302 @@
+import copy
+import io
+
+import numpy as np
+import pytest
+import torch
+from PIL import Image
+
+from cppn_maker.app.session import CommandError, Session, mask_key, render_key
+from cppn_maker.composite.compositor import composite_region
+from cppn_maker.net.coords import canvas_region
+from cppn_maker.project.file import ProjectError
+
+
+@pytest.fixture
+def session(device, tmp_path):
+    s = Session(device, tmp_path / "work", tmp_path / "home", seed=4)
+    s.apply({"op": "set_net", "id": s.doc.layers[0].id, "props": {"widths": [32, 16, 8], "z_dim": 4}})
+    s.new_history()
+    return s
+
+
+def _png(colour=(200, 30, 30), size=(8, 8), mode="RGB"):
+    buf = io.BytesIO()
+    Image.new(mode, size, colour).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _image(session):
+    region = canvas_region(session.doc.canvas, 60, 40)
+    return composite_region(session.doc, region, session.ctx)
+
+
+def _first(session):
+    return session.doc.layers[0]
+
+
+def test_default_state_shape(device, tmp_path):
+    s = Session(device, tmp_path / "work", tmp_path / "home", seed=4)
+    state = s.state()
+    assert set(state) >= {"doc", "renderKeys", "maskKeys", "undo", "project"}
+    assert state["doc"]["canvas"] == {"width_px": 3000, "height_px": 2000, "dpi": 300.0, "background": None}
+    assert len(state["doc"]["layers"]) == 1 and state["doc"]["layers"][0]["kind"] == "cppn"
+    layer_id = state["doc"]["layers"][0]["id"]
+    assert set(state["renderKeys"]) == {layer_id} and state["maskKeys"] == {layer_id: None}
+    assert state["undo"] == {"canUndo": False, "canRedo": False, "undoLabel": None, "redoLabel": None}
+    assert state["project"] == {"path": None, "name": "Untitled", "dirty": False}
+
+
+@pytest.mark.parametrize(
+    "props",
+    [{"opacity": 0.4}, {"blend": "screen"}, {"visible": False}, {"name": "Glow"}, {"adjust": {"hue": 30.0}}],
+)
+def test_compositor_only_edits_keep_the_render_key(session, props):
+    layer_id = _first(session).id
+    key = session.state()["renderKeys"][layer_id]
+    session.apply({"op": "set_layer", "id": layer_id, "props": props})
+    assert session.state()["renderKeys"][layer_id] == key
+    for name, value in props.items():
+        got = getattr(_first(session), name)
+        assert (got.hue == 30.0) if name == "adjust" else (got == value)
+    assert session.dirty and session.state()["undo"]["canUndo"]
+
+
+def test_edits_that_change_pixels_change_the_render_key(session):
+    layer_id = _first(session).id
+    keys = [session.state()["renderKeys"][layer_id]]
+    for cmd in (
+        {"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 0.3}}},
+        {"op": "set_z", "id": layer_id, "z": [0.1, 0.2, 0.3, 0.4]},
+        {"op": "set_net", "id": layer_id, "props": {"coord_scale": 3.0}},
+        {"op": "set_net", "id": layer_id, "props": {"widths": [16, 8]}},
+        {"op": "reseed", "id": layer_id, "seed": 99},
+    ):
+        session.apply(cmd)
+        keys.append(session.state()["renderKeys"][layer_id])
+    assert len(set(keys)) == len(keys)
+    layer = _first(session)
+    assert layer.transform.tx == 0.3 and layer.transform.scale == 1.0  # nested props merge
+    assert layer.net.seed == 99 and layer.net.widths == [16, 8]
+
+
+def test_mask_has_its_own_key_and_does_not_touch_the_render_key(session):
+    layer_id = _first(session).id
+    asset = session.import_asset(_png(), "mask.png")
+    assert asset["width"] == 8 and asset["hasAlpha"] is False
+    key = session.state()["renderKeys"][layer_id]
+    session.apply({"op": "set_mask", "id": layer_id, "mask": {"asset": asset["id"]}})
+    state = session.state()
+    assert state["renderKeys"][layer_id] == key and state["maskKeys"][layer_id] is not None
+    first = state["maskKeys"][layer_id]
+    session.apply({"op": "set_mask_props", "id": layer_id, "props": {"invert": True, "transform": {"tx": 0.2}}})
+    assert session.state()["maskKeys"][layer_id] != first
+    assert _first(session).mask.invert and _first(session).mask.transform.tx == 0.2
+    session.apply({"op": "set_mask", "id": layer_id, "mask": None})
+    assert session.state()["maskKeys"][layer_id] is None
+
+
+def test_linked_mask_key_follows_the_layer_transform(session):
+    layer = copy.deepcopy(_first(session))
+    from cppn_maker.document.model import Mask
+
+    layer.mask = Mask(asset="a")
+    unlinked = mask_key(layer)
+    layer.transform.tx = 0.5
+    assert mask_key(layer) == unlinked
+    layer.mask.linked = True
+    linked = mask_key(layer)
+    layer.transform.tx = 0.6
+    assert mask_key(layer) != linked
+    assert render_key(layer, 0) != render_key(layer, 1)
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        {"op": "set_net", "id": "L", "props": {"widths": []}},
+        {"op": "set_net", "id": "L", "props": {"nonsense": 1}},
+        {"op": "set_layer", "id": "L", "props": {"transform": {"scale": 0}}},
+        {"op": "set_layer", "id": "L", "props": {"blend": "sparkle"}},
+        {"op": "set_layer", "id": "L", "props": {"wings": True}},
+        {"op": "set_layer", "id": "missing", "props": {"opacity": 0.5}},
+        {"op": "set_z", "id": "L", "z": [0.0]},
+        {"op": "add_image", "asset": "0000000000000000"},
+        {"op": "add_cppn", "preset": "nonsense"},
+        {"op": "move_layer", "id": "L", "index": 7},
+        {"op": "explode"},
+        {"id": "L"},
+    ],
+)
+def test_invalid_commands_change_nothing(session, cmd):
+    cmd = {k: (_first(session).id if v == "L" else v) for k, v in cmd.items()}
+    before = session.state()
+    with pytest.raises(CommandError):
+        session.apply(cmd)
+    assert session.state() == before
+
+
+def test_changing_z_dim_resizes_z(session):
+    session.apply({"op": "set_net", "id": _first(session).id, "props": {"z_dim": 7}})
+    assert len(_first(session).z) == 7 and _first(session).net.z_dim == 7
+
+
+def test_layer_stack_commands(session):
+    base = _first(session).id
+    top = session.apply({"op": "add_cppn", "seed": 11, "preset": "tiny"})
+    assert [l.id for l in session.doc.layers] == [base, top] and session.doc.layers[1].net.seed == 11
+    asset = session.import_asset(_png(), "photo.png")
+    image = session.apply({"op": "add_image", "asset": asset["id"]})
+    assert session.doc.layers[2].kind == "image" and session.doc.layers[2].id == image
+    session.apply({"op": "move_layer", "id": image, "index": 0})
+    assert [l.id for l in session.doc.layers] == [image, base, top]
+    copy_id = session.apply({"op": "duplicate_layer", "id": base})
+    assert [l.id for l in session.doc.layers] == [image, base, copy_id, top]
+    assert session.doc.layers[2].name.endswith("copy")
+    session.apply({"op": "remove_layer", "id": image})
+    assert [l.id for l in session.doc.layers] == [base, copy_id, top]
+    assert set(session.state()["renderKeys"]) == {base, copy_id, top}
+
+
+def test_duplicate_copies_trained_weights(session):
+    base = _first(session)
+    with torch.no_grad():
+        session.ctx.nets.get(base).readout.weight.add_(0.5)
+    copy_id = session.apply({"op": "duplicate_layer", "id": base.id})
+    dup = session.doc.layers[1]
+    a = session.ctx.nets.get(base).state_dict()
+    b = session.ctx.nets.get(dup).state_dict()
+    assert dup.id == copy_id and all(torch.equal(a[k], b[k]) for k in a)
+    assert session.ctx.nets.get(dup) is not session.ctx.nets.get(base)
+
+
+def test_set_canvas(session):
+    session.apply({"op": "set_canvas", "props": {"width_px": 1200, "height_px": 1800, "dpi": 150, "background": "#101010"}})
+    c = session.doc.canvas
+    assert (c.width_px, c.height_px, c.dpi, c.background) == (1200, 1800, 150, "#101010")
+    with pytest.raises(CommandError):
+        session.apply({"op": "set_canvas", "props": {"width_px": 0}})
+
+
+def test_gesture_merges_into_one_undo_step(session):
+    layer_id = _first(session).id
+    for i in range(5):
+        session.apply({"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 0.1 * (i + 1)}}}, gesture="g1")
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"opacity": 0.5}}, gesture="g2")
+    assert session.undo() and _first(session).opacity == 1.0 and _first(session).transform.tx == pytest.approx(0.5)
+    assert session.undo() and _first(session).transform.tx == 0.0
+    assert not session.undo()
+    assert session.redo() and _first(session).transform.tx == pytest.approx(0.5)
+    assert session.state()["undo"]["canRedo"] and session.state()["undo"]["undoLabel"]
+
+
+def test_a_new_command_clears_redo(session):
+    layer_id = _first(session).id
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"opacity": 0.5}})
+    session.undo()
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"opacity": 0.2}})
+    assert not session.redo() and not session.state()["undo"]["canRedo"]
+
+
+@pytest.mark.parametrize(
+    "make_cmd",
+    [
+        lambda s: {"op": "reseed", "id": s.doc.layers[0].id, "seed": 77},
+        lambda s: {"op": "set_net", "id": s.doc.layers[0].id, "props": {"widths": [16, 8]}},
+        lambda s: {"op": "remove_layer", "id": s.doc.layers[0].id},
+        lambda s: {"op": "duplicate_layer", "id": s.doc.layers[0].id},
+        lambda s: {"op": "set_net", "id": s.doc.layers[0].id, "props": {"output": "rgba"}},
+    ],
+)
+def test_undo_and_redo_restore_the_exact_image_including_trained_weights(session, make_cmd):
+    session.apply({"op": "add_cppn", "seed": 5, "preset": "tiny"})
+    session.new_history()
+    with torch.no_grad():  # weights that no seed can reproduce
+        session.ctx.nets.get(session.doc.layers[0]).readout.weight.add_(0.5)
+    before = _image(session)
+    keys_before = session.state()["renderKeys"]
+
+    session.apply(make_cmd(session))
+    after = _image(session)
+    keys_after = session.state()["renderKeys"]
+    assert session.undo()
+    assert (_image(session) - before).abs().max() <= 1e-6
+    restored = session.state()["renderKeys"]
+    # a layer whose weights were swapped back must get a fresh key so the UI re-renders it
+    assert all(restored[k] != keys_after[k] for k in restored if k in keys_after and keys_after[k] != keys_before.get(k))
+    assert session.redo()
+    assert (_image(session) - after).abs().max() <= 1e-6
+    assert session.undo()
+    assert (_image(session) - before).abs().max() <= 1e-6
+
+
+def test_undo_depth_is_capped_at_200(session):
+    layer_id = _first(session).id
+    for i in range(210):
+        session.apply({"op": "set_layer", "id": layer_id, "props": {"opacity": (i % 10) / 10}})
+    assert sum(1 for _ in iter(session.undo, False)) == 200
+
+
+def test_save_and_open_round_trip(session, tmp_path, device):
+    asset = session.import_asset(_png(), "photo.png")
+    session.apply({"op": "add_image", "asset": asset["id"]})
+    session.apply({"op": "set_layer", "id": session.doc.layers[1].id, "props": {"opacity": 0.5}})
+    before = _image(session)
+    with pytest.raises(CommandError):
+        session.save()
+    path = session.save(tmp_path / "p.cppn")
+    assert path == tmp_path / "p.cppn" and not session.dirty
+    assert session.state()["project"] == {"path": str(path), "name": "p.cppn", "dirty": False}
+
+    other = Session(device, tmp_path / "work2", tmp_path / "home2", seed=1)
+    other.open(path)
+    assert (_image(other) - before).abs().max() <= 1e-6
+    assert not other.dirty and not other.state()["undo"]["canUndo"] and other.path == path
+    other.apply({"op": "set_layer", "id": other.doc.layers[0].id, "props": {"opacity": 0.5}})
+    assert other.save() == path and not other.dirty
+    with pytest.raises(ProjectError):
+        other.open(tmp_path / "missing.cppn")
+
+
+def test_new_resets_document_history_and_path(session, tmp_path):
+    session.save(tmp_path / "p.cppn")
+    session.apply({"op": "set_layer", "id": _first(session).id, "props": {"opacity": 0.5}})
+    session.new(1200, 800, 150.0, "#ffffff")
+    state = session.state()
+    assert state["doc"]["canvas"] == {"width_px": 1200, "height_px": 800, "dpi": 150.0, "background": "#ffffff"}
+    assert len(state["doc"]["layers"]) == 1 and state["project"] == {"path": None, "name": "Untitled", "dirty": False}
+    assert not state["undo"]["canUndo"]
+
+
+def test_import_rejects_files_that_are_not_images(session):
+    with pytest.raises(CommandError):
+        session.import_asset(b"definitely not an image", "notes.png")
+    assert session.ctx.assets.ids() == []
+
+
+def test_autosave_and_recovery(session, tmp_path, device):
+    assert session.autosave() is None  # nothing unsaved
+    session.apply({"op": "set_layer", "id": _first(session).id, "props": {"opacity": 0.25}})
+    before = _image(session)
+    recovery = session.autosave()
+    assert recovery is not None and recovery.is_file()
+
+    crashed = Session(device, tmp_path / "work2", tmp_path / "home", seed=9)  # same home, as after a crash
+    info = crashed.state()["recovery"]
+    assert info["name"] == "Untitled" and info["savedAt"]
+    crashed.recover(True)
+    assert (_image(crashed) - before).abs().max() <= 1e-6
+    assert crashed.dirty and "recovery" not in crashed.state() and not recovery.exists()
+
+    session.apply({"op": "set_layer", "id": _first(session).id, "props": {"opacity": 0.5}})
+    session.autosave()
+    declined = Session(device, tmp_path / "work3", tmp_path / "home", seed=9)
+    declined.recover(False)
+    assert "recovery" not in declined.state() and not recovery.exists()
+
+
+def test_saving_removes_the_recovery_file(session, tmp_path):
+    session.apply({"op": "set_layer", "id": _first(session).id, "props": {"opacity": 0.25}})
+    recovery = session.autosave()
+    session.save(tmp_path / "p.cppn")
+    assert not recovery.exists()

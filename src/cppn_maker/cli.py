@@ -15,18 +15,16 @@ import tempfile
 import time
 from pathlib import Path
 
-import numpy as np
 import torch
 
 from .assets.store import AssetStore
-from .composite.compositor import composite_region, flatten
+from .composite.compositor import thumbnail
 from .device import get_device
 from .document.model import CPPNLayer
 from .document.serialize import DocumentError, validate
 from .export.export import export_document, export_layers
 from .export.options import FORMATS, SUPERSAMPLES, ExportOptions, size_from_print
 from .factory import random_document
-from .net.coords import canvas_region
 from .net.cppn import NetRegistry
 from .net.presets import PRESETS
 from .project.file import ProjectError, load_project, save_project
@@ -36,21 +34,13 @@ from .render.layer import RenderContext
 USER_ERRORS = (ProjectError, DocumentError, ValueError, FileNotFoundError)
 
 
-def _thumbnail(doc, ctx: RenderContext, long_side: int = 256) -> np.ndarray:
-    c = doc.canvas
-    scale = long_side / max(c.width_px, c.height_px)
-    w, h = max(1, round(c.width_px * scale)), max(1, round(c.height_px * scale))
-    rgb = flatten(composite_region(doc, canvas_region(c, w, h), ctx), c.background)
-    return torch.round(rgb.clamp(0, 1) * 255).cpu().numpy().astype(np.uint8)
-
-
 def _cmd_new(args) -> None:
     doc = random_document(args.width, args.height, args.layers, args.seed, dpi=args.dpi, preset=args.preset)
     validate(doc)
     device = get_device()
     with tempfile.TemporaryDirectory() as work:
         ctx = RenderContext(device, AssetStore(Path(work)), NetRegistry(device))
-        save_project(Path(args.path), doc, ctx.nets, ctx.assets, thumb=_thumbnail(doc, ctx))
+        save_project(Path(args.path), doc, ctx.nets, ctx.assets, thumb=thumbnail(doc, ctx))
     print(f"created {args.path}: {args.width} x {args.height} px, {args.layers} layer(s), seed {args.seed}")
 
 

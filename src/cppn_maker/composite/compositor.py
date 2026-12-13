@@ -68,6 +68,17 @@ def composite_region(
     return torch.cat([cb, ab], dim=-1)
 
 
+def thumbnail(doc: Document, ctx: RenderContext, long_side: int = 256):
+    """(h, w, 3) uint8 numpy preview of the flattened document."""
+    from ..net.coords import canvas_region
+
+    c = doc.canvas
+    scale = long_side / max(c.width_px, c.height_px)
+    w, h = max(1, round(c.width_px * scale)), max(1, round(c.height_px * scale))
+    rgb = flatten(composite_region(doc, canvas_region(c, w, h), ctx), c.background)
+    return torch.round(rgb.clamp(0, 1) * 255).cpu().numpy().astype("uint8")
+
+
 def flatten(rgba: torch.Tensor, background: str | None) -> torch.Tensor:
     """(H, W, 4) -> (H, W, 3) over the background colour; None means white."""
     bg = torch.tensor(parse_hex(background) if background else (1.0, 1.0, 1.0), dtype=rgba.dtype, device=rgba.device)

@@ -1,0 +1,430 @@
+"""The editing session: the document, its weights, undo history and project file.
+
+Everything the UI can do to a document goes through `Session.apply`. A command is applied to a
+copy of the document, validated, and only then swapped in, so a bad command changes nothing.
+"""
+
+from __future__ import annotations
+
+import copy
+import dataclasses
+import hashlib
+import json
+import secrets
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import torch
+
+from ..assets.store import AssetStore, decode_image
+from ..composite.compositor import thumbnail
+from ..document.model import (
+    Canvas,
+    CPPNLayer,
+    Document,
+    ImageInputSpec,
+    Layer,
+    Mask,
+    NetworkSpec,
+    Transform,
+    WarpSpec,
+    new_id,
+)
+from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
+from ..factory import new_cppn_layer, new_image_layer
+from ..net.cppn import NetRegistry, seeded_z, shape_signature
+from ..net.presets import PRESETS
+from ..project.file import load_project, save_project
+from ..render.layer import RenderContext
+
+UNDO_DEPTH = 200
+_NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
+_LAYER_LABELS = {
+    "name": "Rename layer",
+    "visible": "Show or hide layer",
+    "opacity": "Change opacity",
+    "blend": "Change blend mode",
+    "transform": "Transform layer",
+    "adjust": "Adjust colour",
+}
+
+
+class CommandError(ValueError):
+    pass
+
+
+def _digest(payload) -> str:
+    return hashlib.sha1(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def render_key(layer: Layer, weights_version: int) -> str:
+    """Changes exactly when the layer's raster (before mask, opacity and adjustments) would change."""
+    transform = dataclasses.asdict(layer.transform)
+    if isinstance(layer, CPPNLayer):
+        return _digest(["cppn", dataclasses.asdict(layer.net), layer.z, transform, weights_version])
+    return _digest(["image", layer.asset, transform])
+
+
+def mask_key(layer: Layer) -> str | None:
+    if layer.mask is None:
+        return None
+    return _digest([dataclasses.asdict(layer.mask), dataclasses.asdict(layer.transform) if layer.mask.linked else None])
+
+
+@dataclass
+class _Entry:
+    label: str
+    before: str
+    after: str
+    before_weights: dict = field(default_factory=dict)
+    after_weights: dict = field(default_factory=dict)
+    gesture: str | None = None
+
+
+def _find(doc: Document, layer_id) -> Layer:
+    for layer in doc.layers:
+        if layer.id == layer_id:
+            return layer
+    raise CommandError(f"no layer with id {layer_id!r}")
+
+
+def _merge(obj, props: dict) -> None:
+    for key, value in props.items():
+        if not hasattr(obj, key):
+            raise CommandError(f"unknown property {key!r}")
+        setattr(obj, key, value)
+
+
+class Session:
+    def __init__(self, device, workdir: Path, home: Path, seed: int | None = None):
+        self.device = torch.device(device)
+        self.workdir = Path(workdir)
+        self.home = Path(home)
+        self._projects_opened = 0
+        self.ctx = RenderContext(self.device, AssetStore(self.workdir / "assets"), NetRegistry(self.device))
+        self.doc = Document(Canvas(3000, 2000, 300.0), [new_cppn_layer("Layer 1", self._seed(seed))])
+        self.path: Path | None = None
+        self.dirty = False
+        self._undo: list[_Entry] = []
+        self._redo: list[_Entry] = []
+        self._weights_version: dict[str, int] = {}
+        self._recovery = self._read_recovery_meta()
+
+    # ------------------------------------------------------------------ state
+
+    @staticmethod
+    def _seed(seed: int | None) -> int:
+        return secrets.randbelow(1_000_000) if seed is None else int(seed)
+
+    def state(self) -> dict:
+        state = {
+            "doc": json.loads(doc_to_json(self.doc)),
+            "renderKeys": {l.id: render_key(l, self._weights_version.get(l.id, 0)) for l in self.doc.layers},
+            "maskKeys": {l.id: mask_key(l) for l in self.doc.layers},
+            "undo": {
+                "canUndo": bool(self._undo),
+                "canRedo": bool(self._redo),
+                "undoLabel": self._undo[-1].label if self._undo else None,
+                "redoLabel": self._redo[-1].label if self._redo else None,
+            },
+            "project": {
+                "path": str(self.path) if self.path else None,
+                "name": self.path.name if self.path else "Untitled",
+                "dirty": self.dirty,
+            },
+        }
+        if self._recovery is not None:
+            state["recovery"] = {"name": self._recovery["name"], "savedAt": self._recovery["savedAt"]}
+        return state
+
+    def new_history(self) -> None:
+        """Forget undo/redo and mark the document clean."""
+        self._undo.clear()
+        self._redo.clear()
+        self.dirty = False
+
+    # --------------------------------------------------------------- commands
+
+    def apply(self, cmd: dict, gesture: str | None = None) -> str | None:
+        """Apply one command. Returns the id of a layer it created, if any. Raises CommandError."""
+        if not isinstance(cmd, dict) or "op" not in cmd:
+            raise CommandError("a command needs an 'op'")
+        handler = getattr(self, f"_op_{cmd['op']}", None)
+        if handler is None:
+            raise CommandError(f"unknown command {cmd['op']!r}")
+        before = doc_to_json(self.doc)
+        new_doc = doc_from_json(before)
+        try:
+            label, created, copy_from = handler(new_doc, cmd)
+            validate(new_doc)
+            missing = referenced_assets(new_doc) - set(self.ctx.assets.ids())
+            if missing:
+                raise CommandError(f"image {sorted(missing)[0]} has not been imported")
+        except CommandError:
+            raise
+        except DocumentError as e:
+            raise CommandError(str(e)) from e
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+            raise CommandError(f"bad command: {e}") from e
+        self._commit(new_doc, before, label, gesture, copy_from)
+        return created
+
+    def _clone_state(self, layer: CPPNLayer) -> dict:
+        return {k: v.detach().cpu().clone() for k, v in self.ctx.nets.get(layer).state_dict().items()}
+
+    def _bump(self, layer_id: str) -> None:
+        self._weights_version[layer_id] = self._weights_version.get(layer_id, 0) + 1
+
+    def _commit(self, new_doc: Document, before: str, label: str, gesture: str | None, copy_from: dict) -> None:
+        old = {l.id: l for l in self.doc.layers if isinstance(l, CPPNLayer)}
+        new = {l.id: l for l in new_doc.layers if isinstance(l, CPPNLayer)}
+        changed = {
+            i
+            for i in old.keys() | new.keys()
+            if i not in old or i not in new or shape_signature(old[i].net) != shape_signature(new[i].net)
+        }
+        before_weights = {i: self._clone_state(old[i]) for i in changed if i in old}
+        copies = {new_id_: self._clone_state(old[src]) for new_id_, src in copy_from.items()}
+
+        self.doc = new_doc
+        for i in changed:
+            self.ctx.nets.drop(i)  # rebuilt from the seed on first use unless loaded below
+        for new_id_, state in copies.items():
+            self.ctx.nets.load_state(new[new_id_], state)
+        after_weights = {i: self._clone_state(new[i]) for i in changed if i in new}
+        for i in changed:
+            self._bump(i)
+
+        last = self._undo[-1] if self._undo else None
+        if gesture is not None and last is not None and last.gesture == gesture:
+            last.after = doc_to_json(new_doc)
+            last.after_weights.update(after_weights)
+            for i, state in before_weights.items():
+                last.before_weights.setdefault(i, state)
+        else:
+            self._undo.append(_Entry(label, before, doc_to_json(new_doc), before_weights, after_weights, gesture))
+            del self._undo[:-UNDO_DEPTH]
+        self._redo.clear()
+        self.dirty = True
+
+    def _restore(self, doc_json: str, weights: dict, touched: set[str]) -> None:
+        self.doc = doc_from_json(doc_json)
+        layers = {l.id: l for l in self.doc.layers}
+        for i in touched:
+            self.ctx.nets.drop(i)
+            if i in weights:
+                self.ctx.nets.load_state(layers[i], weights[i])
+            self._bump(i)
+        self.dirty = True
+
+    def undo(self) -> bool:
+        if not self._undo:
+            return False
+        entry = self._undo.pop()
+        self._restore(entry.before, entry.before_weights, entry.before_weights.keys() | entry.after_weights.keys())
+        self._redo.append(entry)
+        return True
+
+    def redo(self) -> bool:
+        if not self._redo:
+            return False
+        entry = self._redo.pop()
+        self._restore(entry.after, entry.after_weights, entry.before_weights.keys() | entry.after_weights.keys())
+        self._undo.append(entry)
+        return True
+
+    # Each handler mutates `doc` (a copy) and returns (undo label, created layer id, {new id: id to copy weights from}).
+
+    def _op_set_layer(self, doc, cmd):
+        layer, props = _find(doc, cmd["id"]), cmd["props"]
+        for key, value in props.items():
+            if key not in _LAYER_LABELS:
+                raise CommandError(f"unknown layer property {key!r}")
+            if key in ("transform", "adjust"):
+                _merge(getattr(layer, key), value)
+            else:
+                setattr(layer, key, value)
+        label = _LAYER_LABELS[next(iter(props))] if len(props) == 1 else "Edit layer"
+        return label, None, {}
+
+    def _op_set_net(self, doc, cmd):
+        layer = _find(doc, cmd["id"])
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("only CPPN layers have a network")
+        for key, value in cmd["props"].items():
+            if key not in _NET_FIELDS:
+                raise CommandError(f"unknown network setting {key!r}")
+            if key == "widths":
+                value = [int(w) for w in value]
+            elif key in ("z_dim", "fourier_dim"):
+                value = int(value)
+            elif key == "warps":
+                value = [WarpSpec(**w) for w in value]
+            elif key == "image_inputs":
+                value = [ImageInputSpec(**i) for i in value]
+            elif key == "gradient":
+                value = [(float(pos), str(colour)) for pos, colour in value]
+            setattr(layer.net, key, value)
+        if len(layer.z) != layer.net.z_dim and layer.net.z_dim >= 1:
+            layer.z = seeded_z(layer.net.seed, layer.net.z_dim)
+        return "Edit network", None, {}
+
+    def _op_reseed(self, doc, cmd):
+        layer = _find(doc, cmd["id"])
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("only CPPN layers have a seed")
+        layer.net.seed = int(cmd["seed"])
+        layer.z = seeded_z(layer.net.seed, layer.net.z_dim)
+        return "New seed", None, {}
+
+    def _op_set_z(self, doc, cmd):
+        layer = _find(doc, cmd["id"])
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("only CPPN layers have a latent vector")
+        layer.z = [float(v) for v in cmd["z"]]
+        return "Change latent", None, {}
+
+    def _op_set_mask(self, doc, cmd):
+        layer, mask = _find(doc, cmd["id"]), cmd["mask"]
+        if mask is None:
+            layer.mask = None
+            return "Remove mask", None, {}
+        mask = dict(mask)
+        transform = Transform(**mask.pop("transform", {}))
+        layer.mask = Mask(transform=transform, **mask)
+        return "Set mask", None, {}
+
+    def _op_set_mask_props(self, doc, cmd):
+        layer = _find(doc, cmd["id"])
+        if layer.mask is None:
+            raise CommandError("this layer has no mask")
+        props = dict(cmd["props"])
+        _merge(layer.mask.transform, props.pop("transform", {}))
+        _merge(layer.mask, props)
+        return "Edit mask", None, {}
+
+    def _op_add_cppn(self, doc, cmd):
+        preset = cmd.get("preset", "default")
+        if preset not in PRESETS:
+            raise CommandError(f"unknown preset {preset!r}")
+        layer = new_cppn_layer(f"Layer {len(doc.layers) + 1}", self._seed(cmd.get("seed")), widths=list(PRESETS[preset]))
+        doc.layers.append(layer)
+        return "Add layer", layer.id, {}
+
+    def _op_add_image(self, doc, cmd):
+        layer = new_image_layer(f"Image {len(doc.layers) + 1}", cmd["asset"])
+        doc.layers.append(layer)
+        return "Add image", layer.id, {}
+
+    def _op_remove_layer(self, doc, cmd):
+        doc.layers.remove(_find(doc, cmd["id"]))
+        return "Delete layer", None, {}
+
+    def _op_duplicate_layer(self, doc, cmd):
+        source = _find(doc, cmd["id"])
+        dup = copy.deepcopy(source)
+        dup.id, dup.name = new_id(), f"{source.name} copy"
+        doc.layers.insert(doc.layers.index(source) + 1, dup)
+        return "Duplicate layer", dup.id, ({dup.id: source.id} if isinstance(source, CPPNLayer) else {})
+
+    def _op_move_layer(self, doc, cmd):
+        layer, index = _find(doc, cmd["id"]), int(cmd["index"])
+        if not 0 <= index < len(doc.layers):
+            raise CommandError(f"layer position {index} is out of range")
+        doc.layers.remove(layer)
+        doc.layers.insert(index, layer)
+        return "Reorder layers", None, {}
+
+    def _op_set_canvas(self, doc, cmd):
+        for key, value in cmd["props"].items():
+            if key not in ("width_px", "height_px", "dpi", "background"):
+                raise CommandError(f"unknown canvas property {key!r}")
+            setattr(doc.canvas, key, int(value) if key in ("width_px", "height_px") else value)
+        return "Change canvas", None, {}
+
+    # ------------------------------------------------------------------ files
+
+    def import_asset(self, data: bytes, name: str) -> dict:
+        known = set(self.ctx.assets.ids())
+        asset_id = self.ctx.assets.add_bytes(data, Path(name).suffix or ".png")
+        try:
+            width, height = self.ctx.assets.size(asset_id)
+        except Exception as e:
+            if asset_id not in known:
+                self.ctx.assets.remove(asset_id)
+            raise CommandError(f"{name} could not be read as an image") from e
+        return {"id": asset_id, "width": width, "height": height, "hasAlpha": self.ctx.assets.has_alpha(asset_id)}
+
+    def new(self, width: int, height: int, dpi: float, background: str | None = None) -> None:
+        doc = Document(Canvas(int(width), int(height), float(dpi), background), [new_cppn_layer("Layer 1", self._seed(None))])
+        try:
+            validate(doc)
+        except DocumentError as e:
+            raise CommandError(str(e)) from e
+        self.doc = doc
+        self.ctx = RenderContext(self.device, self.ctx.assets, NetRegistry(self.device), self.ctx.chunk_px)
+        self.path = None
+        self._weights_version.clear()
+        self.new_history()
+
+    def open(self, path: Path) -> None:
+        self._projects_opened += 1
+        doc, nets, assets = load_project(Path(path), self.device, self.workdir / f"project-{self._projects_opened}")
+        self.doc = doc
+        self.ctx = RenderContext(self.device, assets, nets, self.ctx.chunk_px)
+        self.path = Path(path)
+        # keep versions moving forward so keys never repeat an earlier document's
+        self._weights_version = {l.id: self._weights_version.get(l.id, 0) + 1 for l in doc.layers}
+        self.new_history()
+
+    def save(self, path: Path | None = None) -> Path:
+        target = Path(path) if path is not None else self.path
+        if target is None:
+            raise CommandError("this project has not been saved yet; choose where to save it")
+        save_project(target, self.doc, self.ctx.nets, self.ctx.assets, thumb=thumbnail(self.doc, self.ctx))
+        self.path = target
+        self.dirty = False
+        self._discard_recovery()
+        return target
+
+    # --------------------------------------------------------------- recovery
+
+    @property
+    def _recovery_file(self) -> Path:
+        return self.home / "recovery" / "recovery.cppn"
+
+    def _read_recovery_meta(self) -> dict | None:
+        try:
+            meta = json.loads(self._recovery_file.with_suffix(".json").read_text())
+        except (OSError, ValueError):
+            return None
+        return meta if self._recovery_file.is_file() else None
+
+    def _discard_recovery(self) -> None:
+        self._recovery_file.unlink(missing_ok=True)
+        self._recovery_file.with_suffix(".json").unlink(missing_ok=True)
+
+    def autosave(self) -> Path | None:
+        """Write the recovery file if there are unsaved changes (never over an unanswered recovery)."""
+        if not self.dirty or self._recovery is not None:
+            return None
+        save_project(self._recovery_file, self.doc, self.ctx.nets, self.ctx.assets)
+        meta = {
+            "name": self.path.name if self.path else "Untitled",
+            "path": str(self.path) if self.path else None,
+            "savedAt": datetime.now().isoformat(timespec="seconds"),
+        }
+        self._recovery_file.with_suffix(".json").write_text(json.dumps(meta))
+        return self._recovery_file
+
+    def recovery_info(self) -> dict | None:
+        return self._recovery
+
+    def recover(self, accept: bool) -> None:
+        meta, self._recovery = self._recovery, None
+        if accept and meta is not None:
+            self.open(self._recovery_file)
+            self.path = Path(meta["path"]) if meta.get("path") else None
+            self.dirty = True
+        self._discard_recovery()
