@@ -71,13 +71,6 @@ class Mask:
 
 
 @dataclass
-class WarpSpec:
-    source: str  # "x" | "y" | "r"
-    fn: str  # "abs" | "sin" | "cos"
-    frequency: float = 1.0
-
-
-@dataclass
 class ImageInputSpec:
     asset: str
     gain: float = 1.0
@@ -92,10 +85,9 @@ class NetworkSpec:
     fourier: bool = False
     fourier_dim: int = 128
     fourier_scale: float = 3.0
-    use_x: bool = True
-    use_y: bool = True
-    use_r: bool = True
-    warps: list[WarpSpec] = field(default_factory=list)
+    # What the network is fed: 1 to 8 expressions over x, y, r (radius) and a (angle); see net/expr.py.
+    inputs: list[str] = field(default_factory=lambda: ["x", "y", "r"])
+    normalize_inputs: bool = False  # map each expression to [-1, 1] over the unit square first
     image_inputs: list[ImageInputSpec] = field(default_factory=list)
     coord_scale: float = 2.0
     z_dim: int = 16

@@ -367,7 +367,7 @@ class Engine:
                     candidate.net.seed = secrets.randbelow(1_000_000)
                     candidate.z = seeded_z(candidate.net.seed, candidate.net.z_dim)
                 else:
-                    noise = torch.randn(candidate.net.z_dim) * Z_JITTER
+                    noise = torch.randn(candidate.net.z_dim) * min(5.0, max(0.0, float(msg.get("scale", Z_JITTER))))
                     candidate.z = [float(a + b) for a, b in zip(layer.z, noise.tolist())]
                 candidates.append(candidate)
             conn.send(

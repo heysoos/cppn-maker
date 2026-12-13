@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from cppn_maker.document.model import CPPNLayer, ImageInputSpec, NetworkSpec, WarpSpec, new_id
+from cppn_maker.document.model import CPPNLayer, ImageInputSpec, NetworkSpec, new_id
 from cppn_maker.net.cppn import (
     NetRegistry,
     build_network,
@@ -24,13 +24,9 @@ def _run(spec, device, n=500):
         return net(x, z)
 
 
-def test_n_inputs_counts_enabled_coords_warps_and_images():
-    spec = NetworkSpec(
-        use_r=False,
-        warps=[WarpSpec(source="x", fn="abs"), WarpSpec(source="r", fn="cos", frequency=2.0)],
-        image_inputs=[ImageInputSpec(asset="a")],
-    )
-    assert n_inputs(spec) == 2 + 2 + 1
+def test_n_inputs_counts_expressions_and_images():
+    spec = NetworkSpec(inputs=["x", "y", "abs(x)", "cos(2*r)"], image_inputs=[ImageInputSpec(asset="a")])
+    assert n_inputs(spec) == 4 + 1
 
 
 @pytest.mark.parametrize("output, c", [("rgb", 3), ("hsv", 3), ("mono", 1), ("rgba", 4)])
@@ -133,7 +129,7 @@ def test_shape_signature_tracks_shape_fields_only():
     assert shape_signature(base) != shape_signature(NetworkSpec(**SMALL, seed=1))
     assert shape_signature(base) != shape_signature(NetworkSpec(widths=[32, 16], z_dim=4))
     assert shape_signature(base) != shape_signature(NetworkSpec(**SMALL, output="rgba"))
-    assert shape_signature(base) != shape_signature(NetworkSpec(**SMALL, use_r=False))
+    assert shape_signature(base) != shape_signature(NetworkSpec(**SMALL, inputs=["x", "y"]))
 
 
 def test_registry_builds_once_rebuilds_on_shape_change_and_restores_state(device):

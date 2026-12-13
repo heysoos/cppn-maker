@@ -30,7 +30,6 @@ from ..document.model import (
     Objective,
     TrainSpec,
     Transform,
-    WarpSpec,
     new_id,
 )
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
@@ -352,8 +351,8 @@ class Session:
                 value = [int(w) for w in value]
             elif key in ("z_dim", "fourier_dim"):
                 value = int(value)
-            elif key == "warps":
-                value = [WarpSpec(**w) for w in value]
+            elif key == "inputs":
+                value = [str(s) for s in value]
             elif key == "image_inputs":
                 value = [ImageInputSpec(**i) for i in value]
             elif key == "gradient":

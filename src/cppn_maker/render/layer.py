@@ -11,6 +11,7 @@ from ..assets.sample import image_extent, sample_image
 from ..assets.store import AssetStore
 from ..color import parse_hex
 from ..document.model import Canvas, CPPNLayer, ImageLayer, Layer, NetworkSpec
+from ..net import expr
 from ..net.coords import Region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import NetRegistry
 
@@ -32,22 +33,17 @@ class RenderCancelled(Exception):
 def build_inputs(spec: NetworkSpec, lxy: torch.Tensor, ctx: RenderContext, canvas_aspect: float, px_size: float) -> torch.Tensor:
     """Layer-space coords (N, 2) -> network inputs (N, n_inputs).
 
-    Column order: x, y, r (each if enabled), warps in list order, image inputs in list order.
+    Column order: the input expressions in list order, then image inputs in list order.
     """
     p = spec.coord_scale * lxy
     x, y = p[:, 0], p[:, 1]
-    r = torch.sqrt(x * x + y * y)
-    sources = {"x": x, "y": y, "r": r}
-    cols = [sources[k] for k, on in (("x", spec.use_x), ("y", spec.use_y), ("r", spec.use_r)) if on]
-
-    for warp in spec.warps:
-        src = sources[warp.source]
-        if warp.fn == "abs":
-            cols.append(src.abs())
-        elif warp.fn == "sin":
-            cols.append(torch.sin(warp.frequency * src))
-        else:
-            cols.append(torch.cos(warp.frequency * src))
+    cols = []
+    for source in spec.inputs:
+        value = expr.evaluate(source, x, y)
+        if spec.normalize_inputs:
+            mid, half = expr.value_range(source)
+            value = (value - mid) / half
+        cols.append(value)
 
     for image_input in spec.image_inputs:
         # Images are placed in unscaled layer space, like image layers, so they line up with the canvas.

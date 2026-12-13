@@ -7,6 +7,7 @@ import json
 import math
 
 from ..color import parse_hex
+from ..net import expr
 from .model import (
     BLEND_MODE_NAMES,
     Canvas,
@@ -21,16 +22,14 @@ from .model import (
     Objective,
     TrainSpec,
     Transform,
-    WarpSpec,
 )
 
 # 2: CPPN layers carry training settings (`train`) and `trained_steps`.
-SCHEMA_VERSION = 2
+# 3: network inputs are expressions (`inputs`, `normalize_inputs`) instead of x/y/r switches and warps.
+SCHEMA_VERSION = 3
 
 ACTIVATIONS = ("tanh", "sine")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
-WARP_SOURCES = ("x", "y", "r")
-WARP_FNS = ("abs", "sin", "cos")
 MASK_CHANNELS = ("alpha", "luma")
 OBJECTIVE_KINDS = ("image", "style", "spectral", "text")
 IMAGE_METRICS = ("mse", "luma", "ssim")
@@ -58,11 +57,27 @@ def _mask(d: dict | None) -> Mask | None:
     return Mask(**{**d, "transform": Transform(**d["transform"])})
 
 
+def _number(value: float) -> str:
+    return str(int(value)) if float(value).is_integer() else repr(float(value))
+
+
+def _legacy_inputs(d: dict) -> list[str]:
+    """Schema 1-2 inputs (x/y/r switches, then warps) as the same expressions, in the same order."""
+    inputs = [name for name in ("x", "y", "r") if d.pop(f"use_{name}", True)]
+    for warp in d.pop("warps", []):
+        source, fn = warp["source"], warp["fn"]
+        inputs.append(f"abs({source})" if fn == "abs" else f"{fn}({_number(warp.get('frequency', 1.0))}*{source})")
+    return inputs
+
+
 def _net(d: dict) -> NetworkSpec:
+    d = dict(d)
+    if "inputs" not in d:
+        d["inputs"] = _legacy_inputs(d)
     return NetworkSpec(
         **{
             **d,
-            "warps": [WarpSpec(**w) for w in d["warps"]],
+            "inputs": [str(s) for s in d["inputs"]],
             "image_inputs": [ImageInputSpec(**i) for i in d["image_inputs"]],
             "gradient": [(float(pos), str(colour)) for pos, colour in d["gradient"]],
         }
@@ -156,13 +171,18 @@ def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
         not _finite(spec.first_omega0, spec.hidden_omega0) or spec.first_omega0 <= 0 or spec.hidden_omega0 <= 0
     ):
         fail("omega values must be numbers greater than 0")
-    if any(not _finite(w.frequency) for w in spec.warps) or any(not _finite(i.gain) for i in spec.image_inputs):
-        fail("warp frequencies and image input gains must be finite numbers")
-    if not (spec.use_x or spec.use_y or spec.use_r or spec.warps or spec.image_inputs):
-        fail("no inputs are enabled; turn on x, y or r, or add a warp or image input")
-    for warp in spec.warps:
-        if warp.source not in WARP_SOURCES or warp.fn not in WARP_FNS:
-            fail(f"warp must use a source in {WARP_SOURCES} and a fn in {WARP_FNS}, got {warp.source!r}/{warp.fn!r}")
+    if any(not _finite(i.gain) for i in spec.image_inputs):
+        fail("image input gains must be finite numbers")
+    if not isinstance(spec.inputs, list) or not all(isinstance(s, str) for s in spec.inputs):
+        fail("inputs must be a list of expressions")
+    if not spec.inputs and not spec.image_inputs:
+        fail("the network needs at least one input")
+    if len(spec.inputs) > expr.MAX_INPUTS:
+        fail(f"at most {expr.MAX_INPUTS} input expressions")
+    for i, source in enumerate(spec.inputs):
+        problem = expr.check(source)
+        if problem:
+            fail(f"input {i + 1} ({source!r}): {problem}")
     if not _finite(spec.coord_scale) or spec.coord_scale <= 0:
         fail("coord_scale must be a number greater than 0")
     if not _finite(spec.z_scale):

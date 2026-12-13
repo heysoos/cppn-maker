@@ -26,6 +26,10 @@
   --c-series-4: #b8325c;
   --c-series-5: #6a4bb8;
   --c-series-6: #8a8200;
+  --c-group-spatial: #6f675f;
+  --c-group-dynamic: #3f8a3d;
+  --c-group-smooth: #b85a1c;
+  --c-group-discrete: #2a70a8;
   --c-scrim: rgba(60, 60, 60, 0.45);
   --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.22);
 }

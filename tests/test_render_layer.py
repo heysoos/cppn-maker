@@ -92,8 +92,7 @@ def test_scaling_the_layer_up_zooms_into_the_pattern(ctx):
 
 
 def test_build_inputs_order_and_values(ctx):
-    spec = NetworkSpec(widths=[8], z_dim=2, coord_scale=2.0, use_y=False)
-    spec.warps = []
+    spec = NetworkSpec(widths=[8], z_dim=2, coord_scale=2.0, inputs=["x", "r"])
     lxy = torch.tensor([[0.5, 1.0], [-1.5, 2.0]], device=ctx.device)
     out = build_inputs(spec, lxy, ctx, 1.0, 0.01)
     assert out.shape == (2, 2)
@@ -101,14 +100,14 @@ def test_build_inputs_order_and_values(ctx):
     assert out[1].tolist() == pytest.approx([-3.0, (9.0 + 16.0) ** 0.5])
 
 
-def test_build_inputs_warps(ctx):
-    from cppn_maker.document.model import WarpSpec
-
-    spec = NetworkSpec(widths=[8], z_dim=2, coord_scale=1.0, use_x=False, use_y=False, use_r=False)
-    spec.warps = [WarpSpec("x", "abs"), WarpSpec("y", "sin", 2.0), WarpSpec("r", "cos", 0.5)]
+def test_build_inputs_expressions_and_normalisation(ctx):
+    spec = NetworkSpec(widths=[8], z_dim=2, coord_scale=1.0, inputs=["abs(x)", "sin(2*y)", "cos(0.5*r)"])
     lxy = torch.tensor([[-3.0, 4.0]], device=ctx.device)
     out = build_inputs(spec, lxy, ctx, 1.0, 0.01)
     assert out[0].tolist() == pytest.approx([3.0, float(np.sin(8.0)), float(np.cos(2.5))], abs=1e-5)
+    spec = NetworkSpec(widths=[8], z_dim=2, coord_scale=1.0, inputs=["x*3 + 5"], normalize_inputs=True)
+    edges = build_inputs(spec, torch.tensor([[-1.0, 0.0], [1.0, 0.0], [0.0, 0.0]], device=ctx.device), ctx, 1.0, 0.01)
+    assert edges[:, 0].tolist() == pytest.approx([-1.0, 1.0, 0.0], abs=1e-5)  # mapped to [-1, 1] over the unit square
 
 
 def test_output_modes(ctx):

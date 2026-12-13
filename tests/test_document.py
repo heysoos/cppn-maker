@@ -11,7 +11,6 @@ from cppn_maker.document.model import (
     Mask,
     NetworkSpec,
     Transform,
-    WarpSpec,
     new_id,
 )
 from cppn_maker.document.serialize import (
@@ -35,7 +34,8 @@ def _doc() -> Document:
 
 def _doc_with_cppn_and_image_and_mask() -> Document:
     cppn = _cppn(
-        warps=[WarpSpec(source="x", fn="sin", frequency=3.0)],
+        inputs=["x", "y", "sin(3*x)"],
+        normalize_inputs=True,
         image_inputs=[ImageInputSpec(asset="in1", gain=0.5)],
         output="mono",
         gradient=[(0.0, "#000000"), (0.5, "#ff8800"), (1.0, "#ffffff")],
@@ -56,9 +56,9 @@ def test_json_roundtrip_is_lossless():
 
 def test_schema_newer_than_supported_is_rejected():
     text = doc_to_json(_doc())
-    assert '"schema": 2' in text
+    assert '"schema": 3' in text
     with pytest.raises(ProjectVersionError):
-        doc_from_json(text.replace('"schema": 2', '"schema": 99'))
+        doc_from_json(text.replace('"schema": 3', '"schema": 99'))
 
 
 def test_defaults_are_not_shared_between_instances():
@@ -82,7 +82,9 @@ def test_blend_mode_names_are_the_seventeen_from_the_design():
     [
         (lambda d: setattr(d.layers[0].net, "widths", []), "widths"),
         (lambda d: setattr(d.layers[0].net, "widths", [32, 0]), "widths"),
-        (lambda d: [setattr(d.layers[0].net, k, False) for k in ("use_x", "use_y", "use_r")], "inputs"),
+        (lambda d: setattr(d.layers[0].net, "inputs", []), "input"),
+        (lambda d: setattr(d.layers[0].net, "inputs", ["x"] * 9), "input"),
+        (lambda d: setattr(d.layers[0].net, "inputs", ["x", "sin("]), "input 2"),
         (lambda d: setattr(d.layers[0].transform, "scale", 0.0), "scale"),
         (lambda d: setattr(d.layers[0].net, "coord_scale", -1.0), "coord_scale"),
         (lambda d: setattr(d.layers[0], "opacity", 1.5), "opacity"),
@@ -95,8 +97,7 @@ def test_blend_mode_names_are_the_seventeen_from_the_design():
         (lambda d: setattr(d.layers[0].net, "gradient", [(0.0, "#000000")]), "gradient"),
         (lambda d: setattr(d.layers[0].net, "gradient", [(0.0, "#000000"), (1.0, "red")]), "gradient"),
         (lambda d: setattr(d.canvas, "background", "#12345"), "background"),
-        (lambda d: setattr(d.layers[0].net, "warps", [WarpSpec(source="q", fn="sin")]), "warp"),
-        (lambda d: setattr(d.layers[0].net, "warps", [WarpSpec(source="x", fn="tan")]), "warp"),
+        (lambda d: setattr(d.layers[0].net, "inputs", ["x", "q + 1"]), "unknown variable"),
         (lambda d: setattr(d.layers[0], "mask", Mask(asset="m", transform=Transform(scale=0.0))), "scale"),
         (lambda d: setattr(d.layers[0], "mask", Mask(asset="m", transform=Transform(), channel="red")), "channel"),
         (lambda d: d.layers.append(d.layers[0]), "id"),

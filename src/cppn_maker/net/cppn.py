@@ -24,7 +24,7 @@ _OUT_CHANNELS = {"rgb": 3, "hsv": 3, "mono": 1, "rgba": 4}
 
 
 def n_inputs(spec: NetworkSpec) -> int:
-    return int(spec.use_x) + int(spec.use_y) + int(spec.use_r) + len(spec.warps) + len(spec.image_inputs)
+    return len(spec.inputs) + len(spec.image_inputs)
 
 
 def out_channels(spec: NetworkSpec) -> int:
