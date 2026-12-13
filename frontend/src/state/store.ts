@@ -56,6 +56,7 @@ export type AppState = {
   setConnected: (connected: boolean) => void;
   notify: (text: string, kind?: "error" | "info") => void;
   clearMessage: () => void;
+  beginExport: () => void;
   beginGesture: () => void;
   endGesture: () => void;
 };
@@ -155,6 +156,7 @@ export const useApp = create<AppState>()((set, get) => ({
   setConnected: (connected) => set({ connected }),
   notify: (text, kind = "info") => set({ message: { text, kind } }),
   clearMessage: () => set({ message: null }),
+  beginExport: () => set({ exporting: { stage: "image", done: 0, total: 0 } }),
   beginGesture: () => set((state) => ({ gestures: state.gestures + 1 })),
   endGesture: () => set((state) => ({ gestures: Math.max(0, state.gestures - 1), settleAt: Date.now() + SETTLE_MS })),
 }));

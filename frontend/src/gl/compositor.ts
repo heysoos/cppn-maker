@@ -179,7 +179,7 @@ export class Compositor {
     gl.uniform1i(p.loc("uHasMask"), mask ? 1 : 0);
     if (mask && layer.mask) {
       gl.uniformMatrix3fv(p.loc("uMaskUv"), false, toMat3(docToUv(mask.toLocal, maskAffine(layer), mask.region)));
-      gl.uniform1i(p.loc("uMaskInvert"), 0); // the engine bakes inversion into the mask raster
+      gl.uniform1i(p.loc("uMaskInvert"), layer.mask.invert ? 1 : 0); // mask rasters arrive un-inverted
     }
     gl.uniform1f(p.loc("uOpacity"), layer.opacity);
     gl.uniform1i(p.loc("uBlend"), BLEND_INDEX[layer.blend] ?? 0);

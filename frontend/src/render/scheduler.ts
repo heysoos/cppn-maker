@@ -112,6 +112,16 @@ export class RequestLedger {
     return true;
   }
 
+  /** The engine answered that there is nothing to draw (or failed): the request is over. */
+  settle(slot: string, req: number): void {
+    if (this.pending.get(slot)?.req === req) this.pending.delete(slot);
+  }
+
+  /** Nothing sent so far will be answered (the connection dropped). */
+  clear(): void {
+    this.pending.clear();
+  }
+
   /** Forget requests for layers that are no longer in the document. */
   keep(layerIds: Set<string>): void {
     for (const slot of this.pending.keys()) {

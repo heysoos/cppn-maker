@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useUi } from "../actions";
 import { onShortcut } from "../input/shortcuts";
+import { uploadAsset } from "../net/socket";
 import { selectedLayer, useApp, type EngineStatus, type Tool } from "../state/store";
 import { CanvasView } from "./CanvasView";
 import { IconButton } from "./controls";
@@ -147,6 +148,36 @@ export function App() {
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
+  // A file dropped on the window would otherwise replace the app with that file. Images become layers.
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    const over = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const drop = async (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      const { notify, sendCmd } = useApp.getState();
+      for (const file of Array.from(e.dataTransfer!.files)) {
+        if (file.name.toLowerCase().endsWith(".cppn")) {
+          notify("To open a project, use File, then Open.");
+          continue;
+        }
+        try {
+          sendCmd({ op: "add_image", asset: (await uploadAsset(file)).id });
+        } catch (error) {
+          notify((error as Error).message, "error");
+        }
+      }
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
   }, []);
 
   if (!ready) return <div className="app-loading">Starting the engine…</div>;

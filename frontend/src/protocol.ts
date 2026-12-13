@@ -82,7 +82,8 @@ export type ServerMessage =
   | StateMessage
   | { type: "meta"; presets: Record<string, number[]>; blendModes: string[] }
   | { type: "error"; message: string; ack?: number }
-  | { type: "picked"; purpose: string; path: string | null }
+  | { type: "picked"; purpose: string; req: number | null; path: string | null }
+  | { type: "render_none"; layer: string; kind: "layer" | "mask" | "thumb"; req: number }
   | { type: "variations"; layer: string; mode: "seed" | "z"; req: number; items: { seed: number; z: number[] }[] }
   | { type: "export_progress"; stage: "image" | "layers"; done: number; total: number }
   | { type: "export_done"; path: string }

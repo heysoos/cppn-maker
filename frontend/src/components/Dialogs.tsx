@@ -1,5 +1,5 @@
 // New document, export, confirmation and crash-recovery dialogs.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useUi } from "../actions";
 import { pick, send } from "../net/socket";
 import { useApp } from "../state/store";
@@ -115,14 +115,16 @@ export function ExportDialog() {
     if (!path) return;
     const layersDir = layers ? await pick("layers_dir") : null;
     if (layers && !layersDir) return;
+    // "running" from this moment, not from the engine's first progress report, which can be seconds away
+    useApp.getState().beginExport();
     setStarted(true);
     send({ type: "export", path, layersDir, options: { width: widthPx, height: heightPx, dpi, format, supersample: Number(supersample), alpha, tile: 1024 } });
   };
 
-  if (started && !exporting) {
-    // finished, failed or cancelled: the outcome is shown as a message in the main window
-    queueMicrotask(close);
-  }
+  // finished, failed or cancelled: the outcome is shown as a message in the main window
+  useEffect(() => {
+    if (started && !exporting) close();
+  }, [started, exporting]);
 
   const busy = started || !!exporting;
   return (

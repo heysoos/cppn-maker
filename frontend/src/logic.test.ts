@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { apply, compose, docToUv, invert, localAffine, maskAffine, reproject, toMat3 } from "./gl/affine";
 import type { CPPNLayer, Doc, Layer, StateMessage, Transform } from "./protocol";
 import { decodeFrame, encodeFrame } from "./protocol";
+import { isTextEntry, keepsArrowKeys } from "./input/keys";
+import { Pending } from "./net/pending";
 import { fitView, isFresh, plan, RequestLedger, visibleCanvas, wantedRegion, type View } from "./render/scheduler";
 import { applyLocal } from "./state/applyCmd";
 import { setSender, useApp } from "./state/store";
@@ -333,5 +335,52 @@ describe("render requests in flight", () => {
     expect(ledger.want("layer:a", "k1", "r1")).toBe(4);
     expect(ledger.want("mask:a", "m1", "r1")).toBe(5);
     expect(ledger.want("layer:b", "k1", "r1")).toBeNull();
+  });
+});
+
+describe("review fixes", () => {
+  it("shows an export as running from the moment it is started until the engine says it ended", () => {
+    const { beginExport, receive } = useApp.getState();
+    beginExport();
+    expect(useApp.getState().exporting).toEqual({ stage: "image", done: 0, total: 0 });
+    receive({ type: "export_progress", stage: "image", done: 1, total: 4 });
+    expect(useApp.getState().exporting).toEqual({ stage: "image", done: 1, total: 4 });
+    receive({ type: "error", message: "export failed: out of memory" });
+    expect(useApp.getState().exporting).toBeNull();
+  });
+
+  it("a request that will never be answered can be asked for again", () => {
+    const ledger = new RequestLedger();
+    const req = ledger.want("mask:a", "m1", "r1")!;
+    ledger.settle("mask:a", req + 1); // an answer to some other request changes nothing
+    expect(ledger.want("mask:a", "m1", "r1")).toBeNull();
+    ledger.settle("mask:a", req);
+    expect(ledger.want("mask:a", "m1", "r1")).toBe(req + 1);
+    ledger.clear(); // the connection dropped: nothing sent before will be answered
+    expect(ledger.want("mask:a", "m1", "r1")).toBe(req + 2);
+  });
+
+  it("allows one file dialog at a time and gives up cleanly when the connection drops", async () => {
+    const picks = new Pending<string | null>();
+    const first = picks.begin()!;
+    expect(picks.begin()).toBeNull(); // a second click while the dialog is open does nothing
+    picks.resolve(first.id + 1, "wrong.cppn"); // not this request's answer
+    picks.resolve(first.id, "a.cppn");
+    await expect(first.promise).resolves.toBe("a.cppn");
+    const second = picks.begin()!;
+    picks.cancel(null);
+    await expect(second.promise).resolves.toBeNull();
+    expect(picks.begin()).not.toBeNull();
+  });
+
+  it("leaves typing keys to text fields and arrow keys to sliders", () => {
+    expect(isTextEntry({ tag: "INPUT", type: "text" })).toBe(true);
+    expect(isTextEntry({ tag: "TEXTAREA" })).toBe(true);
+    expect(isTextEntry({ tag: "DIV", editable: true })).toBe(true);
+    expect(isTextEntry({ tag: "INPUT", type: "range" })).toBe(false);
+    expect(isTextEntry({ tag: "BUTTON" })).toBe(false);
+    expect(keepsArrowKeys({ tag: "INPUT", type: "range" })).toBe(true);
+    expect(keepsArrowKeys({ tag: "SELECT" })).toBe(true);
+    expect(keepsArrowKeys({ tag: "BUTTON" })).toBe(false);
   });
 });

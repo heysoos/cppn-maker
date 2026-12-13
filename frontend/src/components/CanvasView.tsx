@@ -2,7 +2,8 @@
 // and the loop that asks the engine for rasters once things have settled.
 import { useEffect, useRef } from "react";
 import { Compositor, type Chrome } from "../gl/compositor";
-import { onFrame, send } from "../net/socket";
+import { describe as describeTarget, isTextEntry } from "../input/keys";
+import { onFrame, onMessage, send } from "../net/socket";
 import type { Doc, Layer, Region } from "../protocol";
 import { fitView, plan, RequestLedger, wantedRegion, type View } from "../render/scheduler";
 import { newGestureId, selectedLayer, useApp } from "../state/store";
@@ -147,6 +148,9 @@ export function CanvasView() {
       compositor.setLayerFrame(frame);
       invalidate();
     });
+    const offNone = onMessage((message) => {
+      if (message.type === "render_none" && message.kind !== "thumb") ledger.settle(`${message.kind}:${message.layer}`, message.req);
+    });
     const offMask = onFrame("mask", (frame) => {
       if (!ledger.accepts(`mask:${frame.header.layer}`, frame.header.req, frame.header.final)) return;
       compositor.setMaskFrame(frame);
@@ -171,6 +175,7 @@ export function CanvasView() {
         state.setViewport(fitView(state.doc, state.viewSize.width, state.viewSize.height));
         return;
       }
+      if (state.connected && !previous.connected) ledger.clear(); // nothing asked before the drop will be answered
       if (state.theme !== previous.theme) {
         requestAnimationFrame(() => {
           chrome = { well: cssColour("--c-well"), checkA: cssColour("--c-check-a"), checkB: cssColour("--c-check-b") };
@@ -252,7 +257,13 @@ export function CanvasView() {
     };
 
     const onKey = (event: KeyboardEvent) => {
-      if (event.code === "Space" && !(event.target instanceof HTMLInputElement)) spaceHeld = event.type === "keydown";
+      const focused = describeTarget(event.target);
+      if (event.code !== "Space" || (focused && isTextEntry(focused))) return;
+      spaceHeld = event.type === "keydown";
+      event.preventDefault(); // otherwise releasing Space clicks whichever button was used last
+    };
+    const onBlur = () => {
+      spaceHeld = false;
     };
 
     wrap.addEventListener("pointerdown", onPointerDown);
@@ -262,6 +273,7 @@ export function CanvasView() {
     wrap.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKey);
+    window.addEventListener("blur", onBlur);
 
     // For checking the WebGL composite against the engine's (see README: parity check).
     (window as any).__cppn = {
@@ -287,6 +299,8 @@ export function CanvasView() {
       wrap.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKey);
+      window.removeEventListener("blur", onBlur);
+      offNone();
     };
   }, []);
 

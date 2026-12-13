@@ -1,6 +1,7 @@
 // The one connection to the engine: JSON messages go to the store, binary frames to whoever listens.
 import { decodeFrame, type Frame, type FrameHeader, type ServerMessage } from "../protocol";
 import { setSender, useApp } from "../state/store";
+import { Pending } from "./pending";
 
 type FrameListener = (frame: Frame) => void;
 type MessageListener = (message: ServerMessage) => void;
@@ -32,11 +33,13 @@ export function connect(): void {
   socket.onopen = () => {
     retry = 0;
     useApp.getState().setConnected(true);
-    send({ type: "hello" });
+    // tell the engine how far this window's edits got, so its states are stamped to match
+    send({ type: "hello", seq: useApp.getState().lastSeq });
   };
   socket.onmessage = (event) => {
     if (typeof event.data === "string") {
       const message = JSON.parse(event.data) as ServerMessage;
+      if (message.type === "picked" && message.req !== null) picks.resolve(message.req, message.path);
       useApp.getState().receive(message);
       messageListeners.forEach((fn) => fn(message));
     } else {
@@ -46,24 +49,23 @@ export function connect(): void {
   };
   socket.onclose = () => {
     useApp.getState().setConnected(false);
+    picks.cancel(null); // its answer will not come
     retry = Math.min(retry + 1, 6);
     setTimeout(connect, 250 * 2 ** retry);
   };
 }
 
+const picks = new Pending<string | null>();
+
 setSender(send);
 
 /** Ask the engine to show a native file dialog; resolves with the chosen path, or null if cancelled. */
 export function pick(purpose: "open" | "save" | "export" | "layers_dir", hint?: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    const off = onMessage((message) => {
-      if (message.type === "picked" && message.purpose === purpose) {
-        off();
-        resolve(message.path);
-      }
-    });
-    send({ type: "pick", purpose, hint });
-  });
+  if (!socket || socket.readyState !== WebSocket.OPEN) return Promise.resolve(null);
+  const request = picks.begin();
+  if (!request) return Promise.resolve(null); // a dialog is already open
+  send({ type: "pick", purpose, hint, req: request.id });
+  return request.promise;
 }
 
 export type AssetInfo = { id: string; width: number; height: number; hasAlpha: boolean };
