@@ -29,7 +29,17 @@ function Menu({ label, items }: { label: string; items: Item[] }) {
         {label}
       </button>
       {open && (
-        <ul className="menu-list" role="menu">
+        <ul
+          className="menu-list"
+          role="menu"
+          ref={(list) => {
+            // a menu near the right edge slides left far enough to show all of it
+            if (!list) return;
+            list.style.left = "0px";
+            const over = list.getBoundingClientRect().right - (window.innerWidth - 6);
+            if (over > 0) list.style.left = `${-over}px`;
+          }}
+        >
           {items.map((item) => (
             <li key={item.label} role="none">
               <button

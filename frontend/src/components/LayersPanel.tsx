@@ -1,7 +1,8 @@
 // The layer stack, top layer first. Everything here except adding a layer is instant: it only
 // changes how cached rasters are composited.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chooseImages, onFrame, send } from "../net/socket";
+import { placeMenu } from "../place";
 import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
 import { newGestureId, useApp } from "../state/store";
@@ -106,8 +107,21 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
     setBrush({ on: "mask", erase: true });
     setTool("brush");
   };
+  // Opens at the pointer, then moves before it is shown so that none of it is off the window.
+  const ref = useRef<HTMLUListElement>(null);
+  const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    const box = ref.current!.getBoundingClientRect();
+    setPlace(placeMenu(at, { width: box.width, height: box.height }, { width: window.innerWidth, height: window.innerHeight }));
+  }, [at.x, at.y]);
   return (
-    <ul className="menu-list context-menu" role="menu" style={{ left: at.x, top: at.y }} onPointerDown={(e) => e.stopPropagation()}>
+    <ul
+      ref={ref}
+      className="menu-list context-menu"
+      role="menu"
+      style={{ left: (place ?? at).x, top: (place ?? at).y, visibility: place ? "visible" : "hidden" }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
       {item(layer.mask ? "Paint on the mask" : "Add a mask and paint on it", paintMask)}
       {layer.mask && item(maskView === layer.id ? "Back to the picture" : "Show the mask", () => setMaskView(maskView === layer.id ? null : layer.id))}
       {layer.mask && item("Remove the mask", () => sendCmd({ op: "set_mask", id: layer.id, mask: null }))}
