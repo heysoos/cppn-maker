@@ -310,6 +310,40 @@ class Engine:
         self.worker.submit(job)
 
 
+LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _hostname(value: str) -> str:
+    """The host part of a Host header or an Origin, without scheme, port or IPv6 brackets."""
+    host = value.split("://", 1)[-1].split("/", 1)[0]
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    return host.rsplit(":", 1)[0] if ":" in host else host
+
+
+class LocalOnly:
+    """Refuses anything not addressed to, and not coming from, this computer.
+
+    The engine opens and writes files the UI names, so a web page in the user's browser must not be
+    able to reach it: its Origin is not local, and a DNS-rebinding page's Host is not local."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers", [])}
+            origin = headers.get("origin")
+            local = _hostname(headers.get("host", "")) in LOCAL_HOSTS and (origin is None or _hostname(origin) in LOCAL_HOSTS)
+            if not local:
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    await JSONResponse({"message": "CPPN Maker only answers this computer"}, status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_sec: float | None = None) -> FastAPI:
     worker = Worker()
     if mads_per_sec is None:
@@ -322,6 +356,7 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
         worker.stop()
 
     app = FastAPI(title="CPPN Maker", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.add_middleware(LocalOnly)
     app.state.worker = worker
     app.state.engine = engine
     app.state.session = session

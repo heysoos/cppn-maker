@@ -26,11 +26,16 @@ def _session(device, tmp_path):
     return s
 
 
+def _client(app):
+    """A client addressed to this computer, as the UI is (the engine refuses anything else)."""
+    return TestClient(app, base_url="http://127.0.0.1", headers={"host": "127.0.0.1"})
+
+
 @pytest.fixture
 def served(device, tmp_path):
     session = _session(device, tmp_path)
     app = create_app(session, None, picker=lambda purpose, hint=None: str(tmp_path / f"picked-{purpose}"), mads_per_sec=1e15)
-    with TestClient(app) as client:
+    with _client(app) as client:
         yield client, session, app
 
 
@@ -109,7 +114,7 @@ def test_render_returns_the_layer_pixels(served):
 def test_slow_networks_get_a_quick_small_pass_first(device, tmp_path):
     session = _session(device, tmp_path)
     app = create_app(session, None, mads_per_sec=1.0)  # pretend the GPU is extremely slow
-    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+    with _client(app) as client, client.websocket_connect("/ws") as ws:
         ws.send_json({"type": "render", "layer": session.doc.layers[0].id, "kind": "layer", "region": REGION, "req": 1})
         _, first, _ = recv(ws)
         _, second, pixels = recv(ws)
@@ -292,7 +297,7 @@ def test_recovery_prompt_is_answered_over_the_socket(device, tmp_path):
     crashed.apply({"op": "set_layer", "id": crashed.doc.layers[0].id, "props": {"opacity": 0.25}})
     crashed.autosave()
     fresh = Session(device, tmp_path / "work2", tmp_path / "home", seed=1)
-    with TestClient(create_app(fresh, None)) as client, client.websocket_connect("/ws") as ws:
+    with _client(create_app(fresh, None)) as client, client.websocket_connect("/ws") as ws:
         ws.send_json({"type": "hello"})
         assert recv_json(ws, "state")["recovery"]["name"] == "Untitled"
         ws.send_json({"type": "recover", "accept": True})
@@ -342,3 +347,17 @@ def test_frames_carry_the_transform_they_were_rendered_under(served):
         ws.send_json({"type": "render", "layer": layer.id, "kind": "mask", "region": REGION, "req": 2})
         _, header, _ = recv(ws)
         assert header["toLocal"] == pytest.approx(compose_affine(local_affine(current.mask.transform), local_affine(current.transform)))
+
+
+def test_requests_from_other_sites_are_refused(served):
+    """A web page open in the user's browser must not be able to drive the engine."""
+    client, _, _ = served
+    assert client.get("/api/status").status_code == 200
+    assert client.get("/api/status", headers={"origin": "http://localhost:5173"}).status_code == 200
+    assert client.get("/api/status", headers={"origin": "https://evil.example"}).status_code == 403
+    assert client.get("/api/status", headers={"host": "evil.example"}).status_code == 403  # DNS rebinding
+    assert client.post("/api/assets?name=a.png", content=b"x", headers={"origin": "https://evil.example"}).status_code == 403
+    with pytest.raises(Exception):
+        with client.websocket_connect("/ws", headers={"origin": "https://evil.example"}) as ws:
+            ws.send_json({"type": "hello"})
+            ws.receive()

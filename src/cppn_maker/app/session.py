@@ -422,6 +422,12 @@ class Session:
         self._recovery_file.with_suffix(".json").write_text(json.dumps(meta))
         return self._recovery_file
 
+    def end(self) -> None:
+        """The app is closing normally: this run's autosave is no longer needed. A recovery from an
+        earlier crash that the user has not answered yet is kept."""
+        if self._recovery is None:
+            self._discard_recovery()
+
     def recovery_info(self) -> dict | None:
         return self._recovery
 

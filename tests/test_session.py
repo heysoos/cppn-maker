@@ -300,3 +300,16 @@ def test_saving_removes_the_recovery_file(session, tmp_path):
     recovery = session.autosave()
     session.save(tmp_path / "p.cppn")
     assert not recovery.exists()
+
+
+def test_a_normal_exit_drops_this_runs_autosave_but_not_an_unanswered_recovery(session, tmp_path, device):
+    session.apply({"op": "add_cppn"})
+    recovery = session.autosave()
+    session.end()
+    assert not recovery.exists()
+
+    session.apply({"op": "add_cppn"})
+    session.autosave()
+    unanswered = Session(device, tmp_path / "work2", session.home)
+    unanswered.end()
+    assert recovery.exists() and "recovery" in unanswered.state()

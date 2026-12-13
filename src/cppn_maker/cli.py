@@ -108,6 +108,12 @@ def _cmd_bench(args) -> None:
         print(f"saved calibration ({mads:.3g} multiply-adds per second) to {app_home() / 'bench.json'}")
 
 
+def _cmd_app(args) -> None:
+    from .app import main as app_main
+
+    app_main.run(browser=args.browser, window=not args.no_window, port=args.port, project=args.project)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cppn-maker", description="Layered CPPN art from the command line.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -139,6 +145,13 @@ def _parser() -> argparse.ArgumentParser:
     export.add_argument("--tile", type=int, default=1024)
     export.add_argument("--layers-dir", help="also export each layer as its own file into this folder")
     export.set_defaults(func=_cmd_export)
+
+    app = sub.add_parser("app", help="open the CPPN Maker window")
+    app.add_argument("project", nargs="?", help="a .cppn project to open")
+    app.add_argument("--browser", action="store_true", help="use the default web browser instead of a window")
+    app.add_argument("--no-window", action="store_true", help="only start the engine and print its address")
+    app.add_argument("--port", type=int, help="port to serve on (default: any free port)")
+    app.set_defaults(func=_cmd_app)
 
     bench = sub.add_parser("bench", help="measure render speed on this machine")
     bench.add_argument("--save", action="store_true", help="store the result for the app to use")
