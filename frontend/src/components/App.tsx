@@ -7,7 +7,8 @@ import { newGestureId, selectedLayer, useApp, type EngineStatus, type Tool } fro
 import { CanvasView } from "./CanvasView";
 import { IconButton } from "./controls";
 import { ConfirmDialog, ExportDialog, NewDocDialog, RecoveryDialog } from "./Dialogs";
-import { FitIcon, HandIcon, MoveIcon, RotateIcon, ScaleIcon } from "./icons";
+import { BrushBar } from "./BrushBar";
+import { BrushIcon, FitIcon, HandIcon, MoveIcon, RotateIcon, ScaleIcon } from "./icons";
 import { LayersPanel } from "./LayersPanel";
 import { LayerTab } from "./LayerTab";
 import { NetworkTab } from "./NetworkTab";
@@ -18,6 +19,7 @@ const TOOLS: { tool: Tool; title: string; icon: JSX.Element }[] = [
   { tool: "move", title: "Move layer (V)", icon: <MoveIcon /> },
   { tool: "rotate", title: "Rotate layer (R). Hold Shift for 15° steps", icon: <RotateIcon /> },
   { tool: "scale", title: "Scale layer (S)", icon: <ScaleIcon /> },
+  { tool: "brush", title: "Brush (B): paint a layer's mask, or on an image or paint layer. [ and ] change the size, X swaps hide and reveal", icon: <BrushIcon /> },
   { tool: "hand", title: "Pan the view (H, or hold Space)", icon: <HandIcon /> },
 ];
 
@@ -196,6 +198,7 @@ export function App() {
       <Toolbar />
       <main className="stage">
         <CanvasView />
+        <BrushBar />
         <Toast />
       </main>
       <aside className="side">

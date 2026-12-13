@@ -7,7 +7,7 @@ import { describe as describeTarget, isTextEntry } from "../input/keys";
 import { onFrame, onMessage, send } from "../net/socket";
 import type { Doc, Layer, Region } from "../protocol";
 import { fitView, plan, RequestLedger, wantedRegion, type View } from "../render/scheduler";
-import { newGestureId, selectedLayer, useApp } from "../state/store";
+import { newGestureId, selectedLayer, useApp, type Brush } from "../state/store";
 
 
 function cssColour(name: string): [number, number, number] {
@@ -28,7 +28,10 @@ function currentView(): View {
   return { ...viewport, width: viewSize.width, height: viewSize.height, dpr: window.devicePixelRatio || 1 };
 }
 
-function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: Layer | null): void {
+/** A brush stroke being drawn (or sent and not painted yet), in document coordinates. */
+type Stroke = Brush & { id: string; points: [number, number][]; done: boolean };
+
+function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: Layer | null, paint: { stroke: Stroke | null; hover: [number, number] | null; brush: Brush | null }): void {
   const ctx = canvas.getContext("2d")!;
   const dpr = view.dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -62,7 +65,49 @@ function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: 
   ctx.textBaseline = "top";
   ctx.fillText(`${inches(c.width_px)} × ${inches(c.height_px)} in at ${c.dpi} dpi    ${c.width_px} × ${c.height_px} px`, left, bottom + gap + len + 4);
 
-  if (selected) {
+  const { stroke, hover, brush } = paint;
+  if (stroke) {
+    // a stand-in for the stroke until the engine has painted it
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right - left, bottom - top);
+    ctx.clip();
+    const width = Math.max(1, stroke.size * view.zoom);
+    ctx.filter = stroke.feather > 0.02 ? `blur(${(stroke.feather * width) / 6}px)` : "none";
+    ctx.globalAlpha = 0.25 + 0.45 * stroke.opacity;
+    ctx.strokeStyle = stroke.on === "layer" && !stroke.erase ? stroke.colour : cssVar(stroke.erase ? "--c-accent" : "--c-ink");
+    ctx.lineWidth = width * (1 - stroke.feather * 0.4);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    stroke.points.forEach(([x, y], i) => {
+      const [sx, sy] = toScreen(x, y);
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    });
+    if (stroke.points.length === 1) ctx.lineTo(...toScreen(stroke.points[0][0] + 1e-4, stroke.points[0][1]));
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (brush && hover) {
+    // the brush: its full size, and inside it where the feathering starts
+    const [hx, hy] = toScreen(hover[0], hover[1]);
+    const r = (brush.size / 2) * view.zoom;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = cssVar("--c-ink");
+    ctx.beginPath();
+    ctx.arc(hx, hy, Math.max(1.5, r), 0, Math.PI * 2);
+    ctx.stroke();
+    if (brush.feather > 0.05 && r * (1 - brush.feather) > 2) {
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.arc(hx, hy, r * (1 - brush.feather), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  if (selected && !brush) {
     // the layer's origin: the point it rotates and scales about
     const [ox, oy] = toScreen(selected.transform.tx, selected.transform.ty);
     const r = 7;
@@ -100,6 +145,9 @@ export function CanvasView() {
     let chrome: Chrome = { well: cssColour("--c-well"), checkA: cssColour("--c-check-a"), checkB: cssColour("--c-check-b") };
     const ledger = new RequestLedger();
     let dirty = true;
+    let stroke: Stroke | null = null;
+    let hover: [number, number] | null = null;
+    let strokeTimer = 0;
     let frameHandle = 0;
     let pumpTimer = 0;
 
@@ -115,8 +163,11 @@ export function CanvasView() {
       const state = useApp.getState();
       if (!state.doc || state.viewSize.width === 0) return;
       const view = currentView();
-      compositor.draw(shownDoc(state.doc, state.targetView), view, chrome);
-      drawOverlay(overlay, state.doc, view, selectedLayer(state));
+      const layer = selectedLayer(state);
+      compositor.maskOnly = state.maskView && state.doc.layers.some((l) => l.id === state.maskView) ? state.maskView : null;
+      compositor.draw(compositor.maskOnly ? state.doc : shownDoc(state.doc, state.targetView), view, chrome);
+      const brush = state.tool === "brush" && layer ? state.brush : null;
+      drawOverlay(overlay, state.doc, view, layer, { stroke, hover, brush });
     };
 
     // Ask the engine for whatever is missing, but only once drags and zooms have gone quiet.
@@ -147,6 +198,7 @@ export function CanvasView() {
     const offLayer = onFrame("layer", (frame) => {
       if (!ledger.accepts(`layer:${frame.header.layer}`, frame.header.req, frame.header.final)) return; // superseded
       compositor.setLayerFrame(frame);
+      if (stroke?.done && stroke.id === frame.header.layer) stroke = null; // the real paint has arrived
       invalidate();
     });
     const offNone = onMessage((message) => {
@@ -155,6 +207,7 @@ export function CanvasView() {
     const offMask = onFrame("mask", (frame) => {
       if (!ledger.accepts(`mask:${frame.header.layer}`, frame.header.req, frame.header.final)) return;
       compositor.setMaskFrame(frame);
+      if (stroke?.done && stroke.id === frame.header.layer) stroke = null;
       invalidate();
     });
 
@@ -172,6 +225,10 @@ export function CanvasView() {
     resize();
 
     const unsubscribe = useApp.subscribe((state, previous) => {
+      if (state.tool !== previous.tool || state.brush !== previous.brush || state.maskView !== previous.maskView) {
+        wrap.style.cursor = state.tool === "brush" ? "crosshair" : "";
+        invalidate();
+      }
       if (state.doc && state.needsFit && state.viewSize.width > 0) {
         state.setViewport(fitView(state.doc, state.viewSize.width, state.viewSize.height));
         return;
@@ -194,7 +251,7 @@ export function CanvasView() {
       return [viewport.cx + (event.clientX - rect.left - rect.width / 2) / viewport.zoom, viewport.cy + (event.clientY - rect.top - rect.height / 2) / viewport.zoom];
     };
 
-    let drag: null | { kind: "pan" | "move" | "rotate" | "scale"; startX: number; startY: number; start: any; gesture: string; id?: string } = null;
+    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush"; startX: number; startY: number; start: any; gesture: string; id?: string } = null;
     let spaceHeld = false;
 
     const onPointerDown = (event: PointerEvent) => {
@@ -207,6 +264,13 @@ export function CanvasView() {
       event.preventDefault();
       if (panning || !layer) {
         drag = { kind: "pan", startX: event.clientX, startY: event.clientY, start: { ...state.viewport }, gesture: "" };
+      } else if (state.tool === "brush") {
+        const [x, y] = toDoc(event);
+        window.clearTimeout(strokeTimer);
+        // CPPN layers have no pixels of their own to paint: the brush works on their mask
+        stroke = { ...state.brush, on: layer.kind === "cppn" ? "mask" : state.brush.on, id: layer.id, points: [[x, y]], done: false };
+        drag = { kind: "brush", startX: x, startY: y, start: null, gesture: "", id: layer.id };
+        invalidate();
       } else {
         const [x, y] = toDoc(event);
         drag = { kind: state.tool as "move" | "rotate" | "scale", startX: x, startY: y, start: { ...layer.transform }, gesture: newGestureId(), id: layer.id };
@@ -215,8 +279,18 @@ export function CanvasView() {
     };
 
     const onPointerMove = (event: PointerEvent) => {
-      if (!drag) return;
       const state = useApp.getState();
+      if (state.tool === "brush") {
+        hover = toDoc(event);
+        invalidate();
+      }
+      if (!drag) return;
+      if (drag.kind === "brush") {
+        if (!stroke) return;
+        const last = stroke.points[stroke.points.length - 1];
+        if (Math.hypot(hover![0] - last[0], hover![1] - last[1]) >= stroke.size / 12) stroke.points.push(hover!);
+        return;
+      }
       if (drag.kind === "pan") {
         const v = drag.start;
         state.setViewport({ zoom: v.zoom, cx: v.cx - (event.clientX - drag.startX) / v.zoom, cy: v.cy - (event.clientY - drag.startY) / v.zoom });
@@ -241,6 +315,15 @@ export function CanvasView() {
 
     const onPointerUp = (event: PointerEvent) => {
       if (!drag) return;
+      if (drag.kind === "brush" && stroke && !stroke.done) {
+        const s = stroke;
+        s.done = true; // stays on screen until the engine's version arrives
+        useApp.getState().sendCmd({ op: "paint", id: s.id, on: s.on, points: s.points, size: s.size, feather: s.feather, opacity: s.opacity, erase: s.erase, colour: s.colour });
+        strokeTimer = window.setTimeout(() => {
+          stroke = null;
+          invalidate();
+        }, 2500);
+      }
       drag = null;
       wrap.releasePointerCapture(event.pointerId);
       useApp.getState().endGesture();
@@ -271,6 +354,11 @@ export function CanvasView() {
     wrap.addEventListener("pointermove", onPointerMove);
     wrap.addEventListener("pointerup", onPointerUp);
     wrap.addEventListener("pointercancel", onPointerUp);
+    const onLeave = () => {
+      hover = null;
+      invalidate();
+    };
+    wrap.addEventListener("pointerleave", onLeave);
     wrap.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("keydown", onKey);
     window.addEventListener("keyup", onKey);
@@ -297,6 +385,8 @@ export function CanvasView() {
       wrap.removeEventListener("pointermove", onPointerMove);
       wrap.removeEventListener("pointerup", onPointerUp);
       wrap.removeEventListener("pointercancel", onPointerUp);
+      wrap.removeEventListener("pointerleave", onLeave);
+      window.clearTimeout(strokeTimer);
       wrap.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onKey);

@@ -164,6 +164,18 @@ class AssetStore:
             self._paths[asset_id] = path
         return asset_id
 
+    def add_array(self, arr: np.ndarray) -> str:
+        """Store an (H, W) grey or (H, W, 4) RGBA uint8 raster the app made (a painted mask or layer)."""
+        import io
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.fromarray(arr).save(buf, format="PNG", compress_level=1)
+        asset_id = self.add_bytes(buf.getvalue(), ".png")
+        self._images[(asset_id, 0)], self._alpha[asset_id] = _to_rgba(arr)  # no need to decode what was just made
+        return asset_id
+
     def add_file(self, path: Path) -> str:
         path = Path(path)
         return self.add_bytes(path.read_bytes(), path.suffix)

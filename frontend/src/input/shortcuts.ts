@@ -3,7 +3,7 @@ import { deleteSelected, duplicateSelected, newProject, nudgeSelected, openProje
 import { newGestureId, useApp, type Tool } from "../state/store";
 import { describe, isTextEntry, keepsArrowKeys } from "./keys";
 
-const TOOLS: Record<string, Tool> = { v: "move", r: "rotate", s: "scale", h: "hand" };
+const TOOLS: Record<string, Tool> = { v: "move", r: "rotate", s: "scale", h: "hand", b: "brush" };
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const NUDGE_GROUP_MS = 600;
 
@@ -29,6 +29,8 @@ export function onShortcut(event: KeyboardEvent): void {
   else if (mod && key === "0") state.requestFit();
   else if (!mod && (key === "Delete" || key === "Backspace")) deleteSelected();
   else if (!mod && TOOLS[key]) state.setTool(TOOLS[key]);
+  else if (!mod && state.tool === "brush" && (key === "[" || key === "]")) state.setBrush({ size: Math.min(2, Math.max(0.005, state.brush.size * (key === "]" ? 1.2 : 1 / 1.2))) });
+  else if (!mod && state.tool === "brush" && key === "x") state.setBrush({ erase: !state.brush.erase });
   else if (!mod && ARROWS[key] && !(focused && keepsArrowKeys(focused))) {
     const now = Date.now();
     if (now - nudge.at > NUDGE_GROUP_MS) nudge.gesture = newGestureId();

@@ -50,6 +50,8 @@ type LayerBase = {
   adjust: ColorAdjust;
   /** Part of the training target, not of the picture. */
   target: boolean;
+  /** Not drawn: it is the mask of the layer below (white shows, black or empty hides). */
+  mask_below: boolean;
 };
 export type Objective = {
   id: string;
@@ -162,6 +164,8 @@ export type Command =
   | { op: "set_train"; id: string; props: Partial<TrainSpec> }
   | { op: "reseed"; id: string; seed: number }
   | { op: "set_z"; id: string; z: number[] }
+  | { op: "add_paint"; above?: string }
+  | { op: "paint"; id: string; on: "mask" | "layer"; points: [number, number][]; size: number; feather: number; opacity: number; erase: boolean; colour?: string }
   | { op: "apply_preset"; id: string; name: string; props: Partial<Omit<NetworkSpec, "seed">>; z?: number[] }
   | { op: "set_mask"; id: string; mask: (Partial<Mask> & { asset: string }) | null }
   | { op: "set_mask_props"; id: string; props: Partial<Omit<Mask, "transform">> & { transform?: Partial<Transform> } }

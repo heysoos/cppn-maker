@@ -5,7 +5,9 @@ import { create } from "zustand";
 import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, ServerMessage, StateMessage, TrainStatus, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
 
-export type Tool = "move" | "rotate" | "scale" | "hand";
+export type Tool = "move" | "rotate" | "scale" | "hand" | "brush";
+/** The brush: `size` is its diameter in document units (the canvas is 2 high); `on` is what it paints. */
+export type Brush = { size: number; feather: number; opacity: number; erase: boolean; on: "mask" | "layer"; colour: string };
 export type Viewport = { cx: number; cy: number; zoom: number };
 export type ExportState = { stage: "image" | "layers"; done: number; total: number } | null;
 export type EngineStatus = { device: string; gpuName: string; vramUsed: number; vramTotal: number; lastRenderMs: number };
@@ -64,6 +66,11 @@ export type AppState = {
   setViewSize: (width: number, height: number) => void;
   requestFit: () => void;
   setTool: (tool: Tool) => void;
+  brush: Brush;
+  setBrush: (patch: Partial<Brush>) => void;
+  /** The layer whose mask is shown on the canvas in place of the picture, if any. */
+  maskView: string | null;
+  setMaskView: (layerId: string | null) => void;
   setTheme: (theme: string) => void;
   setStatus: (status: EngineStatus) => void;
   setConnected: (connected: boolean) => void;
@@ -191,6 +198,10 @@ export const useApp = create<AppState>()((set, get) => ({
   setViewSize: (width, height) => set({ viewSize: { width, height }, settleAt: Date.now() + SETTLE_MS }),
   requestFit: () => set({ needsFit: true }),
   setTool: (tool) => set({ tool }),
+  brush: { size: 0.3, feather: 0.5, opacity: 1, erase: true, on: "mask", colour: "#ffffff" }, // theme-ok: paint, not a UI colour
+  setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
+  maskView: null,
+  setMaskView: (maskView) => set({ maskView }),
   setTheme: (theme) => set({ theme }),
   setStatus: (status) => set({ status }),
   setConnected: (connected) => set({ connected }),

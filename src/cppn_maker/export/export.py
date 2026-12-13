@@ -151,7 +151,7 @@ def export_layers(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     ext = ".png" if opts.format == "png8" else ".tif"
-    visible = [(order, layer) for order, layer in enumerate(doc.layers) if layer.visible and not layer.target]
+    visible = [(order, layer) for order, layer in enumerate(doc.layers) if layer.visible and not layer.target and not layer.mask_below]
     total, done = _tile_count(opts) * len(visible), 0
 
     def on_tile() -> None:

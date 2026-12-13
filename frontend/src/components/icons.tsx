@@ -97,3 +97,15 @@ export const TargetIcon = () => (
     <path d="M8 1v2.500M8 12.500V15M1 8h2.500M12.500 8H15" />
   </Icon>
 );
+export const BrushIcon = () => (
+  <Icon>
+    <path d="M13.500 2.500 7 9l-1 2 2-1 6.500-6.500a.700.700 0 0 0-1-1Z" />
+    <path d="M5.500 10.500c-1.500 0-2.500 1-2.500 2.500 0 .500-.500 1-1 1 2.500.500 4.500-.500 4.500-2.500" />
+  </Icon>
+);
+export const MaskIcon = () => (
+  <Icon>
+    <rect x="2" y="3" width="12" height="10" rx="1.500" />
+    <circle cx="8" cy="8" r="2.600" />
+  </Icon>
+);

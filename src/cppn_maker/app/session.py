@@ -10,14 +10,18 @@ import copy
 import dataclasses
 import hashlib
 import json
+import math
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import torch
 
+from ..assets.sample import image_extent
 from ..assets.store import AssetStore, decode_image
+from ..color import parse_hex
 from ..composite.compositor import thumbnail
 from ..document.model import (
     Canvas,
@@ -31,6 +35,7 @@ from ..document.model import (
     TrainSpec,
     Transform,
     new_id,
+    ImageLayer,
 )
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
 from ..factory import new_cppn_layer, new_image_layer
@@ -39,7 +44,9 @@ from ..train.trainer import Trainer
 from ..net.presets import PRESETS
 from .presets import PresetStore
 from ..project.file import load_project, save_project
-from ..render.layer import RenderContext
+from ..net.coords import canvas_region, to_layer_space
+from ..paint import brush
+from ..render.layer import RenderContext, render_mask
 
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
@@ -53,6 +60,7 @@ _LAYER_LABELS = {
     "transform": "Transform layer",
     "adjust": "Adjust colour",
     "target": "Use as target",
+    "mask_below": "Mask the layer below",
 }
 
 
@@ -376,6 +384,8 @@ class Session:
         for key, value in props.items():
             if key not in _LAYER_LABELS:
                 raise CommandError(f"unknown layer property {key!r}")
+            if key == "mask_below" and value and doc.layers.index(layer) == 0:
+                raise CommandError("there is no layer below this one to mask")
             if key in ("transform", "adjust"):
                 _merge(getattr(layer, key), value)
             else:
@@ -445,6 +455,67 @@ class Session:
         _merge(layer.mask.transform, props.pop("transform", {}))
         _merge(layer.mask, props)
         return "Edit mask", None, {}
+
+    def _op_add_paint(self, doc, cmd):
+        """An empty, transparent layer the size of the canvas, to draw on with the brush."""
+        width, height = brush.blank_size(doc.canvas.width_px / doc.canvas.height_px)
+        asset = self.ctx.assets.add_array(np.zeros((height, width, 4), np.uint8))
+        layer = new_image_layer(f"Paint {len(doc.layers) + 1}", asset)
+        index = doc.layers.index(_find(doc, cmd["above"])) + 1 if cmd.get("above") else len(doc.layers)
+        doc.layers.insert(index, layer)
+        return "Add paint layer", layer.id, {}
+
+    def _op_paint(self, doc, cmd):
+        """One brush stroke, in document coordinates, on a layer's mask or on an image layer's own pixels."""
+        layer = _find(doc, cmd["id"])
+        points = torch.tensor([[float(x), float(y)] for x, y in cmd["points"]][: brush.MAX_POINTS], dtype=torch.float32)
+        size, feather, opacity = float(cmd["size"]), float(cmd.get("feather", 0.0)), float(cmd.get("opacity", 1.0))
+        if len(points) == 0 or not all(math.isfinite(v) for v in (size, feather, opacity, float(points.abs().max()))) or size <= 0:
+            raise CommandError("a brush stroke needs points and a size")
+        opacity, erase = min(1.0, max(0.0, opacity)), bool(cmd.get("erase"))
+        assets, aspect = self.ctx.assets, doc.canvas.width_px / doc.canvas.height_px
+
+        def to_pixels(xy: torch.Tensor, asset: str, *transforms) -> tuple[list, float]:
+            """Stroke points and radius in the pixels of `asset`, which sits under these transforms."""
+            scale = 1.0
+            for t in transforms:
+                xy, scale = to_layer_space(xy, t), scale * t.scale
+            w, h = assets.size(asset)
+            hx, hy = image_extent(w, h, aspect)
+            px = torch.stack([(xy[:, 0] + hx) / (2 * hx) * w, (xy[:, 1] + hy) / (2 * hy) * h], dim=1)
+            return px.tolist(), size / 2 / scale * h / (2 * hy)
+
+        if cmd.get("on") == "layer":
+            if not isinstance(layer, ImageLayer):
+                raise CommandError("a CPPN layer cannot be painted on directly: paint on its mask instead")
+            rgba = assets.image(layer.asset)
+            if rgba.dtype != np.uint8:  # painting works in 8 bits
+                rgba = (rgba.astype(np.float32) / np.iinfo(rgba.dtype).max * 255.0).round().astype(np.uint8)
+            pixels, radius = to_pixels(points, layer.asset, layer.transform)
+            colour = parse_hex(cmd.get("colour") or "#ffffff")
+            layer.asset = assets.add_array(brush.paint_rgba(rgba, pixels, radius, feather, opacity, colour, erase, self.device))
+            return ("Erase" if erase else "Paint"), None, {}
+
+        mask = layer.mask
+        plain = Transform()
+        paintable = mask is not None and not mask.invert and not mask.linked and mask.transform == plain and mask.channel == "luma" and not assets.has_alpha(mask.asset)
+        if paintable:
+            grey = assets.image(mask.asset)[..., 0]
+            if grey.dtype != np.uint8:
+                grey = (grey.astype(np.float32) / np.iinfo(grey.dtype).max * 255.0).round().astype(np.uint8)
+        else:  # no mask yet (everything shows), or an imported one: redraw it as a canvas-sized raster first
+            width, height = brush.blank_size(aspect)
+            if mask is None:
+                grey = np.full((height, width), 255, np.uint8)
+            else:
+                with torch.no_grad():
+                    shown = render_mask(layer, doc.canvas, canvas_region(doc.canvas, width, height), self.ctx)
+                grey = (shown.clamp(0, 1) * 255.0).round().to(torch.uint8).cpu().numpy()
+            layer.mask = mask = Mask(asset="", channel="luma")
+            mask.asset = assets.add_array(grey)  # sized, so the stroke can be placed
+        pixels, radius = to_pixels(points, mask.asset)
+        mask.asset = assets.add_array(brush.paint_grey(grey, pixels, radius, feather, opacity, 0.0 if erase else 1.0, self.device))
+        return "Paint mask", None, {}
 
     def _op_add_cppn(self, doc, cmd):
         preset = cmd.get("preset", "default")

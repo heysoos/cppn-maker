@@ -92,6 +92,9 @@ uniform mat3 uLayerUv;     // document point -> layer texture coordinate
 uniform mat3 uMaskUv;      // document point -> mask texture coordinate
 uniform bool uHasMask;
 uniform bool uMaskInvert;
+uniform sampler2D uClip;   // the layers above that are this layer's mask, flattened, in screen space
+uniform bool uHasClip;
+uniform bool uMaskOnly;    // draw the layer's mask itself, in grey
 uniform float uOpacity;
 uniform int uBlend;
 uniform bool uInvert;
@@ -122,11 +125,18 @@ void main() {
   vec4 src = inside(uv) ? texture(uLayer, uv) : vec4(0.0);
   vec3 cs = adjust(src.rgb);
   float as = src.a * uOpacity;
+  float shown = 1.0;
   if (uHasMask) {
     vec2 muv = (uMaskUv * vec3(vDoc, 1.0)).xy;
     float m = inside(muv) ? texture(uMask, muv).r : 0.0;
-    as *= uMaskInvert ? 1.0 - m : m;
+    shown = uMaskInvert ? 1.0 - m : m;
   }
+  if (uHasClip) {
+    vec4 clip = texture(uClip, vScreen);
+    shown *= clip.a * (clip.r + clip.g + clip.b) / 3.0;
+  }
+  if (uMaskOnly) { outColor = vec4(vec3(shown), 1.0); return; }
+  as *= shown;
 
   vec3 cm = (1.0 - ab) * cs + ab * blend(uBlend, cb, cs);
   float ao = as + ab * (1.0 - as);

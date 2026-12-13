@@ -6,7 +6,7 @@ import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
 import { newGestureId, useApp } from "../state/store";
 import { IconButton, pretty, Segmented, Select } from "./controls";
-import { CopyIcon, EyeIcon, ImageIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
+import { BrushIcon, CopyIcon, EyeIcon, ImageIcon, MaskIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
 
 const THUMB = 40;
 let thumbReq = 1_000_000;
@@ -39,12 +39,67 @@ function Thumb({ layer }: { layer: Layer }) {
   return <canvas ref={ref} className="layer-thumb" width={width} height={height} />;
 }
 
+/** The right-click menu of a layer row. */
+function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; at: { x: number; y: number }; onClose: () => void }) {
+  const sendCmd = useApp((s) => s.sendCmd);
+  const setTool = useApp((s) => s.setTool);
+  const setBrush = useApp((s) => s.setBrush);
+  const maskView = useApp((s) => s.maskView);
+  const setMaskView = useApp((s) => s.setMaskView);
+  useEffect(() => {
+    const close = () => onClose();
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("blur", close);
+    };
+  }, [onClose]);
+  const item = (label: string, action: () => void, disabled = false) => (
+    <li role="none">
+      <button
+        type="button"
+        role="menuitem"
+        disabled={disabled}
+        onClick={() => {
+          action();
+          onClose();
+        }}
+      >
+        {label}
+      </button>
+    </li>
+  );
+  const paintMask = () => {
+    setBrush({ on: "mask", erase: true });
+    setTool("brush");
+  };
+  return (
+    <ul className="menu-list context-menu" role="menu" style={{ left: at.x, top: at.y }} onPointerDown={(e) => e.stopPropagation()}>
+      {item(layer.mask ? "Paint on the mask" : "Add a mask and paint on it", paintMask)}
+      {layer.mask && item(maskView === layer.id ? "Back to the picture" : "Show the mask", () => setMaskView(maskView === layer.id ? null : layer.id))}
+      {layer.mask && item("Remove the mask", () => sendCmd({ op: "set_mask", id: layer.id, mask: null }))}
+      {item("New paint layer above", () => {
+        sendCmd({ op: "add_paint", above: layer.id });
+        setBrush({ on: "layer", erase: false });
+        setTool("brush");
+      })}
+      {item(layer.mask_below ? "Stop masking the layer below" : "Use as the mask of the layer below", () => sendCmd({ op: "set_layer", id: layer.id, props: { mask_below: !layer.mask_below } }), index === 0 && !layer.mask_below)}
+    </ul>
+  );
+}
+
 function Row({ layer, index }: { layer: Layer; index: number }) {
   const selected = useApp((s) => s.selectedId === layer.id);
   const sendCmd = useApp((s) => s.sendCmd);
   const select = useApp((s) => s.select);
+  const setTool = useApp((s) => s.setTool);
+  const setBrush = useApp((s) => s.setBrush);
+  const maskShown = useApp((s) => s.maskView === layer.id);
+  const setMaskView = useApp((s) => s.setMaskView);
   const [renaming, setRenaming] = useState(false);
   const [dropTarget, setDropTarget] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
 
   return (
     <li
@@ -52,6 +107,17 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       data-selected={selected || undefined}
       data-hidden={!layer.visible || undefined}
       data-target={layer.target || undefined}
+      data-mask-below={layer.mask_below || undefined}
+      title={layer.mask_below ? "This layer is the mask of the layer below: where it is white the layer below shows, where it is black or empty it is hidden. Alt-click to draw it as a normal layer again." : "Right-click for masks and paint layers. Alt-click makes this layer the mask of the layer below."}
+      onClick={(e) => {
+        // Alt-click: this layer becomes (or stops being) the mask of the layer below
+        if (e.altKey && (index > 0 || layer.mask_below)) sendCmd({ op: "set_layer", id: layer.id, props: { mask_below: !layer.mask_below } });
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        select(layer.id);
+        setMenu({ x: e.clientX, y: e.clientY });
+      }}
       data-drop={dropTarget || undefined}
       draggable={!renaming}
       onPointerDown={() => select(layer.id)}
@@ -106,9 +172,27 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
           </span>
         )}
         <span className="layer-meta">
-          {pretty(layer.blend)}, {Math.round(layer.opacity * 100)}%{layer.mask ? ", masked" : ""}
+          {layer.mask_below ? "masks the layer below" : `${pretty(layer.blend)}, ${Math.round(layer.opacity * 100)}%`}
         </span>
       </div>
+      {layer.mask && (
+        <button
+          type="button"
+          className="icon-button"
+          data-active={maskShown || undefined}
+          title="This layer has a mask. Click to paint on it; Alt-click to look at the mask itself."
+          aria-label="Layer mask"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.altKey) return setMaskView(maskShown ? null : layer.id);
+            setBrush({ on: "mask", erase: true });
+            setTool("brush");
+          }}
+        >
+          <MaskIcon />
+        </button>
+      )}
+      {menu && <RowMenu layer={layer} index={index} at={menu} onClose={() => setMenu(null)} />}
     </li>
   );
 }
@@ -140,6 +224,16 @@ export function LayersPanel() {
           </IconButton>
           <IconButton title="Add image layers (choose one or several files, or drop them on the window)" onClick={() => void addImages()}>
             <ImageIcon />
+          </IconButton>
+          <IconButton
+            title="Add a paint layer: an empty layer to draw on with the brush"
+            onClick={() => {
+              sendCmd({ op: "add_paint", above: selected?.id });
+              useApp.getState().setBrush({ on: "layer", erase: false });
+              useApp.getState().setTool("brush");
+            }}
+          >
+            <BrushIcon />
           </IconButton>
           <IconButton title="Duplicate layer (Ctrl+D)" disabled={!selected} onClick={() => selected && sendCmd({ op: "duplicate_layer", id: selected.id })}>
             <CopyIcon />

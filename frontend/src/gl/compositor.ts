@@ -1,5 +1,6 @@
 // Composites cached layer rasters on the GPU. Nothing here talks to the engine: opacity, blend,
 // masks, order, colour adjustments and in-flight transforms are all resolved from what is cached.
+import { layerGroups } from "../targetView";
 import type { Affine, Doc, Frame, Layer, Region } from "../protocol";
 import type { Cached, View } from "../render/scheduler";
 import { docToUv, localAffine, maskAffine, toMat3 } from "./affine";
@@ -51,6 +52,9 @@ export class Compositor {
   private readonly floatTargets: boolean;
   private readonly white: WebGLTexture;
   private targets: Target[] = [];
+  private clipTargets: Target[] = [];
+  /** Set to a layer id to draw that layer's mask, in grey, in place of the picture. */
+  maskOnly: string | null = null;
   private readback: Target | null = null;
   private size = { width: 0, height: 0 };
   private readonly layers = new Map<string, Raster>();
@@ -153,6 +157,8 @@ export class Compositor {
   private ensureTargets(width: number, height: number): void {
     if (this.size.width === width && this.size.height === height && this.targets.length === 2) return;
     this.targets.forEach((t) => this.dropTarget(t));
+    this.clipTargets.forEach((t) => this.dropTarget(t));
+    this.clipTargets = [this.makeTarget(width, height, this.floatTargets), this.makeTarget(width, height, this.floatTargets)];
     this.dropTarget(this.readback);
     this.readback = null;
     this.targets = [this.makeTarget(width, height, this.floatTargets), this.makeTarget(width, height, this.floatTargets)];
@@ -161,7 +167,7 @@ export class Compositor {
 
   // ----------------------------------------------------------------- drawing
 
-  private drawLayer(layer: Layer, raster: Raster, backdrop: WebGLTexture): void {
+  private drawLayer(layer: Layer, raster: Raster, backdrop: WebGLTexture, clip: WebGLTexture | null = null, maskOnly = false): void {
     const gl = this.gl;
     const p = this.layerProgram;
     gl.activeTexture(gl.TEXTURE0);
@@ -172,9 +178,15 @@ export class Compositor {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, mask ? mask.tex : this.white);
 
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, clip ?? this.white);
+
     gl.uniform1i(p.loc("uBackdrop"), 0);
     gl.uniform1i(p.loc("uLayer"), 1);
     gl.uniform1i(p.loc("uMask"), 2);
+    gl.uniform1i(p.loc("uClip"), 3);
+    gl.uniform1i(p.loc("uHasClip"), clip ? 1 : 0);
+    gl.uniform1i(p.loc("uMaskOnly"), maskOnly ? 1 : 0);
     gl.uniformMatrix3fv(p.loc("uLayerUv"), false, toMat3(docToUv(raster.toLocal, localAffine(layer.transform), raster.region)));
     gl.uniform1i(p.loc("uHasMask"), mask ? 1 : 0);
     if (mask && layer.mask) {
@@ -208,11 +220,27 @@ export class Compositor {
     gl.useProgram(p.program);
     gl.uniform2f(p.loc("uCenter"), view.cx, view.cy);
     gl.uniform2f(p.loc("uHalf"), view.halfX, view.halfY);
-    for (const layer of doc.layers) {
+    for (const { base: layer, masks } of layerGroups(doc.layers)) {
       const raster = this.layers.get(layer.id);
-      if (!layer.visible || layer.opacity <= 0 || !raster) continue;
+      const only = this.maskOnly === layer.id;
+      if (this.maskOnly ? !only || !raster : !layer.visible || layer.opacity <= 0 || !raster) continue;
+      // the layers above that mask this one: flattened over nothing, then read as alpha x brightness
+      let clip: WebGLTexture | null = null;
+      let [clipSrc, clipDst] = this.clipTargets;
+      for (const mask of masks) {
+        const maskRaster = this.layers.get(mask.id);
+        if (!mask.visible || mask.opacity <= 0 || !maskRaster) continue;
+        if (!clip) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, clipSrc.fbo);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, clipDst.fbo);
+        this.drawLayer(mask, maskRaster, clipSrc.tex);
+        [clipSrc, clipDst] = [clipDst, clipSrc];
+        clip = clipSrc.tex;
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-      this.drawLayer(layer, raster, src.tex);
+      this.drawLayer(layer, raster!, src.tex, clip, only);
       [src, dst] = [dst, src];
     }
     return src;

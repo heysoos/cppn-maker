@@ -1,0 +1,85 @@
+"""Brush strokes on rasters: a layer's mask, or the pixels of an image (paint) layer.
+
+A stroke is a polyline in the raster's pixel coordinates. Its coverage is 1 along the line and
+falls to 0 at `radius`; `feather` (0 to 1) is how much of the radius that falloff takes. Within one
+stroke coverage does not build up where the line crosses itself; `opacity` scales the whole stroke.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import torch
+
+PAINT_LONG_SIDE = 2048  # long side, in pixels, of the rasters the app makes for painting
+MAX_POINTS = 4000
+
+
+def blank_size(canvas_aspect: float) -> tuple[int, int]:
+    """(width, height) of a new paintable raster covering the canvas."""
+    if canvas_aspect >= 1:
+        return PAINT_LONG_SIDE, max(1, round(PAINT_LONG_SIDE / canvas_aspect))
+    return max(1, round(PAINT_LONG_SIDE * canvas_aspect)), PAINT_LONG_SIDE
+
+
+def stroke_coverage(height: int, width: int, points, radius: float, feather: float, device="cpu", window=None) -> torch.Tensor:
+    """(height, width) coverage in [0, 1] of a stroke; `window` (x0, y0, x1, y1) limits it to that part."""
+    x0, y0, x1, y1 = window or (0, 0, width, height)
+    pts = torch.as_tensor(points, dtype=torch.float32, device=device).reshape(-1, 2)
+    ys = torch.arange(y0, y1, dtype=torch.float32, device=device) + 0.5
+    xs = torch.arange(x0, x1, dtype=torch.float32, device=device) + 0.5
+    py, px = torch.meshgrid(ys, xs, indexing="ij")
+    d2 = (px - pts[0, 0]) ** 2 + (py - pts[0, 1]) ** 2
+    for a, b in zip(pts[:-1], pts[1:]):
+        ab = b - a
+        length2 = float(ab @ ab)
+        if length2 < 1e-12:
+            continue
+        t = (((px - a[0]) * ab[0] + (py - a[1]) * ab[1]) / length2).clamp(0, 1)
+        d2 = torch.minimum(d2, (px - (a[0] + t * ab[0])) ** 2 + (py - (a[1] + t * ab[1])) ** 2)
+    soft = max(radius * min(1.0, max(0.0, feather)), 1.0)  # at least a pixel, so hard edges are not jagged
+    c = ((radius - d2.sqrt()) / soft + (0.5 if soft <= 1.0 else 0.0)).clamp(0, 1)
+    return c * c * (3 - 2 * c) if soft > 1.0 else c
+
+
+def stroke_window(height: int, width: int, points, radius: float) -> tuple[int, int, int, int] | None:
+    """The part of the raster a stroke can touch, or None when it misses it entirely."""
+    pts = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+    pad = radius + 2
+    x0, y0 = max(0, math.floor(pts[:, 0].min() - pad)), max(0, math.floor(pts[:, 1].min() - pad))
+    x1, y1 = min(width, math.ceil(pts[:, 0].max() + pad)), min(height, math.ceil(pts[:, 1].max() + pad))
+    return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
+
+
+def paint_grey(grey: np.ndarray, points, radius: float, feather: float, opacity: float, value: float, device="cpu") -> np.ndarray:
+    """A copy of an (H, W) uint8 raster with the stroke painted toward `value` (0 to 1)."""
+    out = grey.copy()
+    window = stroke_window(*grey.shape, points, radius)
+    if window is None:
+        return out
+    x0, y0, x1, y1 = window
+    cov = stroke_coverage(*grey.shape, points, radius, feather, device, window).cpu().numpy() * opacity
+    part = out[y0:y1, x0:x1].astype(np.float32) / 255.0
+    out[y0:y1, x0:x1] = np.round((part + (value - part) * cov) * 255.0).astype(np.uint8)
+    return out
+
+
+def paint_rgba(rgba: np.ndarray, points, radius: float, feather: float, opacity: float, colour, erase: bool, device="cpu") -> np.ndarray:
+    """A copy of an (H, W, 4) uint8 straight-alpha raster with the stroke painted in, or erased from it."""
+    out = rgba.copy()
+    window = stroke_window(*rgba.shape[:2], points, radius)
+    if window is None:
+        return out
+    x0, y0, x1, y1 = window
+    a = (stroke_coverage(*rgba.shape[:2], points, radius, feather, device, window).cpu().numpy() * opacity)[..., None]
+    part = out[y0:y1, x0:x1].astype(np.float32) / 255.0
+    rgb, alpha = part[..., :3], part[..., 3:4]
+    if erase:
+        alpha = alpha * (1 - a)
+    else:
+        new_alpha = a + alpha * (1 - a)
+        rgb = (np.asarray(colour, np.float32) * a + rgb * alpha * (1 - a)) / np.maximum(new_alpha, 1e-6)
+        alpha = new_alpha
+    out[y0:y1, x0:x1] = np.round(np.concatenate([rgb, alpha], axis=-1).clip(0, 1) * 255.0).astype(np.uint8)
+    return out
