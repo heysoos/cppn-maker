@@ -1,5 +1,6 @@
 // The UI's view of the session. The engine owns the document; edits are applied here first
 // (optimistically) and then reconciled with the engine's reply.
+import type { TargetView } from "../targetView";
 import { create } from "zustand";
 import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, ServerMessage, StateMessage, TrainStatus, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
@@ -23,6 +24,10 @@ export type AppState = {
   doc: Doc | null;
   renderKeys: Record<string, string>;
   maskKeys: Record<string, string | null>;
+  anchors: string[];
+  /** Whether the canvas shows the picture, the target layers, or one over the other. */
+  targetView: TargetView;
+  setTargetView: (view: TargetView) => void;
   undo: UndoInfo;
   project: ProjectInfo;
   recovery: { name: string; savedAt: string } | null;
@@ -83,6 +88,7 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
     doc: msg.doc,
     renderKeys: msg.renderKeys,
     maskKeys: msg.maskKeys,
+    anchors: msg.anchors ?? [],
     undo: msg.undo,
     project: msg.project,
     recovery: msg.recovery ?? null,
@@ -99,6 +105,9 @@ export const useApp = create<AppState>()((set, get) => ({
   connected: false,
   doc: null,
   renderKeys: {},
+  anchors: [],
+  targetView: "both",
+  setTargetView: (targetView) => set({ targetView }),
   maskKeys: {},
   undo: EMPTY_UNDO,
   project: { path: null, name: "Untitled", dirty: false },

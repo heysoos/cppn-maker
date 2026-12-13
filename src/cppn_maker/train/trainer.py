@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import json
 import math
 import time
 
 import torch
 
 from ..document.model import CPPNLayer, Document, Objective
+from ..composite.compositor import composite_region
 from ..net.coords import canvas_region, pixel_size, region_grid, to_layer_space
+from ..net.cppn import CPPNNet
 from ..render.layer import RenderContext, build_inputs, render_mask, to_rgba
 from . import losses as L
 
@@ -31,6 +35,7 @@ class Trainer:
         self._opt_key = None
         self._targets: dict = {}
         self._vgg = None
+        self._slice: dict = {}  # what the current slice trains on: document, layer, grid
 
     # ------------------------------------------------------------------ setup
 
@@ -59,15 +64,55 @@ class Trainer:
             group["lr"] = self.lr
         return self._opt
 
+    def _source_key(self, o: Objective):
+        """Changes when the picture an objective compares against would."""
+        s = self._slice
+        if o.source == "layers":  # the target layers as they are arranged now
+            marked = [dataclasses.asdict(l) for l in s["doc"].layers if l.target]
+            return hashlib.sha1(json.dumps(marked, sort_keys=True, default=str).encode()).hexdigest()
+        if o.source == "original":  # the layer's kept weights, seen through its current settings
+            layer = s["layer"]
+            settings = json.dumps([dataclasses.asdict(layer.net), layer.z, dataclasses.asdict(layer.transform)], sort_keys=True, default=str)
+            return (self.ctx.nets.anchor_version(layer), settings)
+        return (o.asset, o.fit)
+
+    def _source_image(self, o: Objective, width: int, height: int) -> torch.Tensor:
+        """(H, W, 4): what to compare against; alpha is 0 where nothing is asked for."""
+        s, ctx = self._slice, self.ctx
+        if o.source == "layers":
+            image = composite_region(s["doc"], s["region"], ctx, target=True)
+            if float(image[..., 3].max()) <= 0:
+                raise ValueError("there is nothing to train toward: mark a layer as a target (the target icon in the layer list) and make sure it is visible")
+            return image
+        if o.source == "original":
+            layer = s["layer"]
+            original = CPPNNet(layer.net)
+            original.load_state_dict(ctx.nets.ensure_anchor(layer))
+            original.to(ctx.device)
+            z = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
+            return to_rgba(original(build_inputs(layer.net, s["flat"], ctx, s["aspect"], s["px"]), z), layer.net).reshape(height, width, 4)
+        return L.fit_target(ctx.assets, o.asset, width, height, o.fit, ctx.device)
+
+    def _original_weights(self) -> dict:
+        layer = self._slice["layer"]
+        key = ("anchor", self.ctx.nets.anchor_version(layer))
+        if key not in self._targets:
+            self._targets[key] = {k: v.to(self.ctx.device) for k, v in self.ctx.nets.ensure_anchor(layer).items()}
+        return self._targets[key]
+
     def _target(self, o: Objective, width: int, height: int):
-        """What this objective compares against, computed once per (objective settings, size)."""
-        key = (o.kind, o.asset, o.fit, o.spectrum, o.beta, width, height)
+        """What this objective compares against, computed once per (objective settings, source, size)."""
+        if o.kind == "spectral" and o.spectrum == "slope":
+            key = (o.kind, o.beta)
+        else:
+            key = (o.kind, o.source, self._slice["keys"].setdefault(o.id, self._source_key(o)), width, height)
         if key not in self._targets:
             device = self.ctx.device
             if o.kind == "spectral" and o.spectrum == "slope":
                 value = L.slope_spectrum(o.beta, device=device)
             else:
-                image = L.fit_target(self.ctx.assets, o.asset, width, height, o.fit, device)
+                with torch.no_grad():
+                    image = self._source_image(o, width, height)
                 if o.kind == "image":
                     value = image
                 elif o.kind == "spectral":
@@ -82,13 +127,15 @@ class Trainer:
             self._targets[key] = value
         return self._targets[key]
 
-    def _loss(self, o: Objective, rgb: torch.Tensor, weight) -> torch.Tensor:
+    def _loss(self, o: Objective, rgb: torch.Tensor, weight, net) -> torch.Tensor:
+        if o.kind == "anchor":
+            return L.weight_distance(net, self._original_weights())
         h, w = rgb.shape[:2]
         target = self._target(o, w, h)
         if o.kind == "image":
-            inside = target[..., 3]  # 0 in the bars a "contain" fit leaves
+            inside = target[..., 3]  # 0 in the bars a "contain" fit leaves and where the target layers are empty
             pixel_weight = inside if weight is None else inside * weight
-            return L.image_loss(rgb, target[..., :3], o.metric, o.match_contrast, pixel_weight)
+            return L.image_loss(rgb, target[..., :3], o.metric, o.match_contrast, pixel_weight, o.detail)
         if o.kind == "spectral":
             return L.spectral_loss(rgb, target)
         if o.kind == "style":
@@ -121,8 +168,10 @@ class Trainer:
         started = time.perf_counter()
         try:
             net = ctx.nets.get(layer)
+            ctx.nets.ensure_anchor(layer)  # the original is whatever the layer was when training first began
             opt = self._optimizer(net, spec)
             flat = to_layer_space(region_grid(region, ctx.device), layer.transform).reshape(-1, 2)
+            self._slice = {"doc": doc, "layer": layer, "region": region, "flat": flat, "aspect": aspect, "px": px, "keys": {}}
             z0 = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
             with torch.no_grad():
                 weight = render_mask(layer, canvas, region, ctx) if spec.mask_aware else None
@@ -132,7 +181,7 @@ class Trainer:
                 coords = flat + spec.coord_noise * px * torch.randn_like(flat) if spec.coord_noise > 0 else flat
                 rgba = to_rgba(net(build_inputs(layer.net, coords, ctx, aspect, px), z), layer.net).reshape(height, width, 4)
                 rgb = rgba[..., :3]
-                values = {o.id: self._loss(o, rgb, weight) for o in objectives}
+                values = {o.id: self._loss(o, rgb, weight, net) for o in objectives}
                 total = sum(o.weight * values[o.id] for o in objectives)
                 if not math.isfinite(total.item()):
                     self._stop("The loss stopped being a number. Try a lower learning rate.")

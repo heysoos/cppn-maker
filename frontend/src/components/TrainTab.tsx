@@ -8,7 +8,28 @@ import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Slider, Toggle } from "./controls";
 import { TrashIcon } from "./icons";
 
-const KIND_LABEL: Record<Objective["kind"], string> = { image: "Match an image", style: "Match a style", spectral: "Match a spectrum", text: "Match a description" };
+const KIND_LABEL: Record<Objective["kind"], string> = { image: "Match an image", style: "Match a style", spectral: "Match a spectrum", text: "Match a description", anchor: "Stay near the original weights" };
+
+function title(o: Objective): string {
+  if (o.source === "layers") return o.kind === "image" ? "Match the target layers" : o.kind === "style" ? "Match the target layers' style" : "Match the target layers' spectrum";
+  if (o.source === "original") return o.kind === "style" ? "Keep the original look" : "Keep the original spectrum";
+  return KIND_LABEL[o.kind];
+}
+
+/** The layer's "original": its weights from when training first began, until updated. */
+function Original({ layerId, what }: { layerId: string; what: string }) {
+  const kept = useApp((s) => s.anchors.includes(layerId));
+  return (
+    <div className="objective-note">
+      <p className="hint">
+        {what} {kept ? "The original is the picture from when this layer was first trained; pausing, resuming and reopening the project keep it." : "The original is taken when training starts."}
+      </p>
+      <Button onClick={() => send({ type: "train", action: "anchor", layer: layerId })} title="Make the picture as it is now the original that this objective holds on to">
+        Use the current picture as the original
+      </Button>
+    </div>
+  );
+}
 const SERIES = 6;
 
 function cssVar(name: string): string {
@@ -301,7 +322,9 @@ function Placement({ objective: o, onReplace }: { objective: Objective; onReplac
   );
 }
 
-function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
+function ObjectiveCard({ objective: o, index, value, layerId, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; layerId: string; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
+  const setTargetView = useApp((s) => s.setTargetView);
+  const fromFile = o.source === "image" && !!o.asset;
   const replace = async () => {
     const asset = await chooseImage();
     if (asset) onChange({ asset: asset.id });
@@ -310,7 +333,7 @@ function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { obj
     <div className="objective" data-off={!o.enabled || undefined}>
       <header className="objective-head">
         <span className="series-dot" style={{ background: `var(--c-series-${(index % SERIES) + 1})` }} />
-        <span className="objective-title">{KIND_LABEL[o.kind]}</span>
+        <span className="objective-title">{title(o)}</span>
         <span className="objective-value">{fmt(value)}</span>
         <Toggle label="On" checked={o.enabled} onChange={(enabled) => onChange({ enabled })} />
         <IconButton title="Remove this objective" onClick={onRemove}>
@@ -318,9 +341,24 @@ function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { obj
         </IconButton>
       </header>
       <div className="objective-body">
-        {o.asset && (o.kind !== "spectral" || o.spectrum === "image") && <Placement objective={o} onReplace={replace} />}
+        {fromFile && (o.kind !== "spectral" || o.spectrum === "image") && <Placement objective={o} onReplace={replace} />}
         <div className="objective-fields">
+          {o.source === "layers" && (
+            <div className="objective-note">
+              <p className="hint">Trains toward the layers marked as target (the target icon in the layer list), as you arranged them. Where they leave the canvas empty, this layer is free.</p>
+              <Button onClick={() => setTargetView("target")} title="Show only the target layers on the canvas">
+                Show the target
+              </Button>
+            </div>
+          )}
+          {o.source === "original" && <Original layerId={layerId} what="Keeps the texture and colour character of the original picture, not its layout." />}
+          {o.kind === "anchor" && <Original layerId={layerId} what="A leash on the weights: the further they move from the original, the more this costs. 0 means untouched." />}
           <Slider label="Weight" resetTo={1} value={o.weight} min={0.001} max={1000} log digits={3} onChange={(weight, g) => onChange({ weight }, g)} />
+          {o.kind === "image" && (
+            <span title="How fine the match is. At 100% every training pixel counts. Lower values compare blurred versions of both pictures, so the target decides the layout and colours while the fine texture stays the layer's own.">
+              <Slider label="Detail" resetTo={1} value={o.detail} min={0.02} max={1} log digits={2} onChange={(detail, g) => onChange({ detail }, g)} />
+            </span>
+          )}
           {o.kind === "image" && (
             <>
               <Segmented
@@ -340,7 +378,7 @@ function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { obj
               )}
             </>
           )}
-          {o.kind === "spectral" && (
+          {o.kind === "spectral" && o.source === "image" && (
             <>
               <Segmented
                 label="Aim for"
@@ -371,7 +409,7 @@ function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { obj
                 onChange={(v, g) => onChange({ style_weights: o.style_weights.map((w, j) => (j === i ? v : w)) }, g)}
               />
             ))}
-          {o.asset && (o.kind === "image" || o.kind === "style" || o.spectrum === "image") && (
+          {fromFile && (o.kind === "image" || o.kind === "style" || o.spectrum === "image") && (
             <Segmented
               label="Placement"
               value={o.fit}
@@ -406,6 +444,12 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
     if (kind === "style" && !caps.style) notify("The style model (VGG19, 548 MB) will be downloaded the first time this objective runs.");
     const asset = await chooseImage();
     if (asset) set({ objectives: [...spec.objectives, newObjective(kind, asset.id)] });
+  };
+
+  const push = (objective: Objective) => set({ objectives: [...spec.objectives, objective] });
+  const keepLook = () => {
+    if (!caps.style) notify("The style model (VGG19, 548 MB) will be downloaded the first time this objective runs.");
+    push({ ...newObjective("style", null, "original"), weight: 0.3 }); // 0.03 is a light touch, 3 barely lets the picture change
   };
 
   const state = status?.status ?? "idle";
@@ -461,14 +505,30 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             objective={o}
             index={i}
             value={status?.losses.objectives[o.id]}
+            layerId={layer.id}
             onChange={(patch, gesture) => setObjective(o.id, patch, gesture)}
             onRemove={() => set({ objectives: spec.objectives.filter((x) => x.id !== o.id) })}
           />
         ))}
-        <div className="row add-row">
-          <Button onClick={() => add("image")}>Add a target image</Button>
-          <Button onClick={() => add("style")}>Add a style image</Button>
-          <Button onClick={() => add("spectral")}>Add a spectrum</Button>
+        <div className="add-groups">
+          <span className="add-label">Train toward</span>
+          <div className="row add-row">
+            <Button onClick={() => add("image")} title="Match an image file">An image</Button>
+            <Button onClick={() => push(newObjective("image", null, "layers"))} title="Match the layers marked as target, as arranged on the canvas">
+              The target layers
+            </Button>
+            <Button onClick={() => add("style")} title="Take on the texture of an image file">A style image</Button>
+            <Button onClick={() => add("spectral")} title="Match how much fine and coarse detail there is">A spectrum</Button>
+          </div>
+          <span className="add-label">Keep the original</span>
+          <div className="row add-row">
+            <Button onClick={() => keepLook()} title="A style objective pointed at this layer's own picture from before training: keeps its texture while the layout changes">
+              Its look
+            </Button>
+            <Button onClick={() => push({ ...newObjective("anchor", null), weight: 10 })} title="Penalise the weights for moving away from where they started">
+              Its weights
+            </Button>
+          </div>
         </div>
       </Section>
 

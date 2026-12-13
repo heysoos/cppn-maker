@@ -2,6 +2,7 @@
 
     document.json                    versioned document (deflated)
     weights/<layer_id>.safetensors   one per CPPN layer (stored)
+    anchors/<layer_id>.safetensors   a layer's weights from before it was trained, where kept (stored)
     assets/<id>.<ext>                only the assets the document references (stored)
     thumb.png                        optional preview
 """
@@ -20,7 +21,7 @@ from PIL import Image
 from ..assets.store import AssetStore
 from ..document.model import CPPNLayer, Document
 from ..document.serialize import doc_from_json, doc_to_json, referenced_assets, validate
-from ..net.cppn import NetRegistry
+from ..net.cppn import CPPNNet, NetRegistry
 
 
 class ProjectError(Exception):
@@ -48,6 +49,9 @@ def save_project(
                 if isinstance(layer, CPPNLayer):
                     state = {k: v.detach().cpu().contiguous() for k, v in nets.get(layer).state_dict().items()}
                     z.writestr(f"weights/{layer.id}.safetensors", safetensors.torch.save(state))
+                    anchor = nets.anchor(layer)
+                    if anchor is not None:
+                        z.writestr(f"anchors/{layer.id}.safetensors", safetensors.torch.save({k: v.contiguous() for k, v in anchor.items()}))
             for asset_id in needed:
                 src = assets.path(asset_id)
                 z.write(src, f"assets/{asset_id}{src.suffix}")
@@ -96,4 +100,12 @@ def load_project(path: Path, device, workdir: Path) -> tuple[Document, NetRegist
                 except Exception as e:
                     raise ProjectError(f"weights for layer {layer.name!r} do not match its network settings: {e}") from e
             # a CPPN layer without saved weights is rebuilt from its seed on first use
+            name = f"anchors/{layer.id}.safetensors"
+            if isinstance(layer, CPPNLayer) and name in names:
+                try:
+                    reference = CPPNNet(layer.net)
+                    reference.load_state_dict(safetensors.torch.load(z.read(name)))
+                    nets.set_anchor(layer, reference.state_dict())
+                except Exception:
+                    pass  # an original that no longer fits is simply not kept
     return doc, nets, assets

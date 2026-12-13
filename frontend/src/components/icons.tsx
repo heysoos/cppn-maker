@@ -90,3 +90,10 @@ export const FitIcon = () => (
     <path d="M2.500 6v-3.500H6M10 2.500h3.500V6M13.500 10v3.500H10M6 13.500H2.500V10" />
   </Icon>
 );
+export const TargetIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="5.5" />
+    <circle cx="8" cy="8" r="2" />
+    <path d="M8 1v2.500M8 12.500V15M1 8h2.500M12.500 8H15" />
+  </Icon>
+);

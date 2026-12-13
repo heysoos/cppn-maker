@@ -187,6 +187,10 @@ class NetRegistry:
     def __init__(self, device):
         self.device = device
         self._nets: dict[str, tuple[tuple, CPPNNet]] = {}
+        # The "original" of a layer: its weights when training first began (CPU), which the
+        # keep-the-look objectives compare against. Kept until updated or the network is rebuilt.
+        self._anchors: dict[str, tuple[tuple, dict[str, torch.Tensor], int]] = {}
+        self._anchor_count = 0
 
     def get(self, layer: CPPNLayer) -> CPPNNet:
         sig = shape_signature(layer.net)
@@ -215,6 +219,33 @@ class NetRegistry:
         net = CPPNNet(layer.net)
         net.load_state_dict(state)
         self._nets[layer.id] = (shape_signature(layer.net), net.to(self.device))
+
+    def anchor(self, layer: CPPNLayer) -> dict[str, torch.Tensor] | None:
+        entry = self._anchors.get(layer.id)
+        return entry[1] if entry is not None and entry[0] == shape_signature(layer.net) else None
+
+    def anchor_version(self, layer: CPPNLayer) -> int:
+        """Changes whenever the layer's original does."""
+        entry = self._anchors.get(layer.id)
+        return entry[2] if entry is not None and entry[0] == shape_signature(layer.net) else 0
+
+    def set_anchor(self, layer: CPPNLayer, state: dict[str, torch.Tensor] | None = None) -> None:
+        """Make these weights (default: the layer's current ones) its original."""
+        if state is None:
+            state = self.get(layer).state_dict()
+        self._anchor_count += 1
+        self._anchors[layer.id] = (shape_signature(layer.net), {k: v.detach().cpu().clone() for k, v in state.items()}, self._anchor_count)
+
+    def ensure_anchor(self, layer: CPPNLayer) -> dict[str, torch.Tensor]:
+        if self.anchor(layer) is None:
+            self.set_anchor(layer)
+        return self.anchor(layer)
+
+    def drop_anchor(self, layer_id: str) -> None:
+        self._anchors.pop(layer_id, None)
+
+    def anchored(self) -> list[str]:
+        return list(self._anchors)
 
     def drop(self, layer_id: str) -> None:
         self._nets.pop(layer_id, None)

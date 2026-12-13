@@ -233,6 +233,8 @@ class Engine:
                 s.train_resume()
             elif action == "stop":
                 s.train_stop()
+            elif action == "anchor":
+                s.train_anchor(msg["layer"])
             else:
                 raise CommandError(f"unknown training action {action!r}")
 

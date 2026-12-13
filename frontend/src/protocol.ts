@@ -48,12 +48,19 @@ type LayerBase = {
   transform: Transform;
   mask: Mask | null;
   adjust: ColorAdjust;
+  /** Part of the training target, not of the picture. */
+  target: boolean;
 };
 export type Objective = {
   id: string;
-  kind: "image" | "style" | "spectral" | "text";
+  /** "anchor" holds the weights near the layer's original ones. */
+  kind: "image" | "style" | "spectral" | "text" | "anchor";
   weight: number;
   enabled: boolean;
+  /** What it compares against: an image file, the layers marked as target, or the layer's own original look. */
+  source: "image" | "layers" | "original";
+  /** image: 1 matches every training pixel; less compares blurred pictures, so only the layout counts. */
+  detail: number;
   asset: string | null;
   fit: "cover" | "contain" | "stretch";
   metric: "mse" | "luma" | "ssim";
@@ -105,12 +112,14 @@ export const DEFAULT_TRAIN: TrainSpec = {
   snapshot_every: 250,
 };
 
-export function newObjective(kind: Objective["kind"], asset: string | null): Objective {
+export function newObjective(kind: Objective["kind"], asset: string | null, source: Objective["source"] = "image"): Objective {
   return {
     id: `o${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`,
     kind,
     weight: 1,
     enabled: true,
+    source,
+    detail: 1,
     asset,
     fit: "cover",
     metric: "mse",
@@ -177,6 +186,8 @@ export type StateMessage = {
   doc: Doc;
   renderKeys: Record<string, string>;
   maskKeys: Record<string, string | null>;
+  /** Layers whose original look (their weights from before training) is being kept. */
+  anchors?: string[];
   undo: UndoInfo;
   project: ProjectInfo;
   recovery?: { name: string; savedAt: string };

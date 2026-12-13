@@ -71,7 +71,19 @@ def ssim(a: torch.Tensor, b: torch.Tensor, weight: torch.Tensor | None = None) -
     return _mean(score, weight)
 
 
-def image_loss(out, target, metric: str = "mse", match_contrast: bool = False, weight=None) -> torch.Tensor:
+def coarsen(img: torch.Tensor, detail: float) -> torch.Tensor:
+    """An (H, W) or (H, W, C) image shrunk to `detail` of its size, averaging what is finer away."""
+    h, w = img.shape[:2]
+    size = (max(2, round(h * detail)), max(2, round(w * detail)))
+    planes = img[None, None] if img.dim() == 2 else img.permute(2, 0, 1)[None]
+    small = F.interpolate(planes, size=size, mode="bilinear", antialias=True, align_corners=False)
+    return small[0, 0] if img.dim() == 2 else small[0].permute(1, 2, 0)
+
+
+def image_loss(out, target, metric: str = "mse", match_contrast: bool = False, weight=None, detail: float = 1.0) -> torch.Tensor:
+    if detail < 1.0:  # compare the layout only: fine texture is averaged away on both sides
+        out, target = coarsen(out, detail), coarsen(target, detail)
+        weight = None if weight is None else coarsen(weight, detail)
     if metric == "ssim":
         return 1.0 - ssim(luma(out), luma(target), weight)
     if metric == "luma":
@@ -143,10 +155,18 @@ def load_vgg(device) -> VGGFeatures:
     """Uses the copy in torch's cache; downloads it (548 MB) the first time if it is not there."""
     net = VGGFeatures()
     state = torch.hub.load_state_dict_from_url(VGG_URL, map_location="cpu", progress=False)
-    net.load_state_dict({k: v for k, v in state.items() if k.startswith("features.")}, strict=True)
+    # only the convolutions up to the last tap; the file also holds the rest of VGG19
+    wanted = {k: v for k, v in state.items() if k.startswith("features.") and int(k.split(".")[1]) <= STYLE_TAPS[-1]}
+    net.features.load_state_dict({k.removeprefix("features."): v for k, v in wanted.items()}, strict=True)
     for p in net.parameters():
         p.requires_grad_(False)
     return net.eval().to(device)
+
+
+def weight_distance(net: nn.Module, original: dict[str, torch.Tensor]) -> torch.Tensor:
+    """How far the weights have moved from `original`, relative to its size: 0 means untouched."""
+    moved = sum(((p - original[name]) ** 2).sum() for name, p in net.named_parameters())
+    return moved / sum((v**2).sum() for v in original.values()).clamp_min(1e-12)
 
 
 def gram(features: torch.Tensor) -> torch.Tensor:
@@ -159,5 +179,6 @@ def style_loss(features: list[torch.Tensor], target_grams: list[torch.Tensor], w
     total = features[0].new_zeros(())
     for f, g, w in zip(features, target_grams, weights):
         if w > 0:
-            total = total + w * ((gram(f) - g) ** 2).sum() * 1e3
+            # relative to the target's own size, so every tap and every style weighs alike: 0 is the same texture
+            total = total + w * ((gram(f) - g) ** 2).sum() / (g**2).sum().clamp_min(1e-12)
     return total

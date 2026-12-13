@@ -5,8 +5,8 @@ import { chooseImage, onFrame, send } from "../net/socket";
 import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
 import { newGestureId, useApp } from "../state/store";
-import { IconButton, pretty, Select } from "./controls";
-import { CopyIcon, EyeIcon, ImageIcon, PlusIcon, TrashIcon } from "./icons";
+import { IconButton, pretty, Segmented, Select } from "./controls";
+import { CopyIcon, EyeIcon, ImageIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
 
 const THUMB = 40;
 let thumbReq = 1_000_000;
@@ -51,6 +51,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       className="layer-row"
       data-selected={selected || undefined}
       data-hidden={!layer.visible || undefined}
+      data-target={layer.target || undefined}
       data-drop={dropTarget || undefined}
       draggable={!renaming}
       onPointerDown={() => select(layer.id)}
@@ -72,6 +73,13 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
     >
       <IconButton title={layer.visible ? "Hide layer" : "Show layer"} onClick={() => sendCmd({ op: "set_layer", id: layer.id, props: { visible: !layer.visible } })}>
         <EyeIcon off={!layer.visible} />
+      </IconButton>
+      <IconButton
+        title={layer.target ? "Part of the training target, not of the picture. Click to make it part of the picture again." : "Use as a target: other layers can be trained toward it, and it leaves the picture"}
+        active={layer.target}
+        onClick={() => sendCmd({ op: "set_layer", id: layer.id, props: { target: !layer.target } })}
+      >
+        <TargetIcon />
       </IconButton>
       <Thumb layer={layer} />
       <div className="layer-text">
@@ -110,6 +118,8 @@ export function LayersPanel() {
   const selectedId = useApp((s) => s.selectedId);
   const sendCmd = useApp((s) => s.sendCmd);
   const blendModes = useApp((s) => s.blendModes);
+  const targetView = useApp((s) => s.targetView);
+  const setTargetView = useApp((s) => s.setTargetView);
   const gesture = useRef("");
   if (!doc) return null;
   const selected = doc.layers.find((l) => l.id === selectedId) ?? null;
@@ -138,6 +148,21 @@ export function LayersPanel() {
           </IconButton>
         </div>
       </header>
+
+      {doc.layers.some((l) => l.target) && (
+        <div className="target-view" title="Target layers are what other layers are trained toward. They are never part of the exported picture.">
+          <Segmented
+            label="Show"
+            value={targetView}
+            options={[
+              { value: "picture", label: "Picture" },
+              { value: "both", label: "Both" },
+              { value: "target", label: "Target" },
+            ]}
+            onChange={setTargetView}
+          />
+        </div>
+      )}
 
       {selected && (
         <div className="blend-bar">

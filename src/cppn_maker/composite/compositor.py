@@ -51,12 +51,17 @@ def composite_region(
     region: Region,
     ctx: RenderContext,
     should_cancel: Callable[[], bool] | None = None,
+    target: bool = False,
 ) -> torch.Tensor:
-    """(H, W, 4) straight-alpha composite of the visible layers; transparent where nothing shows."""
+    """(H, W, 4) straight-alpha composite of the visible layers; transparent where nothing shows.
+
+    The picture is made of the layers not marked as target; `target=True` composites the marked
+    ones instead: the image a layer can be trained toward.
+    """
     cb = torch.zeros(region.height, region.width, 3, dtype=torch.float32, device=ctx.device)
     ab = torch.zeros(region.height, region.width, 1, dtype=torch.float32, device=ctx.device)
     for layer in doc.layers:
-        if not layer.visible or layer.opacity <= 0.0:
+        if not layer.visible or layer.opacity <= 0.0 or layer.target != target:
             continue
         src = layer_rgba(layer, doc.canvas, region, ctx, should_cancel=should_cancel)
         cs, a_s = src[..., :3], src[..., 3:4]

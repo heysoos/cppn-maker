@@ -52,6 +52,7 @@ _LAYER_LABELS = {
     "blend": "Change blend mode",
     "transform": "Transform layer",
     "adjust": "Adjust colour",
+    "target": "Use as target",
 }
 
 
@@ -154,6 +155,7 @@ class Session:
             "doc": json.loads(doc_to_json(self.doc)),
             "renderKeys": {l.id: render_key(l, self._weights_version.get(l.id, 0)) for l in self.doc.layers},
             "maskKeys": {l.id: mask_key(l) for l in self.doc.layers},
+            "anchors": [l.id for l in self.doc.layers if isinstance(l, CPPNLayer) and self.ctx.nets.anchor(l) is not None],
             "undo": {
                 "canUndo": bool(self._undo),
                 "canRedo": bool(self._redo),
@@ -247,6 +249,7 @@ class Session:
             raise CommandError(f"that network could not be built: {e}") from e
         for i in changed:
             self._bump(i)
+            self.ctx.nets.drop_anchor(i)  # a rebuilt network has no "original" until it is trained
 
         last = self._undo[-1] if self._undo else None
         if gesture is not None and last is not None and last.gesture == gesture:
@@ -281,9 +284,20 @@ class Session:
             raise CommandError("only CPPN layers can be trained")
         if layer.train is None or not any(o.enabled and o.weight > 0 for o in layer.train.objectives):
             raise CommandError("add an objective to train toward first")
+        if layer.target:
+            raise CommandError("this layer is part of the target: it is what other layers are trained toward")
         self.train_stop()
+        self.ctx.nets.ensure_anchor(layer)  # the "original" the keep-the-look objectives compare against
         self.trainer = Trainer(layer_id, self.ctx)
         self._open_segment()
+
+    def train_anchor(self, layer_id: str) -> None:
+        """Make the layer's picture as it is now its "original"."""
+        layer = self._layer_by_id(layer_id)
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("only CPPN layers have an original look")
+        self.ctx.nets.set_anchor(layer)
+        self.dirty = True
 
     def _open_segment(self) -> None:
         layer = self._layer_by_id(self.trainer.layer_id)

@@ -1,5 +1,6 @@
 // The live canvas: WebGL composite, a 2D overlay for the frame and crop marks, pointer tools,
 // and the loop that asks the engine for rasters once things have settled.
+import { shownDoc } from "../targetView";
 import { useEffect, useRef } from "react";
 import { Compositor, type Chrome } from "../gl/compositor";
 import { describe as describeTarget, isTextEntry } from "../input/keys";
@@ -114,7 +115,7 @@ export function CanvasView() {
       const state = useApp.getState();
       if (!state.doc || state.viewSize.width === 0) return;
       const view = currentView();
-      compositor.draw(state.doc, view, chrome);
+      compositor.draw(shownDoc(state.doc, state.targetView), view, chrome);
       drawOverlay(overlay, state.doc, view, selectedLayer(state));
     };
 

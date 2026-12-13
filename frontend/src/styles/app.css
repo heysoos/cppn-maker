@@ -1176,6 +1176,45 @@ input[type="range"]::-moz-range-thumb {
   margin-top: var(--s-1);
 }
 
+.add-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--s-2);
+}
+
+.add-label {
+  margin-top: var(--s-1);
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+}
+
+.add-groups .add-row {
+  margin-top: 0;
+}
+
+.objective-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+  margin-bottom: var(--s-1);
+}
+
+.objective-note .hint {
+  margin: 0;
+}
+
+.target-view {
+  padding: 0 var(--s-3) var(--s-1);
+}
+
+.layer-row[data-target] .layer-name::after {
+  content: " · target";
+  color: var(--c-accent);
+  font-size: var(--fs-small);
+}
+
 /* ------------------------------------------------- inputs, shape, folds */
 
 .button svg {

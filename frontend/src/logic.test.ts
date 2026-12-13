@@ -15,6 +15,7 @@ function cppn(id: string, extra: Partial<CPPNLayer> = {}): CPPNLayer {
   return {
     train: null,
     trained_steps: 0,
+    target: false,
     id,
     name: id,
     kind: "cppn",

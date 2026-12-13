@@ -106,10 +106,14 @@ class Objective:
     """One term of a training loss. Fields that do not apply to its kind are ignored."""
 
     id: str
-    kind: str  # "image" | "style" | "spectral" | "text"
+    kind: str  # "image" | "style" | "spectral" | "text" | "anchor" (stay near the original weights)
     weight: float = 1.0
     enabled: bool = True
+    # What an image, style or spectral objective compares against: an "image" file (`asset`), the
+    # "layers" marked as target, composited, or (style and spectral) the layer's own "original" look.
+    source: str = "image"
     asset: str | None = None  # target, style or spectral reference image
+    detail: float = 1.0  # image: 1 matches every training pixel; less compares blurred, so only the layout counts
     fit: str = "cover"  # how the image is fitted to the canvas: "cover" | "contain" | "stretch"
     metric: str = "mse"  # image: "mse" | "luma" | "ssim"
     match_contrast: bool = False  # image: standardise output and target before comparing
@@ -154,6 +158,7 @@ class CPPNLayer:
     transform: Transform = field(default_factory=Transform)
     mask: Mask | None = None
     adjust: ColorAdjust = field(default_factory=ColorAdjust)
+    target: bool = False  # part of the training target, not of the picture
     train: TrainSpec | None = None
     trained_steps: int = 0  # training steps behind the current weights; 0 = straight from the seed
 
@@ -170,6 +175,7 @@ class ImageLayer:
     transform: Transform = field(default_factory=Transform)
     mask: Mask | None = None
     adjust: ColorAdjust = field(default_factory=ColorAdjust)
+    target: bool = False  # part of the training target, not of the picture
 
 
 Layer = CPPNLayer | ImageLayer

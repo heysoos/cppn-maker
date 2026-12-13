@@ -32,7 +32,8 @@ ACTIVATIONS = ("tanh", "sine")
 LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
 MASK_CHANNELS = ("alpha", "luma")
-OBJECTIVE_KINDS = ("image", "style", "spectral", "text")
+OBJECTIVE_KINDS = ("image", "style", "spectral", "text", "anchor")
+OBJECTIVE_SOURCES = {"image": ("image", "layers"), "style": ("image", "layers", "original"), "spectral": ("image", "layers", "original")}
 IMAGE_METRICS = ("mse", "luma", "ssim")
 FITS = ("cover", "contain", "stretch")
 MAX_OBJECTIVES = 16
@@ -247,7 +248,11 @@ def _validate_train(spec: TrainSpec, fail) -> None:
             bad(f"unknown objective kind {o.kind!r}")
         if not _finite(o.weight) or o.weight < 0:
             bad("objective weights must be numbers of at least 0")
-        needs_image = o.kind in ("image", "style") or (o.kind == "spectral" and o.spectrum == "image")
+        if o.kind in OBJECTIVE_SOURCES and o.source not in OBJECTIVE_SOURCES[o.kind]:
+            bad(f"the {o.kind} objective cannot compare against {o.source!r}")
+        if not _finite(o.detail) or not 0.01 <= o.detail <= 1:
+            bad("detail must be between 0.01 and 1")
+        needs_image = o.source == "image" and (o.kind in ("image", "style") or (o.kind == "spectral" and o.spectrum == "image"))
         if needs_image and not o.asset:
             bad(f"the {o.kind} objective needs an image")
         if o.fit not in FITS:
