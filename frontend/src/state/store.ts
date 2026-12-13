@@ -1,0 +1,171 @@
+// The UI's view of the session. The engine owns the document; edits are applied here first
+// (optimistically) and then reconciled with the engine's reply.
+import { create } from "zustand";
+import type { Command, Doc, Layer, ProjectInfo, ServerMessage, StateMessage, UndoInfo } from "../protocol";
+import { applyLocal } from "./applyCmd";
+
+export type Tool = "move" | "rotate" | "scale" | "hand";
+export type Viewport = { cx: number; cy: number; zoom: number };
+export type ExportState = { stage: "image" | "layers"; done: number; total: number } | null;
+export type EngineStatus = { device: string; gpuName: string; vramUsed: number; vramTotal: number; lastRenderMs: number };
+
+export const SETTLE_MS = 120;
+
+type Sender = (message: object) => void;
+let sender: Sender = () => {};
+/** The socket registers itself here; tests register a spy. */
+export function setSender(fn: Sender): void {
+  sender = fn;
+}
+
+export type AppState = {
+  connected: boolean;
+  doc: Doc | null;
+  renderKeys: Record<string, string>;
+  maskKeys: Record<string, string | null>;
+  undo: UndoInfo;
+  project: ProjectInfo;
+  recovery: { name: string; savedAt: string } | null;
+  presets: Record<string, number[]>;
+  blendModes: string[];
+
+  selectedId: string | null;
+  viewport: Viewport;
+  viewSize: { width: number; height: number };
+  needsFit: boolean;
+  tool: Tool;
+  theme: string;
+  status: EngineStatus | null;
+  message: { text: string; kind: "error" | "info" } | null;
+  exporting: ExportState;
+
+  lastSeq: number;
+  gestures: number;
+  settleAt: number;
+
+  receive: (msg: ServerMessage) => void;
+  sendCmd: (cmd: Command, gesture?: string) => void;
+  send: (message: object) => void;
+  select: (id: string | null) => void;
+  setViewport: (v: Viewport) => void;
+  setViewSize: (width: number, height: number) => void;
+  requestFit: () => void;
+  setTool: (tool: Tool) => void;
+  setTheme: (theme: string) => void;
+  setStatus: (status: EngineStatus) => void;
+  setConnected: (connected: boolean) => void;
+  notify: (text: string, kind?: "error" | "info") => void;
+  clearMessage: () => void;
+  beginGesture: () => void;
+  endGesture: () => void;
+};
+
+const EMPTY_UNDO: UndoInfo = { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null };
+
+function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
+  // A reply to an older edit: newer local edits are still in flight, and applying it would snap them back.
+  if (msg.ack !== undefined && msg.ack < state.lastSeq) return {};
+  const ids = new Set(msg.doc.layers.map((l) => l.id));
+  let selectedId = state.selectedId;
+  if (msg.created && ids.has(msg.created)) selectedId = msg.created;
+  else if (!selectedId || !ids.has(selectedId)) selectedId = msg.doc.layers.length ? msg.doc.layers[msg.doc.layers.length - 1].id : null;
+  const replaced = !state.doc || state.project.path !== msg.project.path || canvasChanged(state.doc, msg.doc);
+  return {
+    doc: msg.doc,
+    renderKeys: msg.renderKeys,
+    maskKeys: msg.maskKeys,
+    undo: msg.undo,
+    project: msg.project,
+    recovery: msg.recovery ?? null,
+    selectedId,
+    needsFit: state.needsFit || replaced,
+  };
+}
+
+function canvasChanged(a: Doc, b: Doc): boolean {
+  return a.canvas.width_px !== b.canvas.width_px || a.canvas.height_px !== b.canvas.height_px;
+}
+
+export const useApp = create<AppState>()((set, get) => ({
+  connected: false,
+  doc: null,
+  renderKeys: {},
+  maskKeys: {},
+  undo: EMPTY_UNDO,
+  project: { path: null, name: "Untitled", dirty: false },
+  recovery: null,
+  presets: {},
+  blendModes: [],
+
+  selectedId: null,
+  viewport: { cx: 0, cy: 0, zoom: 200 },
+  viewSize: { width: 0, height: 0 },
+  needsFit: true,
+  tool: "move",
+  theme: "darkroom",
+  status: null,
+  message: null,
+  exporting: null,
+
+  lastSeq: 0,
+  gestures: 0,
+  settleAt: 0,
+
+  receive: (msg) => {
+    switch (msg.type) {
+      case "state":
+        set((state) => applyState(state, msg));
+        break;
+      case "meta":
+        set({ presets: msg.presets, blendModes: msg.blendModes });
+        break;
+      case "error":
+        set({ message: { text: msg.message, kind: "error" }, exporting: null });
+        break;
+      case "export_progress":
+        set({ exporting: { stage: msg.stage, done: msg.done, total: msg.total } });
+        break;
+      case "export_done":
+        set({ exporting: null, message: { text: `Exported ${msg.path}`, kind: "info" } });
+        break;
+      case "export_cancelled":
+        set({ exporting: null, message: { text: "Export cancelled", kind: "info" } });
+        break;
+      default:
+        break;
+    }
+  },
+
+  sendCmd: (cmd, gesture) => {
+    const state = get();
+    if (!state.doc) return;
+    const seq = state.lastSeq + 1;
+    set({ doc: applyLocal(state.doc, cmd), lastSeq: seq });
+    sender(gesture ? { type: "cmd", seq, cmd, gesture } : { type: "cmd", seq, cmd });
+  },
+
+  send: (message) => sender(message),
+  select: (id) => set({ selectedId: id }),
+  setViewport: (viewport) => set({ viewport, settleAt: Date.now() + SETTLE_MS, needsFit: false }),
+  setViewSize: (width, height) => set({ viewSize: { width, height }, settleAt: Date.now() + SETTLE_MS }),
+  requestFit: () => set({ needsFit: true }),
+  setTool: (tool) => set({ tool }),
+  setTheme: (theme) => set({ theme }),
+  setStatus: (status) => set({ status }),
+  setConnected: (connected) => set({ connected }),
+  notify: (text, kind = "info") => set({ message: { text, kind } }),
+  clearMessage: () => set({ message: null }),
+  beginGesture: () => set((state) => ({ gestures: state.gestures + 1 })),
+  endGesture: () => set((state) => ({ gestures: Math.max(0, state.gestures - 1), settleAt: Date.now() + SETTLE_MS })),
+}));
+
+export function selectedLayer(state: AppState): Layer | null {
+  return state.doc?.layers.find((l) => l.id === state.selectedId) ?? null;
+}
+
+let gestureCounter = 0;
+/** A fresh id that groups the edits of one drag or scrub into a single undo step. */
+export function newGestureId(): string {
+  gestureCounter += 1;
+  return `g${Date.now().toString(36)}-${gestureCounter}`;
+}

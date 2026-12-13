@@ -1,0 +1,59 @@
+// 2D affine maths for re-projecting cached layer rasters. Mirrors net/coords.py in the engine.
+import type { Affine, Layer, Region, Transform } from "../protocol";
+
+export const IDENTITY: Affine = [1, 0, 0, 1, 0, 0];
+
+/** Document point -> layer-space point (the engine's to_layer_space). */
+export function localAffine(t: Transform): Affine {
+  const c = Math.cos(-t.rotation) / t.scale;
+  const s = Math.sin(-t.rotation) / t.scale;
+  return [c, s, -s, c, -(c * t.tx - s * t.ty), -(s * t.tx + c * t.ty)];
+}
+
+/** The affine that applies `inner` first, then `outer`. */
+export function compose(outer: Affine, inner: Affine): Affine {
+  const [a1, b1, c1, d1, e1, f1] = outer;
+  const [a2, b2, c2, d2, e2, f2] = inner;
+  return [a1 * a2 + c1 * b2, b1 * a2 + d1 * b2, a1 * c2 + c1 * d2, b1 * c2 + d1 * d2, a1 * e2 + c1 * f2 + e1, b1 * e2 + d1 * f2 + f1];
+}
+
+export function invert(m: Affine): Affine {
+  const [a, b, c, d, e, f] = m;
+  const det = a * d - b * c;
+  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+}
+
+export function apply(m: Affine, x: number, y: number): [number, number] {
+  return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+}
+
+/** Document point -> the sample space of the layer's mask. */
+export function maskAffine(layer: Layer): Affine {
+  if (!layer.mask) return IDENTITY;
+  const own = localAffine(layer.mask.transform);
+  return layer.mask.linked ? compose(own, localAffine(layer.transform)) : own;
+}
+
+/**
+ * Where to look in a raster rendered under `rendered` to show the layer under `current`.
+ * For a document point p, the content now at p sat at q = rendered^-1(current(p)) when the raster was made.
+ */
+export function reproject(rendered: Affine, current: Affine): Affine {
+  return compose(invert(rendered), current);
+}
+
+/** Document point -> texture coordinate within the region a raster covers. */
+export function regionUv(region: Region): Affine {
+  const w = region.x1 - region.x0;
+  const h = region.y1 - region.y0;
+  return [1 / w, 0, 0, 1 / h, -region.x0 / w, -region.y0 / h];
+}
+
+export function docToUv(rendered: Affine, current: Affine, region: Region): Affine {
+  return compose(regionUv(region), reproject(rendered, current));
+}
+
+/** Column-major mat3 for a GLSL uniform. */
+export function toMat3(m: Affine): Float32Array {
+  return new Float32Array([m[0], m[1], 0, m[2], m[3], 0, m[4], m[5], 1]);
+}

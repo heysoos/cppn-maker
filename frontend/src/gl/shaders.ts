@@ -1,0 +1,174 @@
+// GLSL for the live canvas. The blend modes, colour adjustments and compositing formula mirror
+// composite/blend.py, composite/adjust.py and composite/compositor.py in the engine. Keep them in step.
+
+export const BLEND_INDEX: Record<string, number> = {
+  normal: 0,
+  multiply: 1,
+  screen: 2,
+  overlay: 3,
+  soft_light: 4,
+  hard_light: 5,
+  add: 6,
+  subtract: 7,
+  difference: 8,
+  darken: 9,
+  lighten: 10,
+  color_dodge: 11,
+  color_burn: 12,
+  hue: 13,
+  saturation: 14,
+  color: 15,
+  luminosity: 16,
+};
+
+export const VERTEX = `#version 300 es
+in vec2 aPos;
+uniform vec2 uCenter;   // document point at the middle of the target
+uniform vec2 uHalf;     // half the target's size in document units
+out vec2 vDoc;
+out vec2 vScreen;
+void main() {
+  vDoc = uCenter + vec2(aPos.x, -aPos.y) * uHalf;   // document y runs downwards
+  vScreen = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+const BLEND_LIB = `
+const float EPS = 1e-12;
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+float sat(vec3 c) { return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); }
+vec3 clipColor(vec3 c) {
+  float l = lum(c);
+  float n = min(c.r, min(c.g, c.b));
+  float x = max(c.r, max(c.g, c.b));
+  if (n < 0.0) c = l + (c - l) * l / max(l - n, EPS);
+  if (x > 1.0) c = l + (c - l) * (1.0 - l) / max(x - l, EPS);
+  return clamp(c, 0.0, 1.0);
+}
+vec3 setLum(vec3 c, float l) { return clipColor(c + (l - lum(c))); }
+vec3 setSat(vec3 c, float s) {
+  float mn = min(c.r, min(c.g, c.b));
+  float rng = max(c.r, max(c.g, c.b)) - mn;
+  return rng > 0.0 ? (c - mn) * s / max(rng, EPS) : vec3(0.0);
+}
+vec3 screenB(vec3 cb, vec3 cs) { return cb + cs - cb * cs; }
+vec3 hardLight(vec3 cb, vec3 cs) { return mix(screenB(cb, 2.0 * cs - 1.0), cb * 2.0 * cs, step(cs, vec3(0.5))); }
+vec3 softLight(vec3 cb, vec3 cs) {
+  vec3 d = mix(sqrt(max(cb, 0.0)), ((16.0 * cb - 12.0) * cb + 4.0) * cb, step(cb, vec3(0.25)));
+  return mix(cb + (2.0 * cs - 1.0) * (d - cb), cb - (1.0 - 2.0 * cs) * cb * (1.0 - cb), step(cs, vec3(0.5)));
+}
+float dodge1(float cb, float cs) { return cb <= 0.0 ? 0.0 : (cs >= 1.0 ? 1.0 : min(1.0, cb / max(1.0 - cs, EPS))); }
+float burn1(float cb, float cs) { return cb >= 1.0 ? 1.0 : (cs <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - cb) / max(cs, EPS))); }
+vec3 blend(int mode, vec3 cb, vec3 cs) {
+  if (mode == 0) return cs;
+  if (mode == 1) return cb * cs;
+  if (mode == 2) return screenB(cb, cs);
+  if (mode == 3) return hardLight(cs, cb);
+  if (mode == 4) return softLight(cb, cs);
+  if (mode == 5) return hardLight(cb, cs);
+  if (mode == 6) return min(cb + cs, 1.0);
+  if (mode == 7) return max(cb - cs, 0.0);
+  if (mode == 8) return abs(cb - cs);
+  if (mode == 9) return min(cb, cs);
+  if (mode == 10) return max(cb, cs);
+  if (mode == 11) return vec3(dodge1(cb.r, cs.r), dodge1(cb.g, cs.g), dodge1(cb.b, cs.b));
+  if (mode == 12) return vec3(burn1(cb.r, cs.r), burn1(cb.g, cs.g), burn1(cb.b, cs.b));
+  if (mode == 13) return setLum(setSat(cs, sat(cb)), lum(cb));
+  if (mode == 14) return setLum(setSat(cb, sat(cs)), lum(cb));
+  if (mode == 15) return setLum(cs, lum(cb));
+  return setLum(cb, lum(cs));
+}
+`;
+
+// One layer over the backdrop accumulated so far.
+export const LAYER_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vDoc;
+in vec2 vScreen;
+uniform sampler2D uBackdrop;
+uniform sampler2D uLayer;
+uniform sampler2D uMask;
+uniform mat3 uLayerUv;     // document point -> layer texture coordinate
+uniform mat3 uMaskUv;      // document point -> mask texture coordinate
+uniform bool uHasMask;
+uniform bool uMaskInvert;
+uniform float uOpacity;
+uniform int uBlend;
+uniform bool uInvert;
+uniform float uExposure;   // already 2^stops
+uniform float uContrast;
+uniform float uSaturation;
+uniform mat3 uHue;
+uniform bool uAdjust;
+out vec4 outColor;
+${BLEND_LIB}
+bool inside(vec2 uv) { return uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0; }
+vec3 adjust(vec3 c) {
+  if (!uAdjust) return c;
+  if (uInvert) c = 1.0 - c;
+  c *= uExposure;
+  c = (c - 0.5) * (1.0 + uContrast) + 0.5;
+  float g = lum(c);
+  c = g + (c - g) * (1.0 + uSaturation);
+  c = uHue * c;
+  return clamp(c, 0.0, 1.0);
+}
+void main() {
+  vec4 back = texture(uBackdrop, vScreen);
+  vec3 cb = back.rgb;
+  float ab = back.a;
+
+  vec2 uv = (uLayerUv * vec3(vDoc, 1.0)).xy;
+  vec4 src = inside(uv) ? texture(uLayer, uv) : vec4(0.0);
+  vec3 cs = adjust(src.rgb);
+  float as = src.a * uOpacity;
+  if (uHasMask) {
+    vec2 muv = (uMaskUv * vec3(vDoc, 1.0)).xy;
+    float m = inside(muv) ? texture(uMask, muv).r : 0.0;
+    as *= uMaskInvert ? 1.0 - m : m;
+  }
+
+  vec3 cm = (1.0 - ab) * cs + ab * blend(uBlend, cb, cs);
+  float ao = as + ab * (1.0 - as);
+  vec3 co = ao > 0.0 ? (as * cm + (1.0 - as) * ab * cb) / max(ao, 1e-8) : vec3(0.0);
+  outColor = vec4(co, ao);
+}`;
+
+// The finished composite over the canvas background (or a checkerboard), with the surround dimmed.
+export const PRESENT_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vDoc;
+in vec2 vScreen;
+uniform sampler2D uComposite;
+uniform vec2 uCanvasHalf;    // (aspect, 1)
+uniform vec3 uWell;
+uniform vec3 uCheckA;
+uniform vec3 uCheckB;
+uniform vec3 uBackground;
+uniform bool uHasBackground;
+uniform float uCheckSize;    // in device pixels
+uniform bool uRaw;           // parity checks: output the straight-alpha composite untouched
+out vec4 outColor;
+void main() {
+  vec4 c = texture(uComposite, vScreen);
+  if (uRaw) { outColor = c; return; }
+  if (abs(vDoc.x) > uCanvasHalf.x || abs(vDoc.y) > uCanvasHalf.y) { outColor = vec4(uWell, 1.0); return; }
+  vec3 under = uBackground;
+  if (!uHasBackground) {
+    vec2 cell = floor(gl_FragCoord.xy / uCheckSize);
+    under = mod(cell.x + cell.y, 2.0) < 1.0 ? uCheckA : uCheckB;
+  }
+  outColor = vec4(c.rgb * c.a + under * (1.0 - c.a), 1.0);
+}`;
+
+/** Rodrigues rotation about the grey axis, as in adjust.py; column-major for GLSL. */
+export function hueMatrix(degrees: number): Float32Array {
+  const t = (degrees * Math.PI) / 180;
+  const c = Math.cos(t);
+  const s = Math.sin(t);
+  const a = c + (1 - c) / 3;
+  const b = (1 - c) / 3 - s / Math.sqrt(3);
+  const d = (1 - c) / 3 + s / Math.sqrt(3);
+  // rows of the matrix are [a b d], [d a b], [b d a]
+  return new Float32Array([a, d, b, b, a, d, d, b, a]);
+}

@@ -1,0 +1,252 @@
+// New document, export, confirmation and crash-recovery dialogs.
+import { useState } from "react";
+import { useUi } from "../actions";
+import { pick, send } from "../net/socket";
+import { useApp } from "../state/store";
+import { Button, Dialog, NumberField, Select, Toggle } from "./controls";
+
+const SIZES: { label: string; inches?: [number, number]; pixels?: [number, number] }[] = [
+  { label: "24 × 36 in poster", inches: [24, 36] },
+  { label: "18 × 24 in", inches: [18, 24] },
+  { label: "12 × 12 in square", inches: [12, 12] },
+  { label: "A3 (11.7 × 16.5 in)", inches: [11.69, 16.54] },
+  { label: "Screen, 3000 × 2000 px", pixels: [3000, 2000] },
+];
+
+export function NewDocDialog() {
+  const close = () => useUi.getState().open(null);
+  const [unit, setUnit] = useState<"in" | "px">("in");
+  const [width, setWidth] = useState(24);
+  const [height, setHeight] = useState(36);
+  const [dpi, setDpi] = useState(300);
+  const [transparent, setTransparent] = useState(true);
+  const [background, setBackground] = useState(() => getComputedStyle(document.documentElement).getPropertyValue("--c-paper").trim());
+  const px = (v: number) => Math.max(1, Math.round(unit === "in" ? v * dpi : v));
+
+  const create = () => {
+    send({ type: "new", width: px(width), height: px(height), dpi, background: transparent ? null : background });
+    close();
+  };
+
+  return (
+    <Dialog
+      title="New document"
+      onClose={close}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button kind="primary" onClick={create}>
+            Create document
+          </Button>
+        </>
+      }
+    >
+      <Select
+        label="Size"
+        value="custom"
+        options={[{ value: "custom", label: "Choose a size…" }, ...SIZES.map((s) => ({ value: s.label, label: s.label }))]}
+        onChange={(label) => {
+          const size = SIZES.find((s) => s.label === label);
+          if (!size) return;
+          setUnit(size.inches ? "in" : "px");
+          const [w, h] = size.inches ?? size.pixels!;
+          setWidth(w);
+          setHeight(h);
+        }}
+      />
+      <div className="grid-2">
+        <NumberField label="Width" value={width} digits={2} suffix={` ${unit}`} onCommit={setWidth} />
+        <NumberField label="Height" value={height} digits={2} suffix={` ${unit}`} onCommit={setHeight} />
+        <Select
+          label="Units"
+          value={unit}
+          options={[
+            { value: "in", label: "Inches" },
+            { value: "px", label: "Pixels" },
+          ]}
+          onChange={(next) => {
+            const k = next === "px" ? dpi : 1 / dpi;
+            if (next !== unit) {
+              setWidth(Number((width * k).toFixed(next === "px" ? 0 : 2)));
+              setHeight(Number((height * k).toFixed(next === "px" ? 0 : 2)));
+            }
+            setUnit(next);
+          }}
+        />
+        <NumberField label="Resolution" value={dpi} digits={0} suffix=" dpi" onCommit={(v) => setDpi(Math.max(1, v))} />
+      </div>
+      <p className="hint">
+        {px(width)} × {px(height)} pixels. CPPN layers have no fixed resolution: you can export larger than this without losing detail.
+      </p>
+      <Toggle label="Transparent background" checked={transparent} onChange={setTransparent} />
+      {!transparent && (
+        <label className="field">
+          <span className="field-label">Background</span>
+          <input type="color" className="swatch" value={background} onChange={(e) => setBackground(e.target.value)} />
+        </label>
+      )}
+    </Dialog>
+  );
+}
+
+export function ExportDialog() {
+  const doc = useApp((s) => s.doc)!;
+  const project = useApp((s) => s.project);
+  const exporting = useApp((s) => s.exporting);
+  const [started, setStarted] = useState(false);
+  const close = () => useUi.getState().open(null);
+  const c = doc.canvas;
+  const aspect = c.width_px / c.height_px;
+  const [unit, setUnit] = useState<"in" | "px">("in");
+  const [dpi, setDpi] = useState(c.dpi);
+  const [widthPx, setWidthPx] = useState(c.width_px);
+  const [format, setFormat] = useState<"tiff16" | "png8" | "bigtiff16">("tiff16");
+  const [supersample, setSupersample] = useState<"1" | "2" | "4">("2");
+  const [alpha, setAlpha] = useState(false);
+  const [layers, setLayers] = useState(false);
+  const heightPx = Math.max(1, Math.round(widthPx / aspect));
+  const megabytes = (widthPx * heightPx * (alpha ? 4 : 3) * (format === "png8" ? 1 : 2)) / 2 ** 20;
+  const show = (pixels: number) => (unit === "in" ? pixels / dpi : pixels);
+  const fromShown = (v: number) => Math.max(1, Math.round(unit === "in" ? v * dpi : v));
+
+  const start = async () => {
+    const base = project.name.replace(/\.cppn$/, "") || "export";
+    const path = await pick("export", `${base}${format === "png8" ? ".png" : ".tif"}`);
+    if (!path) return;
+    const layersDir = layers ? await pick("layers_dir") : null;
+    if (layers && !layersDir) return;
+    setStarted(true);
+    send({ type: "export", path, layersDir, options: { width: widthPx, height: heightPx, dpi, format, supersample: Number(supersample), alpha, tile: 1024 } });
+  };
+
+  if (started && !exporting) {
+    // finished, failed or cancelled: the outcome is shown as a message in the main window
+    queueMicrotask(close);
+  }
+
+  const busy = started || !!exporting;
+  return (
+    <Dialog
+      title="Export"
+      onClose={() => !busy && close()}
+      footer={
+        busy ? (
+          <Button onClick={() => send({ type: "cancel_export" })}>Cancel export</Button>
+        ) : (
+          <>
+            <Button onClick={close}>Close</Button>
+            <Button kind="primary" onClick={start}>
+              Export…
+            </Button>
+          </>
+        )
+      }
+    >
+      {busy ? (
+        <div className="progress">
+          <progress value={exporting?.done ?? 0} max={exporting?.total ?? 1} />
+          <p className="hint">
+            {exporting ? `${exporting.stage === "layers" ? "Layer files" : "Image"}: tile ${exporting.done} of ${exporting.total}` : "Starting…"}
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="grid-2">
+            <NumberField label="Width" value={show(widthPx)} digits={unit === "in" ? 2 : 0} suffix={` ${unit}`} onCommit={(v) => setWidthPx(fromShown(v))} />
+            <NumberField label="Height" value={show(heightPx)} digits={unit === "in" ? 2 : 0} suffix={` ${unit}`} onCommit={(v) => setWidthPx(Math.max(1, Math.round(fromShown(v) * aspect)))} />
+            <Select
+              label="Units"
+              value={unit}
+              options={[
+                { value: "in", label: "Inches" },
+                { value: "px", label: "Pixels" },
+              ]}
+              onChange={setUnit}
+            />
+            <NumberField
+              label="Resolution"
+              value={dpi}
+              digits={0}
+              suffix=" dpi"
+              onCommit={(v) => {
+                const next = Math.max(1, v);
+                if (unit === "in") setWidthPx(Math.max(1, Math.round((widthPx / dpi) * next)));
+                setDpi(next);
+              }}
+            />
+          </div>
+          <p className="hint">
+            {widthPx} × {heightPx} pixels, about {megabytes >= 1024 ? `${(megabytes / 1024).toFixed(1)} GB` : `${Math.round(megabytes)} MB`} before compression.
+          </p>
+          <Select
+            label="Format"
+            value={format}
+            options={[
+              { value: "tiff16", label: "TIFF, 16-bit (for print)" },
+              { value: "png8", label: "PNG, 8-bit (for sharing)" },
+              { value: "bigtiff16", label: "BigTIFF, 16-bit (over 4 GB; not for Photoshop)" },
+            ]}
+            onChange={setFormat}
+          />
+          <Select
+            label="Smoothing"
+            value={supersample}
+            options={[
+              { value: "1", label: "Off" },
+              { value: "2", label: "2× (recommended)" },
+              { value: "4", label: "4× (slow)" },
+            ]}
+            onChange={setSupersample}
+          />
+          <Toggle label="Keep transparency" checked={alpha} onChange={setAlpha} />
+          <Toggle label="Also save each layer as its own file" checked={layers} onChange={setLayers} />
+        </>
+      )}
+    </Dialog>
+  );
+}
+
+export function ConfirmDialog() {
+  const confirm = useUi((s) => s.confirm);
+  if (!confirm) return null;
+  return (
+    <Dialog
+      title={confirm.title}
+      onClose={() => confirm.resolve(false)}
+      footer={
+        <>
+          <Button onClick={() => confirm.resolve(false)}>Keep working</Button>
+          <Button kind="danger" onClick={() => confirm.resolve(true)}>
+            {confirm.ok}
+          </Button>
+        </>
+      }
+    >
+      <p>{confirm.text}</p>
+    </Dialog>
+  );
+}
+
+export function RecoveryDialog() {
+  const recovery = useApp((s) => s.recovery);
+  if (!recovery) return null;
+  const when = new Date(recovery.savedAt).toLocaleString();
+  return (
+    <Dialog
+      title="Restore unsaved work?"
+      onClose={() => {}}
+      footer={
+        <>
+          <Button onClick={() => send({ type: "recover", accept: false })}>Discard it</Button>
+          <Button kind="primary" onClick={() => send({ type: "recover", accept: true })}>
+            Restore
+          </Button>
+        </>
+      }
+    >
+      <p>
+        CPPN Maker closed with unsaved changes to {recovery.name}. A copy was kept from {when}.
+      </p>
+    </Dialog>
+  );
+}

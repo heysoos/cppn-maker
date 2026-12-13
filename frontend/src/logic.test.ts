@@ -1,0 +1,337 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { apply, compose, docToUv, invert, localAffine, maskAffine, reproject, toMat3 } from "./gl/affine";
+import type { CPPNLayer, Doc, Layer, StateMessage, Transform } from "./protocol";
+import { decodeFrame, encodeFrame } from "./protocol";
+import { fitView, isFresh, plan, RequestLedger, visibleCanvas, wantedRegion, type View } from "./render/scheduler";
+import { applyLocal } from "./state/applyCmd";
+import { setSender, useApp } from "./state/store";
+
+const T0: Transform = { tx: 0, ty: 0, rotation: 0, scale: 1 };
+
+function cppn(id: string, extra: Partial<CPPNLayer> = {}): CPPNLayer {
+  return {
+    id,
+    name: id,
+    kind: "cppn",
+    visible: true,
+    opacity: 1,
+    blend: "normal",
+    transform: { ...T0 },
+    mask: null,
+    adjust: { exposure: 0, contrast: 0, saturation: 0, hue: 0, invert: false },
+    z: [0, 0, 0, 0],
+    net: {
+      widths: [32, 16],
+      activation: "tanh",
+      first_omega0: 30,
+      hidden_omega0: 30,
+      fourier: false,
+      fourier_dim: 128,
+      fourier_scale: 3,
+      use_x: true,
+      use_y: true,
+      use_r: true,
+      warps: [],
+      image_inputs: [],
+      coord_scale: 2,
+      z_dim: 4,
+      z_scale: 1,
+      output: "rgb",
+      gradient: [
+        [0, "black"],
+        [1, "white"],
+      ],
+      seed: 1,
+    },
+    ...extra,
+  };
+}
+
+function doc(...layers: Layer[]): Doc {
+  return { canvas: { width_px: 3000, height_px: 2000, dpi: 300, background: null }, layers };
+}
+
+function stateMsg(d: Doc, extra: Partial<StateMessage> = {}): StateMessage {
+  return {
+    type: "state",
+    doc: d,
+    renderKeys: Object.fromEntries(d.layers.map((l) => [l.id, `k-${l.id}`])),
+    maskKeys: Object.fromEntries(d.layers.map((l) => [l.id, null])),
+    undo: { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null },
+    project: { path: null, name: "Untitled", dirty: false },
+    ...extra,
+  };
+}
+
+describe("frame codec", () => {
+  it("round-trips a header and its pixels", () => {
+    const pixels = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const frame = decodeFrame(encodeFrame({ kind: "layer", layer: "a", req: 3, width: 2, height: 1, final: true }, pixels));
+    expect(frame.header).toEqual({ kind: "layer", layer: "a", req: 3, width: 2, height: 1, final: true });
+    expect(Array.from(frame.pixels)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+});
+
+describe("affine", () => {
+  const t: Transform = { tx: 1, ty: 0, rotation: Math.PI / 2, scale: 2 };
+
+  it("matches the engine's layer-space mapping", () => {
+    const [x, y] = apply(localAffine(t), 1, 2);
+    expect(x).toBeCloseTo(1, 9);
+    expect(y).toBeCloseTo(0, 9);
+    [1, 0, 0, 1, 0, 0].forEach((v, i) => expect(localAffine(T0)[i]).toBeCloseTo(v, 12));
+  });
+
+  it("inverts and composes", () => {
+    const m = localAffine({ tx: -0.2, ty: 0.5, rotation: 0.3, scale: 0.7 });
+    const [x, y] = apply(compose(invert(m), m), 0.37, -1.2);
+    expect(x).toBeCloseTo(0.37, 9);
+    expect(y).toBeCloseTo(-1.2, 9);
+  });
+
+  it("re-projects to the identity when the transform has not changed", () => {
+    const r = reproject(localAffine(t), localAffine(t));
+    [1, 0, 0, 1, 0, 0].forEach((v, i) => expect(r[i]).toBeCloseTo(v, 9));
+  });
+
+  it("looks up the old raster at the place the content came from", () => {
+    // The layer was rendered at tx = 0 and has since been dragged 0.25 to the right:
+    // what is now at x = 1 was at x = 0.75 in the raster.
+    const r = reproject(localAffine(T0), localAffine({ ...T0, tx: 0.25 }));
+    const [x, y] = apply(r, 1, 0.5);
+    expect(x).toBeCloseTo(0.75, 9);
+    expect(y).toBeCloseTo(0.5, 9);
+  });
+
+  it("maps document points to texture coordinates of the rendered region", () => {
+    const region = { x0: -1.5, y0: -1, x1: 1.5, y1: 1, width: 300, height: 200 };
+    const m = docToUv(localAffine(T0), localAffine(T0), region);
+    expect(apply(m, -1.5, -1).map((v) => +v.toFixed(9))).toEqual([0, 0]);
+    expect(apply(m, 1.5, 1).map((v) => +v.toFixed(9))).toEqual([1, 1]);
+    expect(Array.from(toMat3([1, 2, 3, 4, 5, 6]))).toEqual([1, 2, 0, 3, 4, 0, 5, 6, 1]);
+  });
+
+  it("chains a linked mask through the layer transform, and leaves an unlinked one in document space", () => {
+    const mask = { asset: "a", transform: { ...T0, ty: 0.1 }, invert: false, linked: false, channel: "alpha" as const };
+    const layer = cppn("a", { transform: { ...T0, tx: 0.5 }, mask });
+    expect(apply(maskAffine(layer), 1, 1).map((v) => +v.toFixed(9))).toEqual([1, 0.9]);
+    const linked = { ...layer, mask: { ...mask, linked: true } };
+    expect(apply(maskAffine(linked), 1, 1).map((v) => +v.toFixed(9))).toEqual([0.5, 0.9]);
+  });
+});
+
+describe("optimistic commands", () => {
+  const d = doc(cppn("a"), cppn("b"));
+
+  it("merges nested layer properties without touching other layers", () => {
+    const out = applyLocal(d, { op: "set_layer", id: "a", props: { opacity: 0.4, transform: { tx: 0.3 } } });
+    expect(out.layers[0].opacity).toBe(0.4);
+    expect(out.layers[0].transform).toEqual({ ...T0, tx: 0.3 });
+    expect(out.layers[1]).toBe(d.layers[1]);
+    expect(d.layers[0].opacity).toBe(1);
+  });
+
+  it("applies network, latent, order, removal and canvas edits", () => {
+    expect((applyLocal(d, { op: "set_net", id: "a", props: { coord_scale: 3 } }).layers[0] as CPPNLayer).net.coord_scale).toBe(3);
+    expect((applyLocal(d, { op: "set_z", id: "a", z: [1, 2, 3, 4] }).layers[0] as CPPNLayer).z).toEqual([1, 2, 3, 4]);
+    expect(applyLocal(d, { op: "move_layer", id: "a", index: 1 }).layers.map((l) => l.id)).toEqual(["b", "a"]);
+    expect(applyLocal(d, { op: "remove_layer", id: "a" }).layers.map((l) => l.id)).toEqual(["b"]);
+    expect(applyLocal(d, { op: "set_canvas", props: { dpi: 150 } }).canvas.dpi).toBe(150);
+  });
+
+  it("leaves the document alone for edits only the engine can resolve, and for unknown layers", () => {
+    expect(applyLocal(d, { op: "add_cppn" })).toBe(d);
+    expect(applyLocal(d, { op: "reseed", id: "a", seed: 5 })).toBe(d);
+    expect(applyLocal(d, { op: "duplicate_layer", id: "a" })).toBe(d);
+    expect(applyLocal(d, { op: "set_layer", id: "zzz", props: { opacity: 0 } })).toBe(d);
+    expect(applyLocal(d, { op: "move_layer", id: "a", index: 9 })).toBe(d);
+  });
+});
+
+describe("render scheduling", () => {
+  const d = doc(cppn("a"), cppn("b"));
+  const view: View = { cx: 0, cy: 0, zoom: 200, width: 800, height: 600, dpr: 1 };
+  const keys = { a: "ka", b: "kb" };
+  const noMasks = { a: null, b: null };
+  const full = () => ({ key: "", region: wantedRegion(d, view)! });
+
+  it("asks for the visible canvas, padded and clipped, at screen resolution", () => {
+    // 800 x 600 at 200 px per unit shows x in [-2, 2], y in [-1.5, 1.5]: the whole 3 x 2 canvas.
+    expect(visibleCanvas(d, view)).toEqual({ x0: -1.5, y0: -1, x1: 1.5, y1: 1 });
+    expect(wantedRegion(d, view)).toEqual({ x0: -1.5, y0: -1, x1: 1.5, y1: 1, width: 600, height: 400 });
+    const zoomed = wantedRegion(d, { ...view, zoom: 2000 })!; // sees x in [-0.2, 0.2], y in [-0.15, 0.15]
+    expect(zoomed.x0).toBeCloseTo(-0.2 - 0.4 * 0.12, 9);
+    expect(zoomed.width).toBe(Math.round((zoomed.x1 - zoomed.x0) * 2000));
+    expect(wantedRegion(d, { ...view, cx: 50 })).toBeNull();
+  });
+
+  it("caps the raster size", () => {
+    const big = wantedRegion(d, { ...view, zoom: 4000, width: 12000, height: 8000 })!;
+    expect(Math.max(big.width, big.height)).toBe(4096);
+  });
+
+  it("requests every visible layer when nothing is cached, and nothing when all are fresh", () => {
+    const empty = { doc: d, renderKeys: keys, maskKeys: noMasks, layers: new Map(), masks: new Map(), view };
+    expect(plan(empty)).toEqual({ layers: ["a", "b"], masks: [] });
+    const layers = new Map([
+      ["a", { ...full(), key: "ka" }],
+      ["b", { ...full(), key: "kb" }],
+    ]);
+    expect(plan({ ...empty, layers })).toEqual({ layers: [], masks: [] });
+  });
+
+  it("re-renders only the layer whose key changed, and never for compositor-only edits", () => {
+    const layers = new Map([
+      ["a", { ...full(), key: "ka" }],
+      ["b", { ...full(), key: "kb" }],
+    ]);
+    const base = { doc: d, renderKeys: keys, maskKeys: noMasks, layers, masks: new Map(), view };
+    expect(plan({ ...base, renderKeys: { a: "ka2", b: "kb" } }).layers).toEqual(["a"]);
+    const faded = applyLocal(d, { op: "set_layer", id: "a", props: { opacity: 0.2, blend: "screen" } });
+    expect(plan({ ...base, doc: faded })).toEqual({ layers: [], masks: [] });
+  });
+
+  it("skips hidden layers and picks them up when shown", () => {
+    const hidden = applyLocal(d, { op: "set_layer", id: "a", props: { visible: false } });
+    const base = { doc: hidden, renderKeys: keys, maskKeys: noMasks, layers: new Map(), masks: new Map(), view };
+    expect(plan(base).layers).toEqual(["b"]);
+    expect(plan({ ...base, doc: d }).layers).toEqual(["a", "b"]);
+  });
+
+  it("keeps a raster through a small pan or zoom-out but replaces it when zooming in past its resolution", () => {
+    const cached = { ...full(), key: "ka" };
+    expect(isFresh(cached, "ka", d, { ...view, cx: 0.3 })).toBe(true);
+    expect(isFresh(cached, "ka", d, { ...view, zoom: 100 })).toBe(true);
+    expect(isFresh(cached, "ka", d, { ...view, zoom: 240 })).toBe(true); // within 0.8 of the needed density
+    expect(isFresh(cached, "ka", d, { ...view, zoom: 400 })).toBe(false);
+    const zoomedIn = { key: "ka", region: wantedRegion(d, { ...view, zoom: 2000 })! };
+    expect(isFresh(zoomedIn, "ka", d, { ...view, zoom: 2000, cx: 0.02 })).toBe(true); // inside the padding
+    expect(isFresh(zoomedIn, "ka", d, { ...view, zoom: 2000, cx: 0.3 })).toBe(false);
+  });
+
+  it("tracks mask rasters by their own key", () => {
+    const mask = { asset: "m", transform: { ...T0 }, invert: false, linked: false, channel: "alpha" as const };
+    const masked = doc(cppn("a", { mask }), cppn("b"));
+    const layers = new Map([
+      ["a", { ...full(), key: "ka" }],
+      ["b", { ...full(), key: "kb" }],
+    ]);
+    const base = { doc: masked, renderKeys: keys, maskKeys: { a: "ma", b: null }, layers, masks: new Map(), view };
+    expect(plan(base)).toEqual({ layers: [], masks: ["a"] });
+    expect(plan({ ...base, masks: new Map([["a", { ...full(), key: "ma" }]]) })).toEqual({ layers: [], masks: [] });
+  });
+
+  it("fits the canvas in the view", () => {
+    expect(fitView(d, 800, 600, 50)).toEqual({ cx: 0, cy: 0, zoom: Math.min(700 / 3, 500 / 2) });
+  });
+});
+
+describe("store reconciliation", () => {
+  let sent: any[] = [];
+  beforeEach(() => {
+    sent = [];
+    setSender((m) => sent.push(m));
+    useApp.setState({ doc: null, lastSeq: 0, selectedId: null, gestures: 0, message: null, needsFit: true });
+    useApp.getState().receive(stateMsg(doc(cppn("a"), cppn("b"))));
+  });
+
+  it("selects the top layer when a document arrives", () => {
+    expect(useApp.getState().selectedId).toBe("b");
+    expect(useApp.getState().renderKeys).toEqual({ a: "k-a", b: "k-b" });
+  });
+
+  it("applies an edit locally at once and sends it with an increasing sequence number", () => {
+    const { sendCmd } = useApp.getState();
+    sendCmd({ op: "set_layer", id: "a", props: { opacity: 0.5 } }, "g1");
+    sendCmd({ op: "set_layer", id: "a", props: { opacity: 0.25 } }, "g1");
+    expect(useApp.getState().doc!.layers[0].opacity).toBe(0.25);
+    expect(sent.map((m) => [m.type, m.seq, m.gesture])).toEqual([
+      ["cmd", 1, "g1"],
+      ["cmd", 2, "g1"],
+    ]);
+  });
+
+  it("ignores the engine's reply to an older edit while a newer one is in flight", () => {
+    const { sendCmd, receive } = useApp.getState();
+    const d = useApp.getState().doc!;
+    sendCmd({ op: "set_layer", id: "a", props: { transform: { tx: 0.1 } } });
+    sendCmd({ op: "set_layer", id: "a", props: { transform: { tx: 0.2 } } });
+    receive(stateMsg(applyLocal(d, { op: "set_layer", id: "a", props: { transform: { tx: 0.1 } } }), { ack: 1 }));
+    expect(useApp.getState().doc!.layers[0].transform.tx).toBe(0.2); // did not snap back
+    receive(stateMsg(applyLocal(d, { op: "set_layer", id: "a", props: { transform: { tx: 0.2 } } }), { ack: 2, renderKeys: { a: "new", b: "k-b" } }));
+    expect(useApp.getState().renderKeys.a).toBe("new");
+  });
+
+  it("shows the engine's state and message when an edit is rejected", () => {
+    const { sendCmd, receive } = useApp.getState();
+    const d = useApp.getState().doc!;
+    sendCmd({ op: "set_layer", id: "a", props: { opacity: 7 } });
+    receive({ type: "error", message: "opacity must be between 0 and 1", ack: 1 });
+    receive(stateMsg(d, { ack: 1 }));
+    expect(useApp.getState().doc!.layers[0].opacity).toBe(1);
+    expect(useApp.getState().message).toEqual({ text: "opacity must be between 0 and 1", kind: "error" });
+  });
+
+  it("selects a layer the engine just created, and falls back when the selection disappears", () => {
+    const { receive } = useApp.getState();
+    receive(stateMsg(doc(cppn("a"), cppn("b"), cppn("c")), { created: "c" }));
+    expect(useApp.getState().selectedId).toBe("c");
+    receive(stateMsg(doc(cppn("a"))));
+    expect(useApp.getState().selectedId).toBe("a");
+  });
+
+  it("delays renders until a gesture has settled", () => {
+    const { beginGesture, endGesture } = useApp.getState();
+    beginGesture();
+    expect(useApp.getState().gestures).toBe(1);
+    const before = Date.now();
+    endGesture();
+    expect(useApp.getState().gestures).toBe(0);
+    expect(useApp.getState().settleAt).toBeGreaterThanOrEqual(before + 120);
+  });
+
+  it("tracks export progress and clears it when done", () => {
+    const { receive } = useApp.getState();
+    receive({ type: "export_progress", stage: "image", done: 3, total: 20 });
+    expect(useApp.getState().exporting).toEqual({ stage: "image", done: 3, total: 20 });
+    receive({ type: "export_done", path: "out.tif" });
+    expect(useApp.getState().exporting).toBeNull();
+  });
+});
+
+describe("render requests in flight", () => {
+  it("asks once for the same picture of the same region", () => {
+    const ledger = new RequestLedger();
+    expect(ledger.want("layer:a", "k1", "r1")).toBe(1);
+    expect(ledger.want("layer:a", "k1", "r1")).toBeNull();
+    expect(ledger.want("layer:a", "k2", "r1")).toBe(2);
+    expect(ledger.want("layer:b", "k1", "r1")).toBe(3);
+  });
+
+  it("accepts frames only from the newest request for a layer", () => {
+    const ledger = new RequestLedger();
+    const old = ledger.want("layer:a", "k1", "r1")!;
+    const newer = ledger.want("layer:a", "k1", "r2")!;
+    expect(ledger.accepts("layer:a", old, false)).toBe(false);
+    expect(ledger.accepts("layer:a", newer, false)).toBe(true);
+    expect(ledger.accepts("layer:a", newer, true)).toBe(true);
+  });
+
+  it("asks again once the finished picture is no longer cached", () => {
+    const ledger = new RequestLedger();
+    const req = ledger.want("layer:a", "k1", "r1")!;
+    ledger.accepts("layer:a", req, true);
+    expect(ledger.want("layer:a", "k1", "r1")).toBe(2);
+  });
+
+  it("forgets layers that left the document, so reopening a project renders them again", () => {
+    const ledger = new RequestLedger();
+    ledger.want("layer:a", "k1", "r1");
+    ledger.want("mask:a", "m1", "r1");
+    ledger.want("layer:b", "k1", "r1");
+    ledger.keep(new Set(["b"]));
+    expect(ledger.want("layer:a", "k1", "r1")).toBe(4);
+    expect(ledger.want("mask:a", "m1", "r1")).toBe(5);
+    expect(ledger.want("layer:b", "k1", "r1")).toBeNull();
+  });
+});

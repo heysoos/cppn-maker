@@ -1,0 +1,86 @@
+// Line icons drawn in the current text colour.
+import type { ReactNode } from "react";
+
+function Icon({ children, size = 16 }: { children: ReactNode; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+export const MoveIcon = () => (
+  <Icon>
+    <path d="M8 1.5v13M1.5 8h13M8 1.5 6 3.5M8 1.5l2 2M8 14.5l-2-2M8 14.5l2-2M1.5 8l2-2M1.5 8l2 2M14.5 8l-2-2M14.5 8l-2 2" />
+  </Icon>
+);
+export const RotateIcon = () => (
+  <Icon>
+    <path d="M13.5 8a5.5 5.5 0 1 1-1.8-4.1M13.5 2v3h-3" />
+  </Icon>
+);
+export const ScaleIcon = () => (
+  <Icon>
+    <path d="M2.5 13.5v-4M2.5 13.5h4M2.5 13.5l11-11M13.5 2.5v4M13.5 2.5h-4" />
+  </Icon>
+);
+export const HandIcon = () => (
+  <Icon>
+    <path d="M5.5 8V3.2a1 1 0 0 1 2 0V7m0-4.5a1 1 0 0 1 2 0V7m0-3.3a1 1 0 0 1 2 0V8m0-2.3a1 1 0 0 1 2 0V10a4.5 4.5 0 0 1-4.5 4.5c-2 0-3-.8-4-2.3L3 9.5a1 1 0 0 1 1.7-1L5.5 9.6" />
+  </Icon>
+);
+export const EyeIcon = ({ off }: { off?: boolean }) => (
+  <Icon>
+    <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.100 12.500 8 12.500 1.500 8 1.500 8Z" />
+    <circle cx="8" cy="8" r="1.9" />
+    {off && <path d="M2.500 13.500 13.500 2.500" />}
+  </Icon>
+);
+export const PlusIcon = () => (
+  <Icon>
+    <path d="M8 3v10M3 8h10" />
+  </Icon>
+);
+export const ImageIcon = () => (
+  <Icon>
+    <rect x="2" y="3" width="12" height="10" rx="1" />
+    <path d="m2.500 11 3-3 2.500 2.500 2-2 3.500 3.500" />
+    <circle cx="10.500" cy="6" r="0.900" />
+  </Icon>
+);
+export const CopyIcon = () => (
+  <Icon>
+    <rect x="5.500" y="5.500" width="8" height="8" rx="1" />
+    <path d="M10.500 5.500v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
+  </Icon>
+);
+export const TrashIcon = () => (
+  <Icon>
+    <path d="M2.500 4.500h11M6 4.500V3h4v1.500M4 4.500l.6 8.500h6.800l.6-8.500M6.700 7v3.500M9.300 7v3.500" />
+  </Icon>
+);
+export const UndoIcon = () => (
+  <Icon>
+    <path d="M5.500 3 2.500 6l3 3M2.500 6h7a4 4 0 0 1 0 8h-3" />
+  </Icon>
+);
+export const RedoIcon = () => (
+  <Icon>
+    <path d="M10.500 3l3 3-3 3M13.500 6h-7a4 4 0 0 0 0 8h3" />
+  </Icon>
+);
+export const DiceIcon = () => (
+  <Icon>
+    <rect x="2.500" y="2.500" width="11" height="11" rx="2" />
+    <circle cx="5.700" cy="5.700" r="0.600" />
+    <circle cx="10.300" cy="10.300" r="0.600" />
+    <circle cx="8" cy="8" r="0.600" />
+    <circle cx="10.300" cy="5.700" r="0.600" />
+    <circle cx="5.700" cy="10.300" r="0.600" />
+  </Icon>
+);
+export const FitIcon = () => (
+  <Icon>
+    <path d="M2.500 6v-3.500H6M10 2.500h3.500V6M13.500 10v3.500H10M6 13.500H2.500V10" />
+  </Icon>
+);

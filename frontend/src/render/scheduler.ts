@@ -1,0 +1,125 @@
+// Decides which layer rasters to ask the engine for. A raster is reused until its render key
+// changes or it no longer covers what is on screen at a useful resolution.
+import type { Doc, Region } from "../protocol";
+
+export type View = { cx: number; cy: number; zoom: number; width: number; height: number; dpr: number };
+export type Rect = { x0: number; y0: number; x1: number; y1: number };
+export type Cached = { key: string; region: Region };
+
+export const PADDING = 0.12;
+export const MAX_SIDE = 4096;
+export const MIN_DENSITY_RATIO = 0.8;
+
+export function canvasRect(doc: Doc): Rect {
+  const aspect = doc.canvas.width_px / doc.canvas.height_px;
+  return { x0: -aspect, y0: -1, x1: aspect, y1: 1 };
+}
+
+export function visibleRect(view: View): Rect {
+  const hw = view.width / 2 / view.zoom;
+  const hh = view.height / 2 / view.zoom;
+  return { x0: view.cx - hw, y0: view.cy - hh, x1: view.cx + hw, y1: view.cy + hh };
+}
+
+function intersect(a: Rect, b: Rect): Rect | null {
+  const r = { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) };
+  return r.x1 > r.x0 && r.y1 > r.y0 ? r : null;
+}
+
+/** The part of the canvas on screen, or null when none of it is. */
+export function visibleCanvas(doc: Doc, view: View): Rect | null {
+  if (view.width <= 0 || view.height <= 0) return null;
+  return intersect(visibleRect(view), canvasRect(doc));
+}
+
+/** The region to render: the visible canvas plus padding (clipped to the canvas), at screen resolution. */
+export function wantedRegion(doc: Doc, view: View): Region | null {
+  const vis = visibleCanvas(doc, view);
+  if (!vis) return null;
+  const px = (vis.x1 - vis.x0) * PADDING;
+  const py = (vis.y1 - vis.y0) * PADDING;
+  const r = intersect({ x0: vis.x0 - px, y0: vis.y0 - py, x1: vis.x1 + px, y1: vis.y1 + py }, canvasRect(doc))!;
+  let density = view.zoom * view.dpr;
+  const longest = Math.max(r.x1 - r.x0, r.y1 - r.y0) * density;
+  if (longest > MAX_SIDE) density *= MAX_SIDE / longest;
+  return { ...r, width: Math.max(1, Math.round((r.x1 - r.x0) * density)), height: Math.max(1, Math.round((r.y1 - r.y0) * density)) };
+}
+
+export function isFresh(cached: Cached | undefined, key: string, doc: Doc, view: View): boolean {
+  if (!cached || cached.key !== key) return false;
+  const vis = visibleCanvas(doc, view);
+  const want = wantedRegion(doc, view);
+  if (!vis || !want) return true; // nothing on screen: whatever we have will do
+  const eps = 1e-9;
+  const r = cached.region;
+  const contains = r.x0 <= vis.x0 + eps && r.y0 <= vis.y0 + eps && r.x1 >= vis.x1 - eps && r.y1 >= vis.y1 - eps;
+  const have = r.width / (r.x1 - r.x0);
+  const need = want.width / (want.x1 - want.x0);
+  return contains && have >= need * MIN_DENSITY_RATIO;
+}
+
+export type PlanInput = {
+  doc: Doc;
+  renderKeys: Record<string, string>;
+  maskKeys: Record<string, string | null>;
+  layers: Map<string, Cached>;
+  masks: Map<string, Cached>;
+  view: View;
+};
+
+/** Ids of the visible layers whose raster, or mask raster, needs to be rendered. */
+export function plan(input: PlanInput): { layers: string[]; masks: string[] } {
+  const out = { layers: [] as string[], masks: [] as string[] };
+  if (!wantedRegion(input.doc, input.view)) return out;
+  for (const layer of input.doc.layers) {
+    if (!layer.visible) continue;
+    const key = input.renderKeys[layer.id];
+    if (key && !isFresh(input.layers.get(layer.id), key, input.doc, input.view)) out.layers.push(layer.id);
+    const maskKey = input.maskKeys[layer.id];
+    if (layer.mask && maskKey && !isFresh(input.masks.get(layer.id), maskKey, input.doc, input.view)) out.masks.push(layer.id);
+  }
+  return out;
+}
+
+/** Zoom and centre that fit the whole canvas in the view with a margin. */
+export function fitView(doc: Doc, width: number, height: number, margin = 48): { cx: number; cy: number; zoom: number } {
+  const c = canvasRect(doc);
+  const zoom = Math.max(1e-3, Math.min((width - 2 * margin) / (c.x1 - c.x0), (height - 2 * margin) / (c.y1 - c.y0)));
+  return { cx: 0, cy: 0, zoom };
+}
+
+/**
+ * Which render requests are on their way, so the same picture is not asked for twice and frames
+ * from a request that has been replaced are ignored. Slots are "layer:<id>" and "mask:<id>".
+ */
+export class RequestLedger {
+  private pending = new Map<string, { key: string; region: string; req: number }>();
+  private counter = 0;
+
+  /** The request number to send for this picture, or null if the same request is already on its way. */
+  want(slot: string, key: string, region: string): number | null {
+    const last = this.pending.get(slot);
+    if (last && last.key === key && last.region === region) return null;
+    this.counter += 1;
+    this.pending.set(slot, { key, region, req: this.counter });
+    return this.counter;
+  }
+
+  /** Whether a frame belongs to the newest request for its slot. A final frame settles the request. */
+  accepts(slot: string, req: number, final: boolean): boolean {
+    if (this.pending.get(slot)?.req !== req) return false;
+    if (final) this.pending.delete(slot);
+    return true;
+  }
+
+  /** Forget requests for layers that are no longer in the document. */
+  keep(layerIds: Set<string>): void {
+    for (const slot of this.pending.keys()) {
+      if (!layerIds.has(slot.slice(slot.indexOf(":") + 1))) this.pending.delete(slot);
+    }
+  }
+
+  get sent(): number {
+    return this.counter;
+  }
+}

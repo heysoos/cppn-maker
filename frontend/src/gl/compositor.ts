@@ -1,0 +1,276 @@
+// Composites cached layer rasters on the GPU. Nothing here talks to the engine: opacity, blend,
+// masks, order, colour adjustments and in-flight transforms are all resolved from what is cached.
+import type { Affine, Doc, Frame, Layer, Region } from "../protocol";
+import type { Cached, View } from "../render/scheduler";
+import { docToUv, localAffine, maskAffine, toMat3 } from "./affine";
+import { BLEND_INDEX, hueMatrix, LAYER_FRAGMENT, PRESENT_FRAGMENT, VERTEX } from "./shaders";
+
+/** The part of the document being drawn: its centre and half its width and height. */
+type Window = { cx: number; cy: number; halfX: number; halfY: number };
+type Raster = { tex: WebGLTexture; key: string; region: Region; toLocal: Affine; final: boolean };
+type Target = { fbo: WebGLFramebuffer; tex: WebGLTexture };
+type RGB = [number, number, number];
+export type Chrome = { well: RGB; checkA: RGB; checkB: RGB };
+
+function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type)!;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`shader: ${gl.getShaderInfoLog(shader)}`);
+  return shader;
+}
+
+class Program {
+  readonly program: WebGLProgram;
+  private readonly locations = new Map<string, WebGLUniformLocation | null>();
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    fragment: string,
+  ) {
+    this.program = gl.createProgram()!;
+    gl.attachShader(this.program, compile(gl, gl.VERTEX_SHADER, VERTEX));
+    gl.attachShader(this.program, compile(gl, gl.FRAGMENT_SHADER, fragment));
+    gl.bindAttribLocation(this.program, 0, "aPos");
+    gl.linkProgram(this.program);
+    if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) throw new Error(`link: ${gl.getProgramInfoLog(this.program)}`);
+  }
+  loc(name: string): WebGLUniformLocation | null {
+    if (!this.locations.has(name)) this.locations.set(name, this.gl.getUniformLocation(this.program, name));
+    return this.locations.get(name)!;
+  }
+}
+
+export function parseHex(colour: string): RGB {
+  return [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255) as RGB;
+}
+
+export class Compositor {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly layerProgram: Program;
+  private readonly presentProgram: Program;
+  private readonly floatTargets: boolean;
+  private readonly white: WebGLTexture;
+  private targets: Target[] = [];
+  private readback: Target | null = null;
+  private size = { width: 0, height: 0 };
+  private readonly layers = new Map<string, Raster>();
+  private readonly masks = new Map<string, Raster>();
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, premultipliedAlpha: false });
+    if (!gl) throw new Error("WebGL2 is not available");
+    this.gl = gl;
+    this.floatTargets = !!gl.getExtension("EXT_color_buffer_float");
+    this.layerProgram = new Program(gl, LAYER_FRAGMENT);
+    this.presentProgram = new Program(gl, PRESENT_FRAGMENT);
+
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+
+    this.white = this.texture(1, 1, gl.R8, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([255]));
+  }
+
+  // ----------------------------------------------------------------- rasters
+
+  private texture(width: number, height: number, internal: number, format: number, type: number, data: ArrayBufferView | null): WebGLTexture {
+    const gl = this.gl;
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  private store(map: Map<string, Raster>, frame: Frame, internal: number, format: number): void {
+    const { header, pixels } = frame;
+    if (!header.region || !header.toLocal || !header.key) return;
+    const old = map.get(header.layer);
+    if (old) this.gl.deleteTexture(old.tex);
+    const tex = this.texture(header.width, header.height, internal, format, this.gl.UNSIGNED_BYTE, pixels);
+    map.set(header.layer, { tex, key: header.key, region: header.region, toLocal: header.toLocal, final: header.final });
+  }
+
+  /** A layer raster from the engine: RGBA8, straight alpha, before mask, opacity and adjustments. */
+  setLayerFrame(frame: Frame): void {
+    this.store(this.layers, frame, this.gl.RGBA8, this.gl.RGBA);
+  }
+
+  setMaskFrame(frame: Frame): void {
+    this.store(this.masks, frame, this.gl.R8, this.gl.RED);
+  }
+
+  /** Forget rasters of layers that no longer exist (or masks that were removed). */
+  prune(doc: Doc): void {
+    const live = new Map(doc.layers.map((l) => [l.id, l]));
+    for (const [id, raster] of this.layers) {
+      if (!live.has(id)) {
+        this.gl.deleteTexture(raster.tex);
+        this.layers.delete(id);
+      }
+    }
+    for (const [id, raster] of this.masks) {
+      if (!live.get(id)?.mask) {
+        this.gl.deleteTexture(raster.tex);
+        this.masks.delete(id);
+      }
+    }
+  }
+
+  cached(): { layers: Map<string, Cached>; masks: Map<string, Cached> } {
+    const pick = (map: Map<string, Raster>) => new Map([...map].filter(([, r]) => r.final).map(([id, r]) => [id, { key: r.key, region: r.region }]));
+    return { layers: pick(this.layers), masks: pick(this.masks) };
+  }
+
+  // ----------------------------------------------------------------- targets
+
+  private makeTarget(width: number, height: number, float: boolean): Target {
+    const gl = this.gl;
+    const tex = float
+      ? this.texture(width, height, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, null)
+      : this.texture(width, height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return { fbo, tex };
+  }
+
+  private dropTarget(target: Target | null): void {
+    if (!target) return;
+    this.gl.deleteFramebuffer(target.fbo);
+    this.gl.deleteTexture(target.tex);
+  }
+
+  private ensureTargets(width: number, height: number): void {
+    if (this.size.width === width && this.size.height === height && this.targets.length === 2) return;
+    this.targets.forEach((t) => this.dropTarget(t));
+    this.dropTarget(this.readback);
+    this.readback = null;
+    this.targets = [this.makeTarget(width, height, this.floatTargets), this.makeTarget(width, height, this.floatTargets)];
+    this.size = { width, height };
+  }
+
+  // ----------------------------------------------------------------- drawing
+
+  private drawLayer(layer: Layer, raster: Raster, backdrop: WebGLTexture): void {
+    const gl = this.gl;
+    const p = this.layerProgram;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, backdrop);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, raster.tex);
+    const mask = layer.mask ? this.masks.get(layer.id) : undefined;
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, mask ? mask.tex : this.white);
+
+    gl.uniform1i(p.loc("uBackdrop"), 0);
+    gl.uniform1i(p.loc("uLayer"), 1);
+    gl.uniform1i(p.loc("uMask"), 2);
+    gl.uniformMatrix3fv(p.loc("uLayerUv"), false, toMat3(docToUv(raster.toLocal, localAffine(layer.transform), raster.region)));
+    gl.uniform1i(p.loc("uHasMask"), mask ? 1 : 0);
+    if (mask && layer.mask) {
+      gl.uniformMatrix3fv(p.loc("uMaskUv"), false, toMat3(docToUv(mask.toLocal, maskAffine(layer), mask.region)));
+      gl.uniform1i(p.loc("uMaskInvert"), 0); // the engine bakes inversion into the mask raster
+    }
+    gl.uniform1f(p.loc("uOpacity"), layer.opacity);
+    gl.uniform1i(p.loc("uBlend"), BLEND_INDEX[layer.blend] ?? 0);
+    const a = layer.adjust;
+    const active = a.invert || a.exposure !== 0 || a.contrast !== 0 || a.saturation !== 0 || a.hue !== 0;
+    gl.uniform1i(p.loc("uAdjust"), active ? 1 : 0);
+    gl.uniform1i(p.loc("uInvert"), a.invert ? 1 : 0);
+    gl.uniform1f(p.loc("uExposure"), Math.pow(2, a.exposure));
+    gl.uniform1f(p.loc("uContrast"), a.contrast);
+    gl.uniform1f(p.loc("uSaturation"), a.saturation);
+    gl.uniformMatrix3fv(p.loc("uHue"), false, hueMatrix(a.hue));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  /** Composite the visible layers for `view`; returns the target holding the straight-alpha result. */
+  private composite(doc: Doc, view: Window, width: number, height: number): Target {
+    const gl = this.gl;
+    this.ensureTargets(width, height);
+    gl.viewport(0, 0, width, height);
+    let [src, dst] = this.targets;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, src.fbo);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    const p = this.layerProgram;
+    gl.useProgram(p.program);
+    gl.uniform2f(p.loc("uCenter"), view.cx, view.cy);
+    gl.uniform2f(p.loc("uHalf"), view.halfX, view.halfY);
+    for (const layer of doc.layers) {
+      const raster = this.layers.get(layer.id);
+      if (!layer.visible || layer.opacity <= 0 || !raster) continue;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+      this.drawLayer(layer, raster, src.tex);
+      [src, dst] = [dst, src];
+    }
+    return src;
+  }
+
+  private present(doc: Doc, view: Window, composite: Target, dpr: number, chrome: Chrome | null): void {
+    const gl = this.gl;
+    const p = this.presentProgram;
+    gl.useProgram(p.program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, composite.tex);
+    gl.uniform1i(p.loc("uComposite"), 0);
+    gl.uniform2f(p.loc("uCenter"), view.cx, view.cy);
+    gl.uniform2f(p.loc("uHalf"), view.halfX, view.halfY);
+    gl.uniform1i(p.loc("uRaw"), chrome ? 0 : 1);
+    if (chrome) {
+      gl.uniform2f(p.loc("uCanvasHalf"), doc.canvas.width_px / doc.canvas.height_px, 1);
+      gl.uniform3fv(p.loc("uWell"), chrome.well);
+      gl.uniform3fv(p.loc("uCheckA"), chrome.checkA);
+      gl.uniform3fv(p.loc("uCheckB"), chrome.checkB);
+      gl.uniform1f(p.loc("uCheckSize"), 8 * dpr);
+      gl.uniform1i(p.loc("uHasBackground"), doc.canvas.background ? 1 : 0);
+      gl.uniform3fv(p.loc("uBackground"), doc.canvas.background ? parseHex(doc.canvas.background) : [0, 0, 0]);
+    }
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  /** Draw the document as seen through `view` (sizes in CSS pixels; the canvas is view size x dpr). */
+  draw(doc: Doc, view: View, chrome: Chrome): void {
+    const width = this.canvas.width;
+    const height = this.canvas.height;
+    if (width === 0 || height === 0) return;
+    const window: Window = { cx: view.cx, cy: view.cy, halfX: view.width / 2 / view.zoom, halfY: view.height / 2 / view.zoom };
+    const composite = this.composite(doc, window, width, height);
+    this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+    this.gl.viewport(0, 0, width, height);
+    this.present(doc, window, composite, view.dpr, chrome);
+  }
+
+  /**
+   * The straight-alpha composite of `region` as RGBA8 rows from the top: the same thing the
+   * engine's composite_region returns, for parity checks.
+   */
+  readComposite(doc: Doc, region: Region): Uint8Array {
+    const gl = this.gl;
+    const { width, height } = region;
+    // exactly the region, even when rounding its pixel size left the pixels slightly non-square
+    const view: Window = { cx: (region.x0 + region.x1) / 2, cy: (region.y0 + region.y1) / 2, halfX: (region.x1 - region.x0) / 2, halfY: (region.y1 - region.y0) / 2 };
+    const composite = this.composite(doc, view, width, height);
+    if (!this.readback) this.readback = this.makeTarget(width, height, false);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.readback.fbo);
+    gl.viewport(0, 0, width, height);
+    this.present(doc, view, composite, 1, null);
+    const flipped = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, flipped);
+    const out = new Uint8Array(flipped.length);
+    for (let y = 0; y < height; y++) out.set(flipped.subarray((height - 1 - y) * width * 4, (height - y) * width * 4), y * width * 4);
+    this.size = { width: 0, height: 0 }; // force the on-screen targets to be rebuilt at canvas size
+    return out;
+  }
+}

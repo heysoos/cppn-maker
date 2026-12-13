@@ -1,0 +1,26 @@
+/* Darkroom: untinted neutral greys, so the chrome does not skew colour judgement, with one
+   amber "safelight" accent. Every visual constant the UI uses is defined here. */
+:root[data-theme="darkroom"] {
+  color-scheme: dark;
+  --c-well: #1b1b1b;
+  --c-bench: #292929;
+  --c-bench-2: #2f2f2f;
+  --c-raised: #3a3a3a;
+  --c-raised-hover: #454545;
+  --c-field: #1f1f1f;
+  --c-line: #444444;
+  --c-line-soft: #353535;
+  --c-ink: #e6e6e6;
+  --c-ink-dim: #a2a2a2;
+  --c-ink-faint: #707070;
+  --c-accent: #f0a63a;
+  --c-accent-strong: #ffbf5e;
+  --c-accent-ink: #1b1b1b;
+  --c-accent-soft: rgba(240, 166, 58, 0.16);
+  --c-danger: #e36a54;
+  --c-check-a: #3b3b3b;
+  --c-check-b: #303030;
+  --c-paper: #ffffff;
+  --c-scrim: rgba(0, 0, 0, 0.55);
+  --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.5);
+}

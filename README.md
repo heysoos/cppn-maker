@@ -13,9 +13,38 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
 ```
 
-## Command line
+## The app
 
-There is no app window yet; the engine is driven from the command line.
+```powershell
+# once, and again after changing anything in frontend/
+cd frontend; npm install; npm run build; cd ..
+
+# open the window (add a .cppn path to open a project)
+.venv\Scripts\cppn-maker app
+```
+
+`cppn-maker app --browser` uses your web browser instead of a window; `--no-window --port 8765`
+only starts the engine. The engine answers this computer only.
+
+- **Layers** (right, top): add CPPN or image layers, drag to reorder, double-click to rename, set
+  blend mode and opacity. These, masks, colour adjustments and moving a layer never re-render the
+  network; the picture is recomposited on the GPU from what is already rendered.
+- **Network** tab: seed, zoom, layer widths, activation, Fourier features, inputs, colour output,
+  latent sliders, and a grid of variations to pick from.
+- **Layer** tab: position, colour adjustments, and a mask imported from a greyscale image or a
+  PNG/TIFF with transparency.
+- **Tools**: move (V), rotate (R, Shift for 15° steps), scale (S), pan (H or hold Space); wheel zooms;
+  Ctrl+0 fits. Arrow keys nudge. Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S saves, Ctrl+E exports.
+- Unsaved work is autosaved every two minutes and offered back after a crash.
+
+Themes live in `frontend/src/themes/`: copy `darkroom.css`, change the values, and list it in
+`index.ts`. `npm run check:theme` fails if a colour is written anywhere else.
+
+Front-end checks: `npm test`, `npm run build`, `npm run check:theme` (in `frontend/`).
+`window.__cppn.readComposite(region)` in the page returns the WebGL composite, for comparing with
+the engine's `GET /api/debug/composite`.
+
+## Command line
 
 ```powershell
 # measure render speed on this GPU and remember it

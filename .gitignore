@@ -8,3 +8,4 @@ dist/
 *.part
 *.tmp
 .superpowers/
+/src/cppn_maker/app/static/

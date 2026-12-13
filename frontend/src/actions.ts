@@ -1,0 +1,78 @@
+// File and edit actions shared by the menus and keyboard shortcuts.
+import { create } from "zustand";
+import { pick, send } from "./net/socket";
+import { selectedLayer, useApp } from "./state/store";
+
+type Confirm = { title: string; text: string; ok: string; resolve: (ok: boolean) => void };
+
+export const useUi = create<{ dialog: null | "new" | "export"; confirm: Confirm | null; open: (dialog: null | "new" | "export") => void }>()((set) => ({
+  dialog: null,
+  confirm: null,
+  open: (dialog) => set({ dialog }),
+}));
+
+export function ask(title: string, text: string, ok: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    useUi.setState({
+      confirm: {
+        title,
+        text,
+        ok,
+        resolve: (answer) => {
+          useUi.setState({ confirm: null });
+          resolve(answer);
+        },
+      },
+    });
+  });
+}
+
+/** True when it is safe to replace the current document. */
+async function mayDiscard(): Promise<boolean> {
+  const { project } = useApp.getState();
+  if (!project.dirty) return true;
+  return ask("Discard unsaved changes?", `${project.name} has changes that have not been saved.`, "Discard changes");
+}
+
+export async function newProject(): Promise<void> {
+  if (await mayDiscard()) useUi.getState().open("new");
+}
+
+export async function openProject(): Promise<void> {
+  if (!(await mayDiscard())) return;
+  const path = await pick("open");
+  if (path) send({ type: "open", path });
+}
+
+export async function saveProjectAs(): Promise<void> {
+  const { project } = useApp.getState();
+  const path = await pick("save", project.name.endsWith(".cppn") ? project.name : `${project.name}.cppn`);
+  if (path) send({ type: "save", path });
+}
+
+export async function saveProject(): Promise<void> {
+  if (useApp.getState().project.path) send({ type: "save" });
+  else await saveProjectAs();
+}
+
+export const undo = () => send({ type: "undo" });
+export const redo = () => send({ type: "redo" });
+
+export function duplicateSelected(): void {
+  const state = useApp.getState();
+  if (state.selectedId) state.sendCmd({ op: "duplicate_layer", id: state.selectedId });
+}
+
+export function deleteSelected(): void {
+  const state = useApp.getState();
+  if (state.selectedId) state.sendCmd({ op: "remove_layer", id: state.selectedId });
+}
+
+/** Move the selected layer by a number of screen pixels (arrow keys). */
+export function nudgeSelected(dx: number, dy: number, gesture: string): void {
+  const state = useApp.getState();
+  const layer = selectedLayer(state);
+  if (!layer) return;
+  const k = 1 / state.viewport.zoom;
+  state.sendCmd({ op: "set_layer", id: layer.id, props: { transform: { tx: layer.transform.tx + dx * k, ty: layer.transform.ty + dy * k } } }, gesture);
+}

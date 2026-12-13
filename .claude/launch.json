@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "cppn-maker",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "cppn_maker.cli", "app", "--no-window", "--port", "8765"],
+      "port": 8765
+    }
+  ]
+}

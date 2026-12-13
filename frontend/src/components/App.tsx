@@ -1,0 +1,172 @@
+// The window: top bar, tools, canvas, layers and properties, status line.
+import { useEffect, useState } from "react";
+import { useUi } from "../actions";
+import { onShortcut } from "../input/shortcuts";
+import { selectedLayer, useApp, type EngineStatus, type Tool } from "../state/store";
+import { CanvasView } from "./CanvasView";
+import { IconButton } from "./controls";
+import { ConfirmDialog, ExportDialog, NewDocDialog, RecoveryDialog } from "./Dialogs";
+import { FitIcon, HandIcon, MoveIcon, RotateIcon, ScaleIcon } from "./icons";
+import { LayersPanel } from "./LayersPanel";
+import { LayerTab } from "./LayerTab";
+import { NetworkTab } from "./NetworkTab";
+import { TopBar } from "./TopBar";
+
+const TOOLS: { tool: Tool; title: string; icon: JSX.Element }[] = [
+  { tool: "move", title: "Move layer (V)", icon: <MoveIcon /> },
+  { tool: "rotate", title: "Rotate layer (R). Hold Shift for 15° steps", icon: <RotateIcon /> },
+  { tool: "scale", title: "Scale layer (S)", icon: <ScaleIcon /> },
+  { tool: "hand", title: "Pan the view (H, or hold Space)", icon: <HandIcon /> },
+];
+
+function Toolbar() {
+  const tool = useApp((s) => s.tool);
+  const setTool = useApp((s) => s.setTool);
+  const requestFit = useApp((s) => s.requestFit);
+  return (
+    <nav className="toolbar" aria-label="Tools">
+      {TOOLS.map((t) => (
+        <IconButton key={t.tool} title={t.title} active={tool === t.tool} onClick={() => setTool(t.tool)}>
+          {t.icon}
+        </IconButton>
+      ))}
+      <span className="toolbar-gap" />
+      <IconButton title="Fit canvas in window (Ctrl+0)" onClick={requestFit}>
+        <FitIcon />
+      </IconButton>
+    </nav>
+  );
+}
+
+function Properties() {
+  const layer = useApp(selectedLayer);
+  const [tab, setTab] = useState<"network" | "layer">("network");
+  if (!layer) return <p className="empty">Select a layer to change it.</p>;
+  const shown = layer.kind === "cppn" ? tab : "layer";
+  return (
+    <div className="properties">
+      <div className="tabs" role="tablist">
+        {layer.kind === "cppn" && (
+          <button type="button" role="tab" aria-selected={shown === "network"} onClick={() => setTab("network")}>
+            Network
+          </button>
+        )}
+        <button type="button" role="tab" aria-selected={shown === "layer"} onClick={() => setTab("layer")}>
+          Layer
+        </button>
+      </div>
+      <div className="tab-body" key={layer.id}>
+        {shown === "network" && layer.kind === "cppn" ? <NetworkTab layer={layer} /> : <LayerTab layer={layer} />}
+      </div>
+    </div>
+  );
+}
+
+function StatusBar() {
+  const doc = useApp((s) => s.doc);
+  const zoom = useApp((s) => s.viewport.zoom);
+  const status = useApp((s) => s.status);
+  const connected = useApp((s) => s.connected);
+  useEffect(() => {
+    let live = true;
+    const poll = async () => {
+      try {
+        const response = await fetch("/api/status");
+        if (live && response.ok) useApp.getState().setStatus((await response.json()) as EngineStatus);
+      } catch {
+        // the connection indicator already says the engine is unreachable
+      }
+    };
+    void poll();
+    const timer = window.setInterval(poll, 2000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+  if (!doc) return <footer className="statusbar" />;
+  const c = doc.canvas;
+  const percent = (zoom * 2 * window.devicePixelRatio) / c.height_px;
+  const gb = (bytes: number) => (bytes / 2 ** 30).toFixed(1);
+  return (
+    <footer className="statusbar">
+      <span>
+        {c.width_px} × {c.height_px} px
+      </span>
+      <span>
+        {(c.width_px / c.dpi).toFixed(1)} × {(c.height_px / c.dpi).toFixed(1)} in at {c.dpi} dpi
+      </span>
+      <span>View {percent >= 0.1 ? Math.round(percent * 100) : (percent * 100).toFixed(1)}%</span>
+      <span className="status-spacer" />
+      {!connected && <span className="status-warn">Reconnecting to the engine…</span>}
+      {status && (
+        <>
+          <span>{status.gpuName}</span>
+          {status.vramTotal > 0 && (
+            <span>
+              {gb(status.vramUsed)} of {gb(status.vramTotal)} GB video memory
+            </span>
+          )}
+          <span>Last render {Math.round(status.lastRenderMs)} ms</span>
+        </>
+      )}
+    </footer>
+  );
+}
+
+function Toast() {
+  const message = useApp((s) => s.message);
+  const clear = useApp((s) => s.clearMessage);
+  useEffect(() => {
+    if (!message || message.kind === "error") return;
+    const timer = window.setTimeout(clear, 5000);
+    return () => window.clearTimeout(timer);
+  }, [message, clear]);
+  if (!message) return null;
+  return (
+    <div className="toast" data-kind={message.kind} role={message.kind === "error" ? "alert" : "status"}>
+      <span>{message.text}</span>
+      <button type="button" onClick={clear}>
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
+export function App() {
+  const ready = useApp((s) => !!s.doc);
+  const dialog = useUi((s) => s.dialog);
+  useEffect(() => {
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
+  // The engine stays authoritative for unsaved-changes prompts; this catches closing a browser tab.
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (useApp.getState().project.dirty) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, []);
+
+  if (!ready) return <div className="app-loading">Starting the engine…</div>;
+  return (
+    <div className="app">
+      <TopBar />
+      <Toolbar />
+      <main className="stage">
+        <CanvasView />
+        <Toast />
+      </main>
+      <aside className="side">
+        <LayersPanel />
+        <Properties />
+      </aside>
+      <StatusBar />
+      {dialog === "new" && <NewDocDialog />}
+      {dialog === "export" && <ExportDialog />}
+      <ConfirmDialog />
+      <RecoveryDialog />
+    </div>
+  );
+}
