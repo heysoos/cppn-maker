@@ -181,3 +181,44 @@ def test_training_over_the_socket_reports_progress_and_stays_responsive(session)
             paused = until("train_status", lambda m: m["status"] == "paused")
             ws.send_json({"type": "train", "action": "stop", "layer": layer})
             assert until("state", lambda m: m["undo"]["undoLabel"] == "Train layer")["doc"]["layers"][0]["trained_steps"] == paused["step"]
+
+
+def _count_input_builds(monkeypatch):
+    from cppn_maker.train import trainer as T
+
+    calls = []
+    real = T.build_inputs
+    monkeypatch.setattr(T, "build_inputs", lambda *a, **k: calls.append(1) or real(*a, **k))
+    return calls
+
+
+def test_network_inputs_are_built_once_while_nothing_about_them_changes(session, monkeypatch):
+    calls = _count_input_builds(monkeypatch)
+    layer = session.doc.layers[0].id
+    session.train_start(layer)
+    for _ in range(3):
+        session.train_run(0.05)
+    assert session.trainer.step > 3
+    assert len(calls) == 1
+
+
+def test_network_inputs_are_rebuilt_when_the_layer_moves_or_its_inputs_change(session, monkeypatch):
+    calls = _count_input_builds(monkeypatch)
+    layer = session.doc.layers[0].id
+    session.train_start(layer)
+    session.train_run(0.03)
+    session.apply({"op": "set_layer", "id": layer, "props": {"transform": {"tx": 0.3}}})
+    session.train_run(0.03)
+    assert len(calls) == 2
+    session.apply({"op": "set_train", "id": layer, "props": {"resolution": 96}})
+    session.train_run(0.03)
+    assert len(calls) == 3
+
+
+def test_coordinate_noise_still_builds_inputs_every_step(session, monkeypatch):
+    calls = _count_input_builds(monkeypatch)
+    layer = session.doc.layers[0].id
+    session.apply({"op": "set_train", "id": layer, "props": {"coord_noise": 0.5}})
+    session.train_start(layer)
+    session.train_run(0.05)
+    assert len(calls) == session.trainer.step > 1

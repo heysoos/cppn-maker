@@ -36,6 +36,7 @@ class Trainer:
         self._targets: dict = {}
         self._vgg = None
         self._slice: dict = {}  # what the current slice trains on: document, layer, grid
+        self._grid: tuple | None = None  # (key, layer-space coords, network inputs), kept while the key holds
 
     # ------------------------------------------------------------------ setup
 
@@ -170,7 +171,19 @@ class Trainer:
             net = ctx.nets.get(layer)
             ctx.nets.ensure_anchor(layer)  # the original is whatever the layer was when training first began
             opt = self._optimizer(net, spec)
-            flat = to_layer_space(region_grid(region, ctx.device), layer.transform).reshape(-1, 2)
+            # The grid and the network's inputs depend only on the layer's placement, its inputs and
+            # the training size, so they are built once and kept until one of those changes.
+            grid_key = (json.dumps([dataclasses.asdict(layer.net), dataclasses.asdict(layer.transform)], sort_keys=True, default=str), width, height, aspect)
+            if self._grid is None or self._grid[0] != grid_key:
+                flat = to_layer_space(region_grid(region, ctx.device), layer.transform).reshape(-1, 2)
+                with torch.no_grad():
+                    fixed = build_inputs(layer.net, flat, ctx, aspect, px) if spec.coord_noise <= 0 else None
+                self._grid = (grid_key, flat, fixed)
+            _, flat, fixed = self._grid
+            if fixed is None and spec.coord_noise <= 0:  # noise was just turned off
+                with torch.no_grad():
+                    fixed = build_inputs(layer.net, flat, ctx, aspect, px)
+                self._grid = (grid_key, flat, fixed)
             self._slice = {"doc": doc, "layer": layer, "region": region, "flat": flat, "aspect": aspect, "px": px, "keys": {}}
             z0 = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
             with torch.no_grad():
@@ -178,8 +191,11 @@ class Trainer:
 
             while True:
                 z = z0 + spec.z_noise * torch.randn_like(z0) if spec.z_noise > 0 else z0
-                coords = flat + spec.coord_noise * px * torch.randn_like(flat) if spec.coord_noise > 0 else flat
-                rgba = to_rgba(net(build_inputs(layer.net, coords, ctx, aspect, px), z), layer.net).reshape(height, width, 4)
+                if spec.coord_noise > 0:
+                    inputs = build_inputs(layer.net, flat + spec.coord_noise * px * torch.randn_like(flat), ctx, aspect, px)
+                else:
+                    inputs = fixed
+                rgba = to_rgba(net(inputs, z), layer.net).reshape(height, width, 4)
                 rgb = rgba[..., :3]
                 values = {o.id: self._loss(o, rgb, weight, net) for o in objectives}
                 total = sum(o.weight * values[o.id] for o in objectives)
