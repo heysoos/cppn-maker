@@ -77,23 +77,31 @@ export async function uploadAsset(file: File): Promise<AssetInfo> {
   return body as AssetInfo;
 }
 
-/** Let the user choose an image file, upload it, and resolve with the stored asset (null if cancelled). */
-export function chooseImage(): Promise<AssetInfo | null> {
+/** Let the user choose image files and upload them; resolves with the stored assets, in the order chosen
+ *  (empty if cancelled). A file that cannot be read is reported and left out. */
+export function chooseImages(multiple = true): Promise<AssetInfo[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
+    input.multiple = multiple;
     input.accept = "image/png,image/jpeg,image/tiff,image/webp,.tif,.tiff";
     input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return resolve(null);
-      try {
-        resolve(await uploadAsset(file));
-      } catch (error) {
-        useApp.getState().notify((error as Error).message, "error");
-        resolve(null);
+      const assets: AssetInfo[] = [];
+      for (const file of Array.from(input.files ?? [])) {
+        try {
+          assets.push(await uploadAsset(file));
+        } catch (error) {
+          useApp.getState().notify(`${file.name}: ${(error as Error).message}`, "error");
+        }
       }
+      resolve(assets);
     };
-    input.oncancel = () => resolve(null);
+    input.oncancel = () => resolve([]);
     input.click();
   });
+}
+
+/** Let the user choose one image file, upload it, and resolve with the stored asset (null if cancelled). */
+export async function chooseImage(): Promise<AssetInfo | null> {
+  return (await chooseImages(false))[0] ?? null;
 }

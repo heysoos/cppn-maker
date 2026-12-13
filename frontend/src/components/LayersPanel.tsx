@@ -1,7 +1,7 @@
 // The layer stack, top layer first. Everything here except adding a layer is instant: it only
 // changes how cached rasters are composited.
 import { useEffect, useRef, useState } from "react";
-import { chooseImage, onFrame, send } from "../net/socket";
+import { chooseImages, onFrame, send } from "../net/socket";
 import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
 import { newGestureId, useApp } from "../state/store";
@@ -124,9 +124,10 @@ export function LayersPanel() {
   if (!doc) return null;
   const selected = doc.layers.find((l) => l.id === selectedId) ?? null;
 
-  const addImage = async () => {
-    const asset = await chooseImage();
-    if (asset) sendCmd({ op: "add_image", asset: asset.id });
+  /** One layer per chosen image, together one undo step. */
+  const addImages = async () => {
+    const step = newGestureId();
+    for (const asset of await chooseImages()) sendCmd({ op: "add_image", asset: asset.id }, step);
   };
 
   return (
@@ -137,7 +138,7 @@ export function LayersPanel() {
           <IconButton title="Add a CPPN layer" onClick={() => sendCmd({ op: "add_cppn" })}>
             <PlusIcon />
           </IconButton>
-          <IconButton title="Add an image layer" onClick={addImage}>
+          <IconButton title="Add image layers (choose one or several files, or drop them on the window)" onClick={() => void addImages()}>
             <ImageIcon />
           </IconButton>
           <IconButton title="Duplicate layer (Ctrl+D)" disabled={!selected} onClick={() => selected && sendCmd({ op: "duplicate_layer", id: selected.id })}>

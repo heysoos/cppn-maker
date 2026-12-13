@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useUi } from "../actions";
 import { onShortcut } from "../input/shortcuts";
 import { uploadAsset } from "../net/socket";
-import { selectedLayer, useApp, type EngineStatus, type Tool } from "../state/store";
+import { newGestureId, selectedLayer, useApp, type EngineStatus, type Tool } from "../state/store";
 import { CanvasView } from "./CanvasView";
 import { IconButton } from "./controls";
 import { ConfirmDialog, ExportDialog, NewDocDialog, RecoveryDialog } from "./Dialogs";
@@ -168,13 +168,14 @@ export function App() {
       if (!hasFiles(e)) return;
       e.preventDefault();
       const { notify, sendCmd } = useApp.getState();
+      const step = newGestureId(); // everything dropped at once is one undo step
       for (const file of Array.from(e.dataTransfer!.files)) {
         if (file.name.toLowerCase().endsWith(".cppn")) {
           notify("To open a project, use File, then Open.");
           continue;
         }
         try {
-          sendCmd({ op: "add_image", asset: (await uploadAsset(file)).id });
+          sendCmd({ op: "add_image", asset: (await uploadAsset(file)).id }, step);
         } catch (error) {
           notify((error as Error).message, "error");
         }

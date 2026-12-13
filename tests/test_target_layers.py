@@ -177,3 +177,11 @@ def test_the_real_style_model_loads_and_sees_texture():
     assert [t.shape[1] for t in taps] == [64, 128, 256, 512, 512]
     grams = [L.gram(t) for t in taps]
     assert float(L.style_loss(vgg(noise), grams, [1, 1, 1, 1, 1])) < 1e-9 < float(L.style_loss(vgg(flat), grams, [1, 1, 1, 1, 1]))
+
+
+def test_images_added_together_are_one_undo_step(session):
+    for colour in ((200, 0, 0), (0, 200, 0), (0, 0, 200)):
+        session.apply({"op": "add_image", "asset": session.import_asset(_png(colour), "a.png")["id"]}, gesture="batch")
+    assert len(session.doc.layers) == 4
+    session.undo()
+    assert len(session.doc.layers) == 1
