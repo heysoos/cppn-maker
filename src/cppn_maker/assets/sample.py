@@ -31,7 +31,9 @@ def sample_image(store: AssetStore, asset_id: str, xy: torch.Tensor, canvas_aspe
     out_shape = xy.shape[:-1] + (4,)
 
     texel = 2.0 * hy / img_h
-    level = max(0, int(math.floor(math.log2(px_size / texel)))) if px_size > texel else 0
+    # The small epsilon keeps the choice stable when the ratio is an exact power of two: each
+    # tile computes px_size from its own bounds, and rounding must not flip the level between tiles.
+    level = max(0, int(math.floor(math.log2(px_size / texel) + 1e-6))) if px_size > 0 else 0
     level = min(level, int(math.ceil(math.log2(max(img_w, img_h)))) if max(img_w, img_h) > 1 else 0)
     arr = store.image(asset_id, level)
     h, w = arr.shape[:2]
@@ -52,9 +54,13 @@ def sample_image(store: AssetStore, asset_id: str, xy: torch.Tensor, canvas_aspe
     full = float(np.iinfo(arr.dtype).max)
     crop = torch.from_numpy(arr[y0:y1, x0:x1].astype(np.float32)).to(xy.device) / full
     crop = crop.permute(2, 0, 1).unsqueeze(0)  # (1, 4, ch, cw)
+    # Interpolate premultiplied colour, so whatever is stored under transparent pixels cannot bleed into edges.
+    crop = torch.cat([crop[:, :3] * crop[:, 3:4], crop[:, 3:4]], dim=1)
 
     grid = torch.stack([(u - x0) / (x1 - x0) * 2.0 - 1.0, (v - y0) / (y1 - y0) * 2.0 - 1.0], dim=-1)
     grid = grid.reshape(1, -1, 1, 2)
     sampled = F.grid_sample(crop, grid, mode="bilinear", padding_mode="border", align_corners=False)
     sampled = sampled.reshape(4, -1).T.reshape(out_shape)
-    return sampled * inside.unsqueeze(-1)
+    alpha = sampled[..., 3:4]
+    rgb = torch.where(alpha > 0, sampled[..., :3] / alpha.clamp_min(1e-8), torch.zeros_like(sampled[..., :3]))
+    return torch.cat([rgb, alpha], dim=-1) * inside.unsqueeze(-1)

@@ -298,3 +298,17 @@ def test_recovery_prompt_is_answered_over_the_socket(device, tmp_path):
         ws.send_json({"type": "recover", "accept": True})
         state = recv_json(ws, "state")
         assert "recovery" not in state and state["doc"]["layers"][0]["opacity"] == 0.25 and state["project"]["dirty"]
+
+
+def test_an_unexpected_engine_failure_still_answers_the_client(served, monkeypatch):
+    client, session, _ = served
+
+    def boom(cmd, gesture=None):
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(session, "apply", boom)
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "cmd", "seq": 3, "cmd": {"op": "set_layer", "id": "x", "props": {}}})
+        error = recv_json(ws, "error")
+        assert error["ack"] == 3 and "kaboom" in error["message"]
+        assert recv_json(ws, "state")["ack"] == 3  # the UI is never left waiting for an acknowledgement

@@ -46,18 +46,54 @@ def _as_uint(arr: np.ndarray) -> np.ndarray:
     raise ValueError(f"unsupported pixel type {arr.dtype}")
 
 
+def _orient(arr: np.ndarray, orientation: int) -> np.ndarray:
+    """Apply a TIFF/EXIF Orientation tag (1-8) so the array is the right way up."""
+    if orientation == 2:
+        return arr[:, ::-1]
+    if orientation == 3:
+        return arr[::-1, ::-1]
+    if orientation == 4:
+        return arr[::-1]
+    if orientation == 5:
+        return arr.transpose(1, 0, 2)
+    if orientation == 6:
+        return np.rot90(arr, k=-1)
+    if orientation == 7:
+        return np.rot90(arr, k=2).transpose(1, 0, 2)
+    if orientation == 8:
+        return np.rot90(arr, k=1)
+    return arr
+
+
 def _decode_tiff(path: Path) -> tuple[np.ndarray, bool] | None:
+    """Read a TIFF with tifffile, keeping 16-bit data. None means "let Pillow try"."""
     try:
         with tifffile.TiffFile(path) as tif:
             page = tif.pages[0]
-            if page.photometric.name not in ("MINISBLACK", "RGB"):
+            photometric = page.photometric.name
+            if photometric not in ("MINISBLACK", "MINISWHITE", "RGB"):
                 return None
             arr = page.asarray()
+            associated = any(int(e) == 1 for e in page.extrasamples)
+            tag = page.tags.get(274)
+            orientation = int(tag.value) if tag is not None else 1
+        if arr.ndim not in (2, 3) or (arr.ndim == 3 and not 1 <= arr.shape[2] <= 4):
+            return None
+        if arr.dtype == bool:  # 1-bit images
+            arr = arr.astype(np.uint8) * 255
+        arr = _as_uint(arr)
+        if photometric == "MINISWHITE":
+            arr = np.iinfo(arr.dtype).max - arr
+        rgba, had_alpha = _to_rgba(arr)
     except Exception:
         return None
-    if arr.ndim not in (2, 3) or (arr.ndim == 3 and not 1 <= arr.shape[2] <= 4):
-        return None
-    return _to_rgba(_as_uint(arr))
+    if had_alpha and associated:
+        # "Associated" alpha means the colours were saved premultiplied; the engine works in straight alpha.
+        full = float(np.iinfo(rgba.dtype).max)
+        alpha = rgba[..., 3:4].astype(np.float64)
+        straight = np.where(alpha > 0, rgba[..., :3].astype(np.float64) * full / np.maximum(alpha, 1.0), 0.0)
+        rgba[..., :3] = np.rint(np.clip(straight, 0.0, full)).astype(rgba.dtype)
+    return np.ascontiguousarray(_orient(rgba, orientation)), had_alpha
 
 
 def decode_image(path: Path) -> tuple[np.ndarray, bool]:
@@ -80,22 +116,32 @@ def decode_image(path: Path) -> tuple[np.ndarray, bool]:
 
 
 def _halve(arr: np.ndarray) -> np.ndarray:
-    """Box-filter down by 2 (alpha-weighted so transparent pixels do not bleed colour)."""
+    """Box-filter down by 2 (alpha-weighted so transparent pixels do not bleed colour).
+
+    Works in strips of rows so a print-size image never needs a full floating-point copy.
+    """
     h, w = arr.shape[:2]
     if h == 1 and w == 1:
         return arr
-    full = float(np.iinfo(arr.dtype).max)
-    f = arr.astype(np.float64) / full
-    f = np.pad(f, ((0, h % 2 if h > 1 else 0), (0, w % 2 if w > 1 else 0), (0, 0)), mode="edge")
     fy, fx = (2 if h > 1 else 1), (2 if w > 1 else 1)
-    blocks = f.reshape(f.shape[0] // fy, fy, f.shape[1] // fx, fx, 4)
-    alpha = blocks[..., 3:4]
-    alpha_mean = alpha.mean(axis=(1, 3))
-    weighted = (blocks[..., :3] * alpha).mean(axis=(1, 3))
-    plain = blocks[..., :3].mean(axis=(1, 3))
-    rgb = np.where(alpha_mean > 0, weighted / np.maximum(alpha_mean, 1e-12), plain)
-    out = np.concatenate([rgb, alpha_mean], axis=2)
-    return np.rint(out * full).astype(arr.dtype)
+    oh, ow = (h + fy - 1) // fy, (w + fx - 1) // fx
+    full = np.float32(np.iinfo(arr.dtype).max)
+    out = np.empty((oh, ow, 4), arr.dtype)
+    rows = 64
+    for o0 in range(0, oh, rows):
+        o1 = min(oh, o0 + rows)
+        strip = arr[o0 * fy : o1 * fy].astype(np.float32) / full
+        pad_h, pad_w = (o1 - o0) * fy - strip.shape[0], ow * fx - w
+        if pad_h or pad_w:
+            strip = np.pad(strip, ((0, pad_h), (0, pad_w), (0, 0)), mode="edge")
+        blocks = strip.reshape(o1 - o0, fy, ow, fx, 4)
+        alpha = blocks[..., 3:4]
+        alpha_mean = alpha.mean(axis=(1, 3))
+        weighted = (blocks[..., :3] * alpha).mean(axis=(1, 3))
+        plain = blocks[..., :3].mean(axis=(1, 3))
+        rgb = np.where(alpha_mean > 0, weighted / np.maximum(alpha_mean, 1e-12), plain)
+        out[o0:o1] = np.rint(np.concatenate([rgb, alpha_mean], axis=2) * full).astype(arr.dtype)
+    return out
 
 
 class AssetStore:

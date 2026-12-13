@@ -126,8 +126,9 @@ class Engine:
                 result = fn()
                 if isinstance(result, dict):
                     extra = result
-            except USER_ERRORS as e:
-                error = {"type": "error", "message": str(e)}
+            except Exception as e:  # always answer, so the UI is never left waiting on an acknowledgement
+                message = str(e) if isinstance(e, USER_ERRORS) else f"unexpected error: {e!r}"
+                error = {"type": "error", "message": message}
                 if ack is not None:
                     error["ack"] = ack
                 conn.send(error)

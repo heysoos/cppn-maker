@@ -165,3 +165,66 @@ def test_minified_checkerboard_averages_to_grey(tmp_path, device):
     yy, xx = torch.meshgrid(centres, centres, indexing="ij")
     out = sample_image(store, aid, torch.stack([xx, yy], dim=-1), 1.0, 0.25)
     assert (out[..., :3] - 0.5).abs().max() <= 0.05 and (out[..., 3] == 1).all()
+
+
+# ---- review fixes: TIFF variants, cut-out edges, mip memory ----
+
+
+def test_tiff_with_associated_alpha_is_unpremultiplied(tmp_path):
+    data = np.zeros((4, 6, 4), np.uint8)
+    data[...] = (100, 50, 25, 128)  # premultiplied form of (200, 100, 50) at alpha 128
+    tifffile.imwrite(tmp_path / "pm.tif", data, photometric="rgb", extrasamples=["assocalpha"])
+    arr, had_alpha = decode_image(tmp_path / "pm.tif")
+    assert had_alpha and arr[1, 1, 3] == 128
+    assert all(abs(int(arr[1, 1, c]) - want) <= 1 for c, want in enumerate((199, 100, 50)))
+
+
+def test_one_bit_tiff_loads(tmp_path):
+    bits = np.zeros((4, 6), bool)
+    bits[:, 3:] = True
+    tifffile.imwrite(tmp_path / "bits.tif", bits, photometric="minisblack")
+    arr, _ = decode_image(tmp_path / "bits.tif")
+    assert arr.shape == (4, 6, 4) and arr[0, 0, 0] == 0 and arr[0, 5, 0] == np.iinfo(arr.dtype).max
+
+
+def test_tiff_orientation_tag_is_applied(tmp_path):
+    data = np.zeros((4, 6, 3), np.uint8)
+    data[0, 0] = (255, 0, 0)  # stored top-left
+    tifffile.imwrite(tmp_path / "rot.tif", data, photometric="rgb", extratags=[(274, "H", 1, 6, True)])
+    arr, _ = decode_image(tmp_path / "rot.tif")
+    assert arr.shape[:2] == (6, 4)  # orientation 6: rotate 90 degrees clockwise to display
+    assert arr[0, 3, :3].tolist() == [255, 0, 0]  # the stored top-left ends up top-right
+
+
+def test_lzw_16_bit_rgb_tiff_keeps_16_bits(tmp_path):
+    data = np.full((4, 6, 3), 40000, np.uint16)
+    tifffile.imwrite(tmp_path / "lzw.tif", data, photometric="rgb", compression="lzw")
+    arr, _ = decode_image(tmp_path / "lzw.tif")
+    assert arr.dtype == np.uint16 and arr[1, 1, 0] == 40000
+
+
+def test_cutout_edges_do_not_pick_up_the_hidden_colour(tmp_path, device):
+    arr = np.zeros((8, 8, 4), np.uint8)
+    arr[:, :4] = (255, 0, 0, 255)
+    arr[:, 4:] = (0, 255, 0, 0)  # green hidden under alpha 0, as cut-outs often store
+    Image.fromarray(arr).save(tmp_path / "cut.png")
+    store = AssetStore(tmp_path / "store")
+    aid = store.add_file(tmp_path / "cut.png")
+    out = sample_image(store, aid, torch.tensor([[[0.0, 0.0]]], device=device), 1.0, 0.01)[0, 0]
+    assert out.tolist() == pytest.approx([1.0, 0.0, 0.0, 0.5], abs=0.01)
+
+
+def test_building_a_mip_level_does_not_balloon_memory(tmp_path):
+    import tracemalloc
+
+    rng = np.random.default_rng(0)
+    Image.fromarray(rng.integers(0, 255, (2048, 2048, 4), dtype=np.uint8)).save(tmp_path / "big.png")
+    store = AssetStore(tmp_path / "store")
+    aid = store.add_file(tmp_path / "big.png")
+    store.image(aid)  # level 0: 16 MiB
+    tracemalloc.start()
+    level1 = store.image(aid, 1)
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert level1.shape == (1024, 1024, 4)
+    assert peak <= 48 * 2**20  # was about 300 MiB when the whole image was converted to float64 at once

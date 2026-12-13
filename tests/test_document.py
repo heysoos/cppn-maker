@@ -132,3 +132,25 @@ def test_validate_accepts_a_good_document_and_an_empty_one():
 
 def test_referenced_assets_covers_layers_masks_and_inputs():
     assert referenced_assets(_doc_with_cppn_and_image_and_mask()) == {"in1", "m1", "img1"}
+
+
+@pytest.mark.parametrize(
+    "mutate, word",
+    [
+        (lambda d: (setattr(d.layers[0].net, "activation", "sine"), setattr(d.layers[0].net, "hidden_omega0", 0.0)), "omega"),
+        (lambda d: (setattr(d.layers[0].net, "activation", "sine"), setattr(d.layers[0].net, "first_omega0", -1.0)), "omega"),
+        (lambda d: setattr(d.layers[0].transform, "scale", float("nan")), "scale"),
+        (lambda d: setattr(d.layers[0].transform, "tx", float("inf")), "transform"),
+        (lambda d: setattr(d.canvas, "dpi", float("nan")), "dpi"),
+        (lambda d: setattr(d.layers[0].net, "widths", [8, 2.5]), "widths"),
+        (lambda d: setattr(d.layers[0], "z", [0.0, float("nan"), 0.0, 0.0]), "z"),
+        (lambda d: setattr(d.layers[0].net, "coord_scale", float("inf")), "coord_scale"),
+        (lambda d: setattr(d.layers[0].net, "z_scale", float("nan")), "z_scale"),
+        (lambda d: (setattr(d.layers[0].net, "fourier", True), setattr(d.layers[0].net, "fourier_scale", float("nan"))), "fourier"),
+    ],
+)
+def test_validate_rejects_values_that_would_crash_or_poison_a_render(mutate, word):
+    doc = _doc()
+    mutate(doc)
+    with pytest.raises(DocumentError, match=word):
+        validate(doc)

@@ -255,3 +255,20 @@ def test_random_document_validates_and_names_layers():
     assert (doc.layers[2].blend, doc.layers[2].opacity) == ("screen", 0.6)
     assert doc.layers[0].net.widths == [512, 128, 64, 32, 16, 16, 3]
     assert random_document(30, 20, 1, seed=1, preset="tiny").layers[0].net.widths == [512, 64, 3]
+
+
+# ---- review fix: the mip level must not depend on the tile ----
+
+
+@pytest.mark.parametrize("scale, rotation", [(0.5, 0.0), (0.25, 0.0), (0.5, 0.6), (1.0, 0.3)])
+def test_minified_image_layers_render_the_same_tiled_and_untiled(ctx, tmp_path, scale, rotation):
+    noise = np.random.default_rng(1).integers(0, 255, (400, 600, 3), dtype=np.uint8)
+    layer = new_image_layer("img", ctx.assets.add_file(_png(tmp_path / "noise.png", noise)))
+    layer.transform.scale, layer.transform.rotation = scale, rotation
+    layer.transform.tx, layer.transform.ty = 0.137, -0.071
+    region = canvas_region(CANVAS)  # 300 x 200: the image is minified 2x at scale 1, 4x at 0.5, 8x at 0.25
+    full = render_layer(layer, CANVAS, region, ctx)
+    out = torch.zeros_like(full)
+    for px0, py0, sub in iter_tiles(region, 64):
+        out[py0 : py0 + sub.height, px0 : px0 + sub.width] = render_layer(layer, CANVAS, sub, ctx)
+    assert (out - full).abs().max() <= 1e-3

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 
 from ..color import parse_hex
 from .model import (
@@ -101,28 +102,51 @@ def referenced_assets(doc: Document) -> set[str]:
     return ids
 
 
+def _finite(*values) -> bool:
+    return all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values)
+
+
+def _validate_transform(t: Transform, what: str, fail) -> None:
+    if not _finite(t.scale) or t.scale <= 0:
+        fail(f"{what} scale must be a number greater than 0")
+    if not _finite(t.tx, t.ty, t.rotation):
+        fail(f"{what} position and rotation must be finite numbers")
+
+
 def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
-    if not spec.widths or any(int(w) < 1 for w in spec.widths):
-        fail("widths must be a non-empty list of positive sizes")
+    if not spec.widths or any(not isinstance(w, int) or isinstance(w, bool) or w < 1 for w in spec.widths):
+        fail("widths must be a non-empty list of positive whole numbers")
     if spec.activation not in ACTIVATIONS:
         fail(f"activation must be one of {ACTIVATIONS}, got {spec.activation!r}")
     if spec.output not in OUTPUTS:
         fail(f"output must be one of {OUTPUTS}, got {spec.output!r}")
     if spec.fourier and spec.activation == "sine":
         fail("fourier features cannot be combined with the sine activation")
-    if spec.fourier and spec.fourier_dim < 1:
-        fail("fourier_dim must be at least 1")
+    if spec.fourier and (not isinstance(spec.fourier_dim, int) or spec.fourier_dim < 1):
+        fail("fourier_dim must be a whole number of at least 1")
+    if spec.fourier and (not _finite(spec.fourier_scale) or spec.fourier_scale <= 0):
+        fail("fourier_scale must be a number greater than 0")
+    if spec.activation == "sine" and (
+        not _finite(spec.first_omega0, spec.hidden_omega0) or spec.first_omega0 <= 0 or spec.hidden_omega0 <= 0
+    ):
+        fail("omega values must be numbers greater than 0")
+    if any(not _finite(w.frequency) for w in spec.warps) or any(not _finite(i.gain) for i in spec.image_inputs):
+        fail("warp frequencies and image input gains must be finite numbers")
     if not (spec.use_x or spec.use_y or spec.use_r or spec.warps or spec.image_inputs):
         fail("no inputs are enabled; turn on x, y or r, or add a warp or image input")
     for warp in spec.warps:
         if warp.source not in WARP_SOURCES or warp.fn not in WARP_FNS:
             fail(f"warp must use a source in {WARP_SOURCES} and a fn in {WARP_FNS}, got {warp.source!r}/{warp.fn!r}")
-    if spec.coord_scale <= 0:
-        fail("coord_scale must be greater than 0")
-    if spec.z_dim < 1:
-        fail("z_dim must be at least 1")
+    if not _finite(spec.coord_scale) or spec.coord_scale <= 0:
+        fail("coord_scale must be a number greater than 0")
+    if not _finite(spec.z_scale):
+        fail("z_scale must be a finite number")
+    if not isinstance(spec.z_dim, int) or spec.z_dim < 1:
+        fail("z_dim must be a whole number of at least 1")
     elif len(z) != spec.z_dim:
         fail(f"z has {len(z)} values but z_dim is {spec.z_dim}")
+    elif not _finite(*z):
+        fail("z values must be finite numbers")
     if len(spec.gradient) < 2:
         fail("gradient needs at least 2 stops")
     for _, colour in spec.gradient:
@@ -136,8 +160,8 @@ def validate(doc: Document) -> None:
     """Raise DocumentError naming the layer and field of the first problem found."""
     if doc.canvas.width_px < 1 or doc.canvas.height_px < 1:
         raise DocumentError("canvas width and height must be at least 1 pixel")
-    if doc.canvas.dpi <= 0:
-        raise DocumentError("canvas dpi must be greater than 0")
+    if not _finite(doc.canvas.dpi) or doc.canvas.dpi <= 0:
+        raise DocumentError("canvas dpi must be a number greater than 0")
     if doc.canvas.background is not None:
         try:
             parse_hex(doc.canvas.background)
@@ -153,15 +177,16 @@ def validate(doc: Document) -> None:
         if layer.id in seen:
             fail(f"duplicate layer id {layer.id!r}")
         seen.add(layer.id)
-        if not 0.0 <= layer.opacity <= 1.0:
+        if not _finite(layer.opacity) or not 0.0 <= layer.opacity <= 1.0:
             fail("opacity must be between 0 and 1")
         if layer.blend not in BLEND_MODE_NAMES:
             fail(f"unknown blend mode {layer.blend!r}")
-        if layer.transform.scale <= 0:
-            fail("transform scale must be greater than 0")
+        _validate_transform(layer.transform, "transform", fail)
+        a = layer.adjust
+        if not _finite(a.exposure, a.contrast, a.saturation, a.hue):
+            fail("colour adjustments must be finite numbers")
         if layer.mask is not None:
-            if layer.mask.transform.scale <= 0:
-                fail("mask transform scale must be greater than 0")
+            _validate_transform(layer.mask.transform, "mask transform", fail)
             if layer.mask.channel not in MASK_CHANNELS:
                 fail(f"mask channel must be one of {MASK_CHANNELS}, got {layer.mask.channel!r}")
         if isinstance(layer, CPPNLayer):

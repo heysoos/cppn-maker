@@ -12,6 +12,7 @@ dependencies = [
     "numpy>=2.0",
     "pillow>=11",
     "tifffile>=2025.1",
+    "imagecodecs>=2024.1",  # LZW and other TIFF compressions Photoshop writes
     "safetensors>=0.5",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
