@@ -26,7 +26,7 @@ export type AppState = {
   doc: Doc | null;
   renderKeys: Record<string, string>;
   maskKeys: Record<string, string | null>;
-  anchors: string[];
+  anchors: Record<string, number>;
   /** Whether the canvas shows the picture, the target layers, or one over the other. */
   targetView: TargetView;
   setTargetView: (view: TargetView) => void;
@@ -71,6 +71,9 @@ export type AppState = {
   /** The layer whose mask is shown on the canvas in place of the picture, if any. */
   maskView: string | null;
   setMaskView: (layerId: string | null) => void;
+  /** While brushing a mask: show the whole layer with the hidden parts tinted red, rather than the result. */
+  maskOverlay: boolean;
+  setMaskOverlay: (on: boolean) => void;
   setTheme: (theme: string) => void;
   setStatus: (status: EngineStatus) => void;
   setConnected: (connected: boolean) => void;
@@ -95,7 +98,7 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
     doc: msg.doc,
     renderKeys: msg.renderKeys,
     maskKeys: msg.maskKeys,
-    anchors: msg.anchors ?? [],
+    anchors: msg.anchors ?? {},
     undo: msg.undo,
     project: msg.project,
     recovery: msg.recovery ?? null,
@@ -112,7 +115,7 @@ export const useApp = create<AppState>()((set, get) => ({
   connected: false,
   doc: null,
   renderKeys: {},
-  anchors: [],
+  anchors: {},
   targetView: "both",
   setTargetView: (targetView) => set({ targetView }),
   maskKeys: {},
@@ -202,6 +205,8 @@ export const useApp = create<AppState>()((set, get) => ({
   setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
   maskView: null,
   setMaskView: (maskView) => set({ maskView }),
+  maskOverlay: true,
+  setMaskOverlay: (maskOverlay) => set({ maskOverlay }),
   setTheme: (theme) => set({ theme }),
   setStatus: (status) => set({ status }),
   setConnected: (connected) => set({ connected }),

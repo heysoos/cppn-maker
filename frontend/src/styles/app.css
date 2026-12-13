@@ -680,9 +680,23 @@ input[type="range"]::-moz-range-thumb {
   opacity: 0.4;
 }
 
-.layer-row[data-mask-below] {
+.layer-row[data-clip] {
   padding-left: var(--s-4);
   box-shadow: inset 3px 0 0 var(--c-accent);
+}
+
+.mask-button {
+  width: 34px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+}
+
+.mask-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .context-menu {
@@ -1586,4 +1600,130 @@ input[type="range"]::-moz-range-thumb {
 .preset:hover .preset-delete,
 .preset-delete:focus-visible {
   opacity: 1;
+}
+
+/* ------------------------------------------------ panes, dividers, headings */
+
+/* Each pane opens with the same bar, so it is plain where one ends and the next begins. */
+.side {
+  position: relative;
+  grid-template-rows: var(--layers-height, 34%) 7px minmax(0, 1fr);
+}
+
+.panel-head,
+.tabs {
+  height: 34px;
+  padding: 0 var(--s-2) 0 var(--s-3);
+  background: var(--c-bench-2);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.tabs {
+  gap: var(--s-1);
+  padding-left: var(--s-2);
+}
+
+.panel-head h2,
+.tabs button {
+  font-size: var(--fs-title);
+  font-stretch: 108%;
+  letter-spacing: 0.01em;
+}
+
+.tabs button {
+  height: 34px;
+  padding: 0 var(--s-2);
+}
+
+.layers {
+  border-bottom: 0;
+}
+
+.splitter {
+  background: var(--c-line);
+  touch-action: none;
+}
+
+.splitter:hover,
+.splitter:active {
+  background: var(--c-accent);
+}
+
+.splitter-layers {
+  cursor: row-resize;
+}
+
+.splitter-width {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  z-index: 6;
+  background: none;
+  cursor: col-resize;
+}
+
+/* Section headings inside a pane: one style everywhere, marked so the eye finds them. */
+.section {
+  padding-top: var(--s-3);
+}
+
+.section-head {
+  margin-bottom: var(--s-1);
+}
+
+.section-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-strong);
+  font-stretch: 108%;
+  letter-spacing: 0.01em;
+}
+
+.section-head h3::before {
+  content: "";
+  width: 3px;
+  height: 11px;
+  border-radius: 1px;
+  background: var(--c-accent);
+}
+
+/* The kept original, shown next to what the objective does with it. */
+.original {
+  display: flex;
+  gap: var(--s-2);
+  align-items: flex-start;
+  margin-bottom: var(--s-2);
+}
+
+.original-thumb {
+  flex: none;
+  width: 110px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-1);
+}
+
+.original-empty {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 3 / 2;
+  padding: var(--s-1);
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+
+.original-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.original-text .hint {
+  margin: 0;
 }

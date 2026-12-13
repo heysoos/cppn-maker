@@ -159,7 +159,7 @@ class CPPNLayer:
     mask: Mask | None = None
     adjust: ColorAdjust = field(default_factory=ColorAdjust)
     target: bool = False  # part of the training target, not of the picture
-    mask_below: bool = False  # not drawn: it is the mask of the layer below (white shows, black or empty hides)
+    clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
     train: TrainSpec | None = None
     trained_steps: int = 0  # training steps behind the current weights; 0 = straight from the seed
 
@@ -177,7 +177,7 @@ class ImageLayer:
     mask: Mask | None = None
     adjust: ColorAdjust = field(default_factory=ColorAdjust)
     target: bool = False  # part of the training target, not of the picture
-    mask_below: bool = False  # not drawn: it is the mask of the layer below (white shows, black or empty hides)
+    clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
 
 
 Layer = CPPNLayer | ImageLayer

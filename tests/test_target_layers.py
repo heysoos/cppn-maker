@@ -99,7 +99,7 @@ def test_the_original_is_kept_through_pause_resume_and_undo_until_updated(sessio
     _add_target(session)
     layer = session.doc.layers[0]
     start = _state(session)
-    assert session.ctx.nets.anchor(layer) is None and session.state()["anchors"] == []
+    assert session.ctx.nets.anchor(layer) is None and session.state()["anchors"] == {}
     objectives = [{"id": "t", "kind": "image", "source": "layers"}, {"id": "keep", "kind": "style", "source": "original", "weight": 0.5}]
     session.apply({"op": "set_train", "id": layer.id, "props": {"resolution": 64, "objectives": objectives}})
     session.train_start(layer.id)
@@ -110,7 +110,7 @@ def test_the_original_is_kept_through_pause_resume_and_undo_until_updated(sessio
     session.train_stop()
     layer = session.doc.layers[0]
     kept = session.ctx.nets.anchor(layer)
-    assert all(torch.equal(kept[k], start[k]) for k in start) and session.state()["anchors"] == [layer.id]
+    assert all(torch.equal(kept[k], start[k]) for k in start) and list(session.state()["anchors"]) == [layer.id]
     assert not torch.equal(_state(session)["readout.weight"], start["readout.weight"])
     assert session.trainer.history[0][2]["keep"] < 1e-6 < session.trainer.history[-1][2]["keep"]  # zero at the original, then it pulls back
 
@@ -185,3 +185,28 @@ def test_images_added_together_are_one_undo_step(session):
     assert len(session.doc.layers) == 4
     session.undo()
     assert len(session.doc.layers) == 1
+
+
+def test_the_original_can_be_looked_at(session):
+    from fastapi.testclient import TestClient
+
+    from cppn_maker.app.server import create_app
+
+    layer = session.doc.layers[0]
+    _add_target(session)
+    with TestClient(create_app(session, None), base_url="http://127.0.0.1", headers={"host": "127.0.0.1"}) as client:
+        assert client.get(f"/api/layers/{layer.id}/original").status_code == 404  # nothing kept yet
+        before = session.original_image(layer.id)
+        assert before is None
+        _train(session, [{"id": "t", "kind": "image", "source": "layers"}], steps=40, lr=3e-3)
+        first = session.state()["anchors"][layer.id]
+        reply = client.get(f"/api/layers/{layer.id}/original?size=48")
+        assert reply.status_code == 200 and reply.headers["content-type"] == "image/png"
+        picture = np.asarray(Image.open(io.BytesIO(reply.content)).convert("RGB"))
+        assert picture.shape == (32, 48, 3)
+        original = session.original_image(layer.id, 48)
+        now = (composite_region(type(session.doc)(session.doc.canvas, [session.doc.layers[0]]), canvas_region(session.doc.canvas, 48, 32), session.ctx)[..., :3] * 255).round().cpu().numpy()
+        assert np.abs(original.astype(float) - now).mean() > 3  # the original is the picture from before training
+        session.train_anchor(layer.id)
+        assert session.state()["anchors"][layer.id] != first  # a new original: the thumbnail must be fetched again
+        assert np.abs(session.original_image(layer.id, 48).astype(float) - now).mean() < 1.5

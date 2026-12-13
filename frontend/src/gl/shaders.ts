@@ -92,9 +92,15 @@ uniform mat3 uLayerUv;     // document point -> layer texture coordinate
 uniform mat3 uMaskUv;      // document point -> mask texture coordinate
 uniform bool uHasMask;
 uniform bool uMaskInvert;
-uniform sampler2D uClip;   // the layers above that are this layer's mask, flattened, in screen space
+uniform sampler2D uClip;   // the layer this one is clipped to, drawn alone, in screen space
 uniform bool uHasClip;
 uniform bool uMaskOnly;    // draw the layer's mask itself, in grey
+uniform bool uMaskOverlay; // draw the layer unmasked, tinted red where its mask hides it
+uniform sampler2D uStroke; // the brush stroke being drawn, as coverage in screen space
+uniform int uStrokeMode;   // 0 none, 1 on the mask, 2 paint on the pixels, 3 erase pixels
+uniform float uStrokeOpacity;
+uniform float uStrokeValue;   // mask strokes: 0 hides, 1 reveals
+uniform vec3 uStrokeColour;
 uniform float uOpacity;
 uniform int uBlend;
 uniform bool uInvert;
@@ -123,19 +129,31 @@ void main() {
 
   vec2 uv = (uLayerUv * vec3(vDoc, 1.0)).xy;
   vec4 src = inside(uv) ? texture(uLayer, uv) : vec4(0.0);
+  // The stroke in progress is applied here exactly as the engine will apply it on release, so
+  // what is seen while drawing is what stays.
+  float sc = uStrokeMode != 0 ? texture(uStroke, vScreen).r * uStrokeOpacity : 0.0;
+  if (uStrokeMode == 2 && inside(uv)) {
+    float na = sc + src.a * (1.0 - sc);
+    if (na > 0.0) src.rgb = (uStrokeColour * sc + src.rgb * src.a * (1.0 - sc)) / na;
+    src.a = na;
+  }
+  if (uStrokeMode == 3) src.a *= 1.0 - sc;
   vec3 cs = adjust(src.rgb);
   float as = src.a * uOpacity;
-  float shown = 1.0;
+  float shown = 1.0; // the layer's own mask
   if (uHasMask) {
     vec2 muv = (uMaskUv * vec3(vDoc, 1.0)).xy;
     float m = inside(muv) ? texture(uMask, muv).r : 0.0;
     shown = uMaskInvert ? 1.0 - m : m;
   }
-  if (uHasClip) {
-    vec4 clip = texture(uClip, vScreen);
-    shown *= clip.a * (clip.r + clip.g + clip.b) / 3.0;
-  }
+  if (uStrokeMode == 1) shown = mix(shown, uStrokeValue, sc);
   if (uMaskOnly) { outColor = vec4(vec3(shown), 1.0); return; }
+  if (uMaskOverlay) {
+    // the whole layer, with what its mask hides washed in red: see the picture and the mask at once
+    cs = mix(cs, vec3(1.0, 0.1, 0.08), 0.62 * (1.0 - shown));
+    shown = 1.0;
+  }
+  if (uHasClip) shown *= texture(uClip, vScreen).a;
   as *= shown;
 
   vec3 cm = (1.0 - ab) * cs + ab * blend(uBlend, cb, cs);

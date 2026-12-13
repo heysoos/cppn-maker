@@ -39,14 +39,14 @@ from ..document.model import (
 )
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
 from ..factory import new_cppn_layer, new_image_layer
-from ..net.cppn import NetRegistry, load_matching, seeded_z, shape_signature
+from ..net.cppn import CPPNNet, NetRegistry, load_matching, seeded_z, shape_signature
 from ..train.trainer import Trainer
 from ..net.presets import PRESETS
 from .presets import PresetStore
 from ..project.file import load_project, save_project
-from ..net.coords import canvas_region, to_layer_space
+from ..net.coords import canvas_region, pixel_size, region_grid, to_layer_space
 from ..paint import brush
-from ..render.layer import RenderContext, render_mask
+from ..render.layer import RenderContext, build_inputs, render_mask, to_rgba
 
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
@@ -60,7 +60,7 @@ _LAYER_LABELS = {
     "transform": "Transform layer",
     "adjust": "Adjust colour",
     "target": "Use as target",
-    "mask_below": "Mask the layer below",
+    "clip": "Clip to the layer below",
 }
 
 
@@ -72,20 +72,25 @@ def _digest(payload) -> str:
     return hashlib.sha1(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def render_key(layer: Layer, weights_version: int) -> str:
+def _shape(canvas: Canvas | None) -> list | None:
+    # images and masks are fitted to the canvas, so its shape is part of how they look
+    return [canvas.width_px, canvas.height_px] if canvas is not None else None
+
+
+def render_key(layer: Layer, weights_version: int, canvas: Canvas | None = None) -> str:
     """Changes exactly when the layer's raster (before mask, opacity and adjustments) would change."""
     transform = dataclasses.asdict(layer.transform)
     if isinstance(layer, CPPNLayer):
-        return _digest(["cppn", dataclasses.asdict(layer.net), layer.z, transform, weights_version])
-    return _digest(["image", layer.asset, transform])
+        return _digest(["cppn", dataclasses.asdict(layer.net), layer.z, transform, weights_version, _shape(canvas)])
+    return _digest(["image", layer.asset, transform, _shape(canvas)])
 
 
-def mask_key(layer: Layer) -> str | None:
+def mask_key(layer: Layer, canvas: Canvas | None = None) -> str | None:
     if layer.mask is None:
         return None
     mask = dataclasses.asdict(layer.mask)
     del mask["invert"]  # applied when compositing, so toggling it needs no new raster
-    return _digest([mask, dataclasses.asdict(layer.transform) if layer.mask.linked else None])
+    return _digest([mask, dataclasses.asdict(layer.transform) if layer.mask.linked else None, _shape(canvas)])
 
 
 @dataclass
@@ -161,9 +166,10 @@ class Session:
     def state(self) -> dict:
         state = {
             "doc": json.loads(doc_to_json(self.doc)),
-            "renderKeys": {l.id: render_key(l, self._weights_version.get(l.id, 0)) for l in self.doc.layers},
-            "maskKeys": {l.id: mask_key(l) for l in self.doc.layers},
-            "anchors": [l.id for l in self.doc.layers if isinstance(l, CPPNLayer) and self.ctx.nets.anchor(l) is not None],
+            "renderKeys": {l.id: self.state_key(l) for l in self.doc.layers},
+            "maskKeys": {l.id: mask_key(l, self.doc.canvas) for l in self.doc.layers},
+            # layers whose original (weights from before training) is kept, with a number that changes when it does
+            "anchors": {l.id: self.ctx.nets.anchor_version(l) for l in self.doc.layers if isinstance(l, CPPNLayer) and self.ctx.nets.anchor(l) is not None},
             "undo": {
                 "canUndo": bool(self._undo),
                 "canRedo": bool(self._redo),
@@ -182,7 +188,7 @@ class Session:
 
     def state_key(self, layer: Layer) -> str:
         """The layer's current render key, as reported in state()."""
-        return render_key(layer, self._weights_version.get(layer.id, 0))
+        return render_key(layer, self._weights_version.get(layer.id, 0), self.doc.canvas)
 
     def new_history(self) -> None:
         """Forget undo/redo and mark the document clean."""
@@ -307,6 +313,24 @@ class Session:
         self.ctx.nets.set_anchor(layer)
         self.dirty = True
 
+    def original_image(self, layer_id: str, long_side: int = 160) -> np.ndarray | None:
+        """(h, w, 3) uint8: the layer drawn with its kept original weights, or None when none are kept."""
+        layer = self._layer_by_id(layer_id)
+        anchor = self.ctx.nets.anchor(layer) if isinstance(layer, CPPNLayer) else None
+        if anchor is None:
+            return None
+        canvas, device = self.doc.canvas, self.device
+        scale = max(16, min(int(long_side), 512)) / max(canvas.width_px, canvas.height_px)
+        region = canvas_region(canvas, max(1, round(canvas.width_px * scale)), max(1, round(canvas.height_px * scale)))
+        original = CPPNNet(layer.net)
+        original.load_state_dict(anchor)
+        original.to(device)
+        flat = to_layer_space(region_grid(region, device), layer.transform).reshape(-1, 2)
+        with torch.no_grad():
+            inputs = build_inputs(layer.net, flat, self.ctx, canvas.width_px / canvas.height_px, pixel_size(region) / layer.transform.scale)
+            rgba = to_rgba(original(inputs, torch.tensor(layer.z, dtype=torch.float32, device=device)), layer.net)
+        return (rgba[:, :3].clamp(0, 1) * 255).round().to(torch.uint8).reshape(region.height, region.width, 3).cpu().numpy()
+
     def _open_segment(self) -> None:
         layer = self._layer_by_id(self.trainer.layer_id)
         self._segment = {"weights": self._clone_state(layer), "step": self.trainer.step}
@@ -384,8 +408,8 @@ class Session:
         for key, value in props.items():
             if key not in _LAYER_LABELS:
                 raise CommandError(f"unknown layer property {key!r}")
-            if key == "mask_below" and value and doc.layers.index(layer) == 0:
-                raise CommandError("there is no layer below this one to mask")
+            if key == "clip" and value and doc.layers.index(layer) == 0:
+                raise CommandError("there is no layer below this one to clip to")
             if key in ("transform", "adjust"):
                 _merge(getattr(layer, key), value)
             else:

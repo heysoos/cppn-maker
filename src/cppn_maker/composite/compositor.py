@@ -9,8 +9,9 @@ must produce the same result. For each visible layer, bottom first, with backdro
 
 where Cs is the layer colour after its colour adjustments and as = layer alpha * mask * opacity.
 
-Layers marked `mask_below` are not drawn. The run of them directly above a layer is flattened by
-the same rule, and the result's alpha * brightness multiplies that layer's alpha.
+Layers marked `clip` form a clipping group with the first unmarked layer below them (the base):
+each is drawn like any layer, but its alpha is multiplied by the base's alpha (mask and opacity
+included), so it shows only where the base does. A hidden base hides its group.
 """
 
 from __future__ import annotations
@@ -30,14 +31,13 @@ __all__ = ["composite_region", "flatten", "groups", "layer_rgba", "parse_hex"]
 
 
 def groups(layers: list[Layer]):
-    """Each drawn layer with the layers above it that are its mask, bottom first."""
+    """Each base layer with the layers above it that are clipped to it, bottom first."""
     i = 0
     while i < len(layers):
         j = i + 1
-        while j < len(layers) and layers[j].mask_below:
+        while j < len(layers) and layers[j].clip:
             j += 1
-        if not layers[i].mask_below:  # a mask layer with nothing below it masks nothing and is not drawn
-            yield layers[i], layers[i + 1 : j]
+        yield layers[i], layers[i + 1 : j]  # a clipped layer with nothing below it is its own base
         i = j
 
 
@@ -47,18 +47,6 @@ def _over(cb: torch.Tensor, ab: torch.Tensor, src: torch.Tensor, blend: str) -> 
     ao = a_s + ab * (1.0 - a_s)
     co = (a_s * cm + (1.0 - a_s) * ab * cb) / ao.clamp_min(1e-8)
     return torch.where(ao > 0, co, torch.zeros_like(co)), ao
-
-
-def clip_value(masks: list[Layer], canvas: Canvas, region: Region, ctx: RenderContext, should_cancel=None) -> torch.Tensor | None:
-    """(H, W) in [0, 1] from the mask layers above a layer, or None when none of them is showing."""
-    showing = [m for m in masks if m.visible and m.opacity > 0.0]
-    if not showing:
-        return None
-    cb = torch.zeros(region.height, region.width, 3, dtype=torch.float32, device=ctx.device)
-    ab = torch.zeros(region.height, region.width, 1, dtype=torch.float32, device=ctx.device)
-    for m in showing:
-        cb, ab = _over(cb, ab, layer_rgba(m, canvas, region, ctx, should_cancel=should_cancel), m.blend)
-    return cb.mean(dim=-1) * ab[..., 0]
 
 
 def layer_rgba(
@@ -95,14 +83,17 @@ def composite_region(
     """
     cb = torch.zeros(region.height, region.width, 3, dtype=torch.float32, device=ctx.device)
     ab = torch.zeros(region.height, region.width, 1, dtype=torch.float32, device=ctx.device)
-    for layer, masks in groups(doc.layers):
-        if not layer.visible or layer.opacity <= 0.0 or layer.target != target:
+    for base, clipped in groups(doc.layers):
+        if not base.visible or base.opacity <= 0.0 or base.target != target:
             continue
-        src = layer_rgba(layer, doc.canvas, region, ctx, should_cancel=should_cancel)
-        clip = clip_value(masks, doc.canvas, region, ctx, should_cancel)
-        if clip is not None:
-            src = torch.cat([src[..., :3], src[..., 3:4] * clip.unsqueeze(-1)], dim=-1)
-        cb, ab = _over(cb, ab, src, layer.blend)
+        src = layer_rgba(base, doc.canvas, region, ctx, should_cancel=should_cancel)
+        shape = src[..., 3:4]
+        cb, ab = _over(cb, ab, src, base.blend)
+        for layer in clipped:
+            if not layer.visible or layer.opacity <= 0.0:
+                continue
+            src = layer_rgba(layer, doc.canvas, region, ctx, should_cancel=should_cancel)
+            cb, ab = _over(cb, ab, torch.cat([src[..., :3], src[..., 3:4] * shape], dim=-1), layer.blend)
     return torch.cat([cb, ab], dim=-1)
 
 

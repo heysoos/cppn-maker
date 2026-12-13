@@ -69,6 +69,7 @@ export function TopBar() {
           { label: "Open…", keys: "Ctrl+O", run: () => void openProject() },
           { label: "Save", keys: "Ctrl+S", run: () => void saveProject() },
           { label: "Save as…", keys: "Ctrl+Shift+S", run: () => void saveProjectAs() },
+          { label: "Canvas size…", keys: "", run: () => openDialog("canvas") },
           { label: "Export…", keys: "Ctrl+E", run: () => openDialog("export") },
         ]}
       />

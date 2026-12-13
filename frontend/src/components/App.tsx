@@ -6,7 +6,7 @@ import { uploadAsset } from "../net/socket";
 import { newGestureId, selectedLayer, useApp, type EngineStatus, type Tool } from "../state/store";
 import { CanvasView } from "./CanvasView";
 import { IconButton } from "./controls";
-import { ConfirmDialog, ExportDialog, NewDocDialog, RecoveryDialog } from "./Dialogs";
+import { CanvasSizeDialog, ConfirmDialog, ExportDialog, NewDocDialog, RecoveryDialog } from "./Dialogs";
 import { BrushBar } from "./BrushBar";
 import { BrushIcon, FitIcon, HandIcon, MoveIcon, RotateIcon, ScaleIcon } from "./icons";
 import { LayersPanel } from "./LayersPanel";
@@ -39,6 +39,59 @@ function Toolbar() {
         <FitIcon />
       </IconButton>
     </nav>
+  );
+}
+
+// The side panel can be made wider, and the split between the layer list and the settings below
+// it moved; both are remembered. Double-click a divider to put it back.
+const LAYOUT_KEY = "cppn-maker.layout";
+const LAYOUT_VARS = { width: "--panel-width", layers: "--layers-height" } as const;
+
+function applyLayout(layout: Partial<Record<"width" | "layers", number>>): void {
+  for (const kind of ["width", "layers"] as const) {
+    if (layout[kind]) document.documentElement.style.setProperty(LAYOUT_VARS[kind], `${layout[kind]}px`);
+    else document.documentElement.style.removeProperty(LAYOUT_VARS[kind]);
+  }
+}
+function readLayout(): Partial<Record<"width" | "layers", number>> {
+  try {
+    return JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+if (typeof document !== "undefined") applyLayout(readLayout());
+
+function Splitter({ kind }: { kind: "width" | "layers" }) {
+  const save = (value: number | undefined) => {
+    const layout = { ...readLayout(), [kind]: value };
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+    applyLayout(layout);
+  };
+  return (
+    <div
+      className={`splitter splitter-${kind}`}
+      role="separator"
+      aria-orientation={kind === "width" ? "vertical" : "horizontal"}
+      title="Drag to resize. Double-click to put it back."
+      onDoubleClick={() => save(undefined)}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const handle = e.currentTarget;
+        const side = handle.closest(".side")!.getBoundingClientRect();
+        handle.setPointerCapture(e.pointerId);
+        const move = (ev: PointerEvent) => {
+          if (kind === "width") save(Math.round(Math.min(Math.max(window.innerWidth - ev.clientX, 280), Math.max(280, window.innerWidth - 360))));
+          else save(Math.round(Math.min(Math.max(ev.clientY - side.top, 90), side.height - 180)));
+        };
+        const up = () => {
+          handle.removeEventListener("pointermove", move);
+          handle.removeEventListener("pointerup", up);
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", up);
+      }}
+    />
   );
 }
 
@@ -202,12 +255,15 @@ export function App() {
         <Toast />
       </main>
       <aside className="side">
+        <Splitter kind="width" />
         <LayersPanel />
+        <Splitter kind="layers" />
         <Properties />
       </aside>
       <StatusBar />
       {dialog === "new" && <NewDocDialog />}
       {dialog === "export" && <ExportDialog />}
+      {dialog === "canvas" && <CanvasSizeDialog />}
       <ConfirmDialog />
       <RecoveryDialog />
     </div>

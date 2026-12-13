@@ -117,20 +117,33 @@ def test_painting_lands_under_the_cursor_on_a_moved_and_scaled_layer(session):
     assert float(out.sum()) == pytest.approx(3.14159 * (0.1 / 2 * H) ** 2, rel=0.35)  # the size is in canvas units, whatever the layer's scale
 
 
-def test_a_layer_can_be_the_mask_of_the_layer_below(session):
-    plain = _image(session)
+def test_a_layer_clipped_to_the_one_below_shows_only_where_that_layer_does(session):
+    cppn = session.doc.layers[0].id
     paint = session.apply({"op": "add_paint"})
     session.apply({"op": "paint", "id": paint, "on": "layer", "points": [[-0.6, 0.0], [0.6, 0.0]], "size": 0.5, "feather": 0, "opacity": 1, "erase": False, "colour": "#ffffff"})
-    session.apply({"op": "set_layer", "id": paint, "props": {"mask_below": True}})
-    assert session.state()["undo"]["undoLabel"] == "Mask the layer below"
-    out = _image(session)
-    assert float(out[H // 2, W // 2, 3]) > 0.98 and float(out[2, W // 2, 3]) < 0.02  # the layer below shows only under the paint
-    assert torch.allclose(out[H // 2, W // 2, :3], plain[H // 2, W // 2, :3], atol=0.02)  # and the white paint itself is not drawn
-
-    session.apply({"op": "set_layer", "id": paint, "props": {"visible": False}})  # a hidden mask layer masks nothing
+    session.apply({"op": "move_layer", "id": paint, "index": 0})  # the painted shape underneath, the pattern above it
+    plain = composite_region(type(session.doc)(session.doc.canvas, [session.doc.layers[1]]), canvas_region(session.doc.canvas, W, H), session.ctx)
     assert float(_alpha(session).min()) == 1
+    session.apply({"op": "set_layer", "id": cppn, "props": {"clip": True}})
+    assert session.state()["undo"]["undoLabel"] == "Clip to the layer below"
+    out = _image(session)
+    assert float(out[H // 2, W // 2, 3]) > 0.98 and float(out[2, W // 2, 3]) < 0.02  # the pattern shows only on the painted bar
+    assert torch.allclose(out[H // 2, W // 2, :3], plain[H // 2, W // 2, :3], atol=0.02)  # and covers the white paint there
+
+    session.apply({"op": "set_layer", "id": paint, "props": {"visible": False}})  # hiding the base hides what is clipped to it
+    assert float(_alpha(session).max()) == 0
     with pytest.raises(CommandError, match="below"):
-        session.apply({"op": "set_layer", "id": session.doc.layers[0].id, "props": {"mask_below": True}})
+        session.apply({"op": "set_layer", "id": paint, "props": {"clip": True}})
+
+
+def test_a_document_saved_with_the_earlier_mask_flag_still_opens(session):
+    from cppn_maker.document.serialize import doc_from_json, doc_to_json
+    import json
+
+    data = json.loads(doc_to_json(session.doc))
+    data["layers"][0]["mask_below"] = False
+    del data["layers"][0]["clip"]
+    assert doc_from_json(json.dumps(data)).layers[0].clip is False
 
 
 def test_only_image_layers_take_paint_directly(session):
@@ -138,3 +151,29 @@ def test_only_image_layers_take_paint_directly(session):
         session.apply({"op": "paint", "id": session.doc.layers[0].id, "on": "layer", "points": [[0, 0]], "size": 0.2, "feather": 0, "opacity": 1, "erase": False})
     with pytest.raises(CommandError):
         session.apply({"op": "paint", "id": session.doc.layers[0].id, "on": "mask", "points": [], "size": 0.2, "feather": 0, "opacity": 1, "erase": True})
+
+
+def test_a_layers_mask_can_be_fetched_as_a_small_picture(session):
+    from fastapi.testclient import TestClient
+
+    from cppn_maker.app.server import create_app
+
+    layer_id = session.doc.layers[0].id
+    with TestClient(create_app(session, None), base_url="http://127.0.0.1", headers={"host": "127.0.0.1"}) as client:
+        assert client.get(f"/api/layers/{layer_id}/mask").status_code == 404
+        _stroke(session, layer_id, [[-0.6, 0.0], [0.6, 0.0]])
+        reply = client.get(f"/api/layers/{layer_id}/mask?size=60")
+        assert reply.status_code == 200
+        grey = np.asarray(Image.open(io.BytesIO(reply.content)).convert("L"))
+        assert grey.shape == (H, W) and grey[H // 2, W // 2] < 10 and grey[2, 2] > 245
+
+
+def test_changing_the_canvas_shape_redraws_images_and_masks(session):
+    paint = session.apply({"op": "add_paint"})
+    _stroke(session, session.doc.layers[0].id, [[0.0, 0.0]])
+    before = session.state()
+    session.apply({"op": "set_canvas", "props": {"width_px": 200, "height_px": 300}})  # an image is fitted to the canvas, so its picture changed
+    after = session.state()
+    assert after["renderKeys"][paint] != before["renderKeys"][paint]
+    layer_id = session.doc.layers[0].id
+    assert after["maskKeys"][layer_id] != before["maskKeys"][layer_id]

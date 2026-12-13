@@ -305,7 +305,7 @@ class Engine:
             return self.latest.get(slot) != req
 
         def picture_key(layer) -> str | None:
-            return mask_key(layer) if kind == "mask" else s.state_key(layer)
+            return mask_key(layer, s.doc.canvas) if kind == "mask" else s.state_key(layer)
 
         started: dict = {}
 
@@ -563,6 +563,45 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
             return Response(await asyncio.wrap_future(worker.submit(make, priority=FAST)), media_type="image/png")
         except Exception:
             return JSONResponse({"message": "no such image"}, status_code=404)
+
+    @app.get("/api/layers/{layer_id}/original")
+    async def layer_original(layer_id: str, size: int = 160):
+        """The picture a layer's keep-the-original objectives compare against."""
+
+        def make():
+            arr = session.original_image(layer_id, size)
+            if arr is None:
+                return None
+            buf = io.BytesIO()
+            Image.fromarray(arr, "RGB").save(buf, format="PNG")
+            return buf.getvalue()
+
+        data = await asyncio.wrap_future(worker.submit(make, priority=FAST))
+        if data is None:
+            return JSONResponse({"message": "this layer has no original kept"}, status_code=404)
+        return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/layers/{layer_id}/mask")
+    async def layer_mask(layer_id: str, size: int = 64):
+        """A layer's mask over the whole canvas, white where the layer shows: the thumbnail in the layer list."""
+
+        def make():
+            layer = next((l for l in session.doc.layers if l.id == layer_id), None)
+            if layer is None or layer.mask is None:
+                return None
+            canvas = session.doc.canvas
+            scale = max(16, min(int(size), 512)) / max(canvas.width_px, canvas.height_px)
+            region = canvas_region(canvas, max(1, round(canvas.width_px * scale)), max(1, round(canvas.height_px * scale)))
+            with torch.no_grad():
+                mask = render_mask(layer, canvas, region, session.ctx)
+            buf = io.BytesIO()
+            Image.fromarray((mask.clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy(), "L").save(buf, format="PNG")
+            return buf.getvalue()
+
+        data = await asyncio.wrap_future(worker.submit(make, priority=FAST))
+        if data is None:
+            return JSONResponse({"message": "this layer has no mask"}, status_code=404)
+        return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @app.get("/api/assets/{asset_id}/info")
     async def asset_info(asset_id: str):

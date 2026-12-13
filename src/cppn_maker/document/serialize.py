@@ -94,6 +94,7 @@ def train_spec(d: dict | None) -> TrainSpec | None:
 
 
 def _layer(d: dict) -> Layer:
+    d = {k: v for k, v in d.items() if k != "mask_below"}  # a short-lived earlier form of clipping
     common = {
         **d,
         "transform": Transform(**d["transform"]),

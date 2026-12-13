@@ -50,8 +50,8 @@ type LayerBase = {
   adjust: ColorAdjust;
   /** Part of the training target, not of the picture. */
   target: boolean;
-  /** Not drawn: it is the mask of the layer below (white shows, black or empty hides). */
-  mask_below: boolean;
+  /** Clipped to the layer below: it shows only where that layer does (a clipping mask). */
+  clip: boolean;
 };
 export type Objective = {
   id: string;
@@ -190,8 +190,8 @@ export type StateMessage = {
   doc: Doc;
   renderKeys: Record<string, string>;
   maskKeys: Record<string, string | null>;
-  /** Layers whose original look (their weights from before training) is being kept. */
-  anchors?: string[];
+  /** Layers whose original (their weights from before training) is kept, with a number that changes when it does. */
+  anchors?: Record<string, number>;
   undo: UndoInfo;
   project: ProjectInfo;
   recovery?: { name: string; savedAt: string };

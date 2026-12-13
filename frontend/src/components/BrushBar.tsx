@@ -1,7 +1,7 @@
 // The brush's settings, along the top of the canvas while the brush tool is on. The brush paints
 // the selected layer's mask (hide or reveal), or, on image and paint layers, their own pixels.
 import { selectedLayer, useApp } from "../state/store";
-import { Segmented, Slider, Toggle } from "./controls";
+import { Segmented, Slider } from "./controls";
 
 export function BrushBar() {
   const tool = useApp((s) => s.tool);
@@ -10,6 +10,8 @@ export function BrushBar() {
   const layer = useApp(selectedLayer);
   const maskView = useApp((s) => s.maskView);
   const setMaskView = useApp((s) => s.setMaskView);
+  const overlay = useApp((s) => s.maskOverlay);
+  const setOverlay = useApp((s) => s.setMaskOverlay);
   if (tool !== "brush") return null;
   if (!layer) {
     return (
@@ -54,9 +56,20 @@ export function BrushBar() {
       <Slider label="Feather" value={brush.feather} min={0} max={1} displayScale={100} digits={0} suffix="%" resetTo={0.5} onChange={(feather) => setBrush({ feather })} />
       <Slider label="Opacity" value={brush.opacity} min={0.01} max={1} displayScale={100} digits={0} suffix="%" resetTo={1} onChange={(opacity) => setBrush({ opacity })} />
       {on === "layer" && !brush.erase && <input type="color" className="brush-colour" value={brush.colour} title="Paint colour" aria-label="Paint colour" onChange={(e) => setBrush({ colour: e.target.value })} />}
-      {(layer.mask || maskView === layer.id) && (
-        <span title="Show the mask itself on the canvas: white is where the layer shows. Alt-click the mask icon in the layer list does the same.">
-          <Toggle label="Show mask" checked={maskView === layer.id} onChange={(show) => setMaskView(show ? layer.id : null)} />
+      {on === "mask" && (
+        <span title="Overlay shows the whole layer with the hidden parts washed in red, so you can see what you are hiding or bringing back. Result shows the picture as it will be. Mask shows the mask alone: white is where the layer shows.">
+          <Segmented
+            value={maskView === layer.id ? "mask" : overlay ? "overlay" : "result"}
+            options={[
+              { value: "overlay", label: "Overlay" },
+              { value: "result", label: "Result" },
+              { value: "mask", label: "Mask" },
+            ]}
+            onChange={(look) => {
+              setMaskView(look === "mask" ? layer.id : null);
+              if (look !== "mask") setOverlay(look === "overlay");
+            }}
+          />
         </span>
       )}
     </div>

@@ -5,7 +5,7 @@ import { selectedLayer, useApp } from "./state/store";
 
 type Confirm = { title: string; text: string; ok: string; resolve: (ok: boolean) => void };
 
-export const useUi = create<{ dialog: null | "new" | "export"; confirm: Confirm | null; open: (dialog: null | "new" | "export") => void }>()((set) => ({
+export const useUi = create<{ dialog: null | "new" | "export" | "canvas"; confirm: Confirm | null; open: (dialog: null | "new" | "export" | "canvas") => void }>()((set) => ({
   dialog: null,
   confirm: null,
   open: (dialog) => set({ dialog }),

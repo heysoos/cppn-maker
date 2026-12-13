@@ -6,7 +6,7 @@ import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
 import { newGestureId, useApp } from "../state/store";
 import { IconButton, pretty, Segmented, Select } from "./controls";
-import { BrushIcon, CopyIcon, EyeIcon, ImageIcon, MaskIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
+import { BrushIcon, CopyIcon, EyeIcon, ImageIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
 
 const THUMB = 40;
 let thumbReq = 1_000_000;
@@ -37,6 +37,38 @@ function Thumb({ layer }: { layer: Layer }) {
   }, [key, busy, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <canvas ref={ref} className="layer-thumb" width={width} height={height} />;
+}
+
+// Press on an eye (or target) and drag over the others: every row passed takes the first one's new state.
+let sweep: { prop: "visible" | "target"; value: boolean; gesture: string } | null = null;
+if (typeof window !== "undefined") window.addEventListener("pointerup", () => (sweep = null));
+
+function SweepButton({ layer, prop, title, children }: { layer: Layer; prop: "visible" | "target"; title: string; children: React.ReactNode }) {
+  const sendCmd = useApp((s) => s.sendCmd);
+  const set = (value: boolean, gesture: string) => sendCmd({ op: "set_layer", id: layer.id, props: { [prop]: value } }, gesture);
+  return (
+    <button
+      type="button"
+      className="icon-button"
+      title={title}
+      aria-label={title}
+      data-active={(prop === "target" && layer.target) || undefined}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.stopPropagation(); // not a click on the row: the selection stays where it is
+        sweep = { prop, value: !layer[prop], gesture: newGestureId() };
+        set(sweep.value, sweep.gesture);
+      }}
+      onPointerEnter={() => {
+        if (sweep && sweep.prop === prop && layer[prop] !== sweep.value) set(sweep.value, sweep.gesture);
+      }}
+      onClick={(e) => {
+        if (e.detail === 0) set(!layer[prop], newGestureId()); // from the keyboard
+      }}
+    >
+      {children}
+    </button>
+  );
 }
 
 /** The right-click menu of a layer row. */
@@ -84,7 +116,7 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
         setBrush({ on: "layer", erase: false });
         setTool("brush");
       })}
-      {item(layer.mask_below ? "Stop masking the layer below" : "Use as the mask of the layer below", () => sendCmd({ op: "set_layer", id: layer.id, props: { mask_below: !layer.mask_below } }), index === 0 && !layer.mask_below)}
+      {item(layer.clip ? "Release from the layer below" : "Clip to the layer below", () => sendCmd({ op: "set_layer", id: layer.id, props: { clip: !layer.clip } }), index === 0 && !layer.clip)}
     </ul>
   );
 }
@@ -96,6 +128,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
   const setTool = useApp((s) => s.setTool);
   const setBrush = useApp((s) => s.setBrush);
   const maskShown = useApp((s) => s.maskView === layer.id);
+  const maskKey = useApp((s) => s.maskKeys[layer.id]);
   const setMaskView = useApp((s) => s.setMaskView);
   const [renaming, setRenaming] = useState(false);
   const [dropTarget, setDropTarget] = useState(false);
@@ -107,11 +140,11 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       data-selected={selected || undefined}
       data-hidden={!layer.visible || undefined}
       data-target={layer.target || undefined}
-      data-mask-below={layer.mask_below || undefined}
-      title={layer.mask_below ? "This layer is the mask of the layer below: where it is white the layer below shows, where it is black or empty it is hidden. Alt-click to draw it as a normal layer again." : "Right-click for masks and paint layers. Alt-click makes this layer the mask of the layer below."}
+      data-clip={layer.clip || undefined}
+      title={layer.clip ? "Clipped to the layer below: it shows only where that layer does. Alt-click to release it." : "Right-click for masks and paint layers. Alt-click clips this layer to the one below, so it shows only where that layer does."}
       onClick={(e) => {
-        // Alt-click: this layer becomes (or stops being) the mask of the layer below
-        if (e.altKey && (index > 0 || layer.mask_below)) sendCmd({ op: "set_layer", id: layer.id, props: { mask_below: !layer.mask_below } });
+        // Alt-click: clip this layer to the one below (a clipping mask), or release it
+        if (e.altKey && (index > 0 || layer.clip)) sendCmd({ op: "set_layer", id: layer.id, props: { clip: !layer.clip } });
       }}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -122,6 +155,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       draggable={!renaming}
       onPointerDown={() => select(layer.id)}
       onDragStart={(e) => {
+        if (sweep) return e.preventDefault(); // sweeping the eye or target column, not moving the layer
         e.dataTransfer.setData("text/layer", layer.id);
         e.dataTransfer.effectAllowed = "move";
       }}
@@ -137,16 +171,16 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
         if (id && id !== layer.id) sendCmd({ op: "move_layer", id, index });
       }}
     >
-      <IconButton title={layer.visible ? "Hide layer" : "Show layer"} onClick={() => sendCmd({ op: "set_layer", id: layer.id, props: { visible: !layer.visible } })}>
+      <SweepButton layer={layer} prop="visible" title={layer.visible ? "Hide layer. Drag up or down to hide several." : "Show layer. Drag up or down to show several."}>
         <EyeIcon off={!layer.visible} />
-      </IconButton>
-      <IconButton
-        title={layer.target ? "Part of the training target, not of the picture. Click to make it part of the picture again." : "Use as a target: other layers can be trained toward it, and it leaves the picture"}
-        active={layer.target}
-        onClick={() => sendCmd({ op: "set_layer", id: layer.id, props: { target: !layer.target } })}
+      </SweepButton>
+      <SweepButton
+        layer={layer}
+        prop="target"
+        title={layer.target ? "Part of the training target, not of the picture. Click to make it part of the picture again; drag to change several." : "Use as a target: other layers can be trained toward it, and it leaves the picture. Drag to mark several."}
       >
         <TargetIcon />
-      </IconButton>
+      </SweepButton>
       <Thumb layer={layer} />
       <div className="layer-text">
         {renaming ? (
@@ -172,13 +206,14 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
           </span>
         )}
         <span className="layer-meta">
-          {layer.mask_below ? "masks the layer below" : `${pretty(layer.blend)}, ${Math.round(layer.opacity * 100)}%`}
+          {layer.clip ? "↳ clipped · " : ""}
+          {pretty(layer.blend)}, {Math.round(layer.opacity * 100)}%
         </span>
       </div>
       {layer.mask && (
         <button
           type="button"
-          className="icon-button"
+          className="icon-button mask-button"
           data-active={maskShown || undefined}
           title="This layer has a mask. Click to paint on it; Alt-click to look at the mask itself."
           aria-label="Layer mask"
@@ -189,7 +224,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
             setTool("brush");
           }}
         >
-          <MaskIcon />
+          <img className="mask-thumb" alt="" draggable={false} src={`/api/layers/${layer.id}/mask?size=64&v=${maskKey}${layer.mask.invert ? "i" : ""}`} />
         </button>
       )}
       {menu && <RowMenu layer={layer} index={index} at={menu} onClose={() => setMenu(null)} />}

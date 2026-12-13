@@ -18,7 +18,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from ..composite.compositor import composite_region, flatten, layer_rgba
+from ..composite.compositor import composite_region, flatten, groups, layer_rgba
 from ..document.model import Canvas, Document
 from ..net.coords import Region, canvas_region, iter_tiles
 from ..render.layer import RenderCancelled, RenderContext
@@ -133,6 +133,16 @@ def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "layer"
 
 
+def _clipped_rgba(doc: Document, layer, region, ctx, should_cancel):
+    """A layer as its own file: opacity left out, and for a clipped layer the shape of its base baked in."""
+    rgba = layer_rgba(layer, doc.canvas, region, ctx, bake_opacity=False, should_cancel=should_cancel)
+    base = next((b for b, clipped in groups(doc.layers) if any(c is layer for c in clipped)), None)
+    if base is None:
+        return rgba
+    shape = layer_rgba(base, doc.canvas, region, ctx, should_cancel=should_cancel)[..., 3:4] if base.visible else 0.0
+    return torch.cat([rgba[..., :3], rgba[..., 3:4] * shape], dim=-1)
+
+
 def export_layers(
     doc: Document,
     ctx: RenderContext,
@@ -151,7 +161,7 @@ def export_layers(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     ext = ".png" if opts.format == "png8" else ".tif"
-    visible = [(order, layer) for order, layer in enumerate(doc.layers) if layer.visible and not layer.target and not layer.mask_below]
+    visible = [(order, layer) for order, layer in enumerate(doc.layers) if layer.visible and not layer.target]
     total, done = _tile_count(opts) * len(visible), 0
 
     def on_tile() -> None:
@@ -169,7 +179,7 @@ def export_layers(
                 out_dir / name,
                 opts,
                 doc.canvas,
-                lambda region, layer=layer: layer_rgba(layer, doc.canvas, region, ctx, bake_opacity=False, should_cancel=should_cancel),
+                lambda region, layer=layer: _clipped_rgba(doc, layer, region, ctx, should_cancel),
                 True,
                 on_tile,
                 should_cancel,

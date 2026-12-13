@@ -13,6 +13,98 @@ const SIZES: { label: string; inches?: [number, number]; pixels?: [number, numbe
   { label: "Screen, 3000 × 2000 px", pixels: [3000, 2000] },
 ];
 
+// Common print-on-demand garment sizes; check the printer's own template before sending a file.
+const PRINT_SIZES: typeof SIZES = [
+  { label: "T-shirt print, 15 × 18 in (4500 × 5400 px at 300 dpi)", inches: [15, 18] },
+  { label: "T-shirt print, 12 × 16 in (3600 × 4800 px at 300 dpi)", inches: [12, 16] },
+  { label: "Square print, 12 × 12 in", inches: [12, 12] },
+  ...SIZES,
+];
+
+/** Change the size, shape or resolution of the document that is open. */
+export function CanvasSizeDialog() {
+  const canvas = useApp((s) => s.doc)!.canvas;
+  const sendCmd = useApp((s) => s.sendCmd);
+  const close = () => useUi.getState().open(null);
+  const [unit, setUnit] = useState<"in" | "px">("px");
+  const [width, setWidth] = useState(canvas.width_px);
+  const [height, setHeight] = useState(canvas.height_px);
+  const [dpi, setDpi] = useState(canvas.dpi);
+  const px = (v: number) => Math.max(1, Math.round(unit === "in" ? v * dpi : v));
+  const changed = px(width) !== canvas.width_px || px(height) !== canvas.height_px || dpi !== canvas.dpi;
+
+  const apply = () => {
+    sendCmd({ op: "set_canvas", props: { width_px: px(width), height_px: px(height), dpi } });
+    close();
+  };
+
+  return (
+    <Dialog
+      title="Canvas size"
+      onClose={close}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button kind="primary" disabled={!changed} onClick={apply}>
+            Change the canvas
+          </Button>
+        </>
+      }
+    >
+      <Select
+        label="Size"
+        value="custom"
+        options={[{ value: "custom", label: "Choose a size…" }, ...PRINT_SIZES.map((s) => ({ value: s.label, label: s.label }))]}
+        onChange={(label) => {
+          const size = PRINT_SIZES.find((s) => s.label === label);
+          if (!size) return;
+          setUnit(size.inches ? "in" : "px");
+          if (size.inches) setDpi(300);
+          const [w, h] = size.inches ?? size.pixels!;
+          setWidth(w);
+          setHeight(h);
+        }}
+      />
+      <div className="grid-2">
+        <NumberField label="Width" value={width} digits={unit === "in" ? 2 : 0} suffix={` ${unit}`} onCommit={setWidth} />
+        <NumberField label="Height" value={height} digits={unit === "in" ? 2 : 0} suffix={` ${unit}`} onCommit={setHeight} />
+        <Select
+          label="Units"
+          value={unit}
+          options={[
+            { value: "px", label: "Pixels" },
+            { value: "in", label: "Inches" },
+          ]}
+          onChange={(next) => {
+            const k = next === "px" ? dpi : 1 / dpi;
+            if (next !== unit) {
+              setWidth(Number((width * k).toFixed(next === "px" ? 0 : 2)));
+              setHeight(Number((height * k).toFixed(next === "px" ? 0 : 2)));
+            }
+            setUnit(next);
+          }}
+        />
+        <NumberField label="Resolution" value={dpi} digits={0} suffix=" dpi" onCommit={(v) => setDpi(Math.max(1, v))} />
+      </div>
+      <div className="row">
+        <Button
+          onClick={() => {
+            setWidth(height);
+            setHeight(width);
+          }}
+          title="Swap width and height"
+        >
+          Turn it: {px(width) >= px(height) ? "make it tall" : "make it wide"}
+        </Button>
+      </div>
+      <p className="hint">
+        Now {canvas.width_px} × {canvas.height_px} px. It becomes {px(width)} × {px(height)} px, {(px(width) / dpi).toFixed(1)} × {(px(height) / dpi).toFixed(1)} in at {dpi} dpi.
+      </p>
+      <p className="hint">CPPN layers simply redraw to fill the new shape, at full sharpness. Images, paint layers and painted masks keep their own shape and stay centred. You can undo this.</p>
+    </Dialog>
+  );
+}
+
 export function NewDocDialog() {
   const close = () => useUi.getState().open(null);
   const [unit, setUnit] = useState<"in" | "px">("in");

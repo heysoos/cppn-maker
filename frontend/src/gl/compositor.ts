@@ -45,6 +45,17 @@ export function parseHex(colour: string): RGB {
   return [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16) / 255) as RGB;
 }
 
+export type LiveStroke = {
+  layer: string;
+  /** 1 paints the mask toward `value`, 2 paints `colour` on the pixels, 3 erases pixels. */
+  mode: 1 | 2 | 3;
+  opacity: number;
+  value: number;
+  colour: [number, number, number];
+  canvas: HTMLCanvasElement;
+  dirty: boolean;
+};
+
 export class Compositor {
   private readonly gl: WebGL2RenderingContext;
   private readonly layerProgram: Program;
@@ -55,6 +66,11 @@ export class Compositor {
   private clipTargets: Target[] = [];
   /** Set to a layer id to draw that layer's mask, in grey, in place of the picture. */
   maskOnly: string | null = null;
+  /** Set to a layer id to draw that layer whole, tinted red where its mask hides it. */
+  overlay: string | null = null;
+  /** The brush stroke being drawn: its coverage (red channel of `canvas`, screen space) is applied to `layer` live. */
+  stroke: LiveStroke | null = null;
+  private strokeTex: WebGLTexture | null = null;
   private readback: Target | null = null;
   private size = { width: 0, height: 0 };
   private readonly layers = new Map<string, Raster>();
@@ -167,9 +183,19 @@ export class Compositor {
 
   // ----------------------------------------------------------------- drawing
 
-  private drawLayer(layer: Layer, raster: Raster, backdrop: WebGLTexture, clip: WebGLTexture | null = null, maskOnly = false): void {
+  private drawLayer(layer: Layer, raster: Raster, backdrop: WebGLTexture, clip: WebGLTexture | null = null, maskOnly = false, live = false): void {
     const gl = this.gl;
     const p = this.layerProgram;
+    const stroke = live && this.stroke && this.stroke.layer === layer.id && this.strokeTex ? this.stroke : null;
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, stroke ? this.strokeTex : this.white);
+    gl.uniform1i(p.loc("uStroke"), 4);
+    gl.uniform1i(p.loc("uStrokeMode"), stroke ? stroke.mode : 0);
+    if (stroke) {
+      gl.uniform1f(p.loc("uStrokeOpacity"), stroke.opacity);
+      gl.uniform1f(p.loc("uStrokeValue"), stroke.value);
+      gl.uniform3fv(p.loc("uStrokeColour"), stroke.colour);
+    }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, backdrop);
     gl.activeTexture(gl.TEXTURE1);
@@ -187,6 +213,7 @@ export class Compositor {
     gl.uniform1i(p.loc("uClip"), 3);
     gl.uniform1i(p.loc("uHasClip"), clip ? 1 : 0);
     gl.uniform1i(p.loc("uMaskOnly"), maskOnly ? 1 : 0);
+    gl.uniform1i(p.loc("uMaskOverlay"), live && this.overlay === layer.id ? 1 : 0);
     gl.uniformMatrix3fv(p.loc("uLayerUv"), false, toMat3(docToUv(raster.toLocal, localAffine(layer.transform), raster.region)));
     gl.uniform1i(p.loc("uHasMask"), mask ? 1 : 0);
     if (mask && layer.mask) {
@@ -207,8 +234,20 @@ export class Compositor {
   }
 
   /** Composite the visible layers for `view`; returns the target holding the straight-alpha result. */
-  private composite(doc: Doc, view: Window, width: number, height: number): Target {
+  private composite(doc: Doc, view: Window, width: number, height: number, live = false): Target {
     const gl = this.gl;
+    if (live && this.stroke?.dirty) {
+      if (!this.strokeTex) {
+        this.strokeTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this.strokeTex);
+        for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.strokeTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); // canvas rows run top down, the composite bottom up
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.stroke.canvas);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      this.stroke.dirty = false;
+    }
     this.ensureTargets(width, height);
     gl.viewport(0, 0, width, height);
     let [src, dst] = this.targets;
@@ -220,28 +259,30 @@ export class Compositor {
     gl.useProgram(p.program);
     gl.uniform2f(p.loc("uCenter"), view.cx, view.cy);
     gl.uniform2f(p.loc("uHalf"), view.halfX, view.halfY);
-    for (const { base: layer, masks } of layerGroups(doc.layers)) {
-      const raster = this.layers.get(layer.id);
-      const only = this.maskOnly === layer.id;
-      if (this.maskOnly ? !only || !raster : !layer.visible || layer.opacity <= 0 || !raster) continue;
-      // the layers above that mask this one: flattened over nothing, then read as alpha x brightness
-      let clip: WebGLTexture | null = null;
-      let [clipSrc, clipDst] = this.clipTargets;
-      for (const mask of masks) {
-        const maskRaster = this.layers.get(mask.id);
-        if (!mask.visible || mask.opacity <= 0 || !maskRaster) continue;
-        if (!clip) {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, clipSrc.fbo);
-          gl.clear(gl.COLOR_BUFFER_BIT);
-        }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, clipDst.fbo);
-        this.drawLayer(mask, maskRaster, clipSrc.tex);
-        [clipSrc, clipDst] = [clipDst, clipSrc];
-        clip = clipSrc.tex;
+    for (const { base, clipped } of layerGroups(doc.layers)) {
+      const baseRaster = this.layers.get(base.id);
+      const draw = (layer: Layer, clip: WebGLTexture | null) => {
+        const raster = this.layers.get(layer.id);
+        const only = this.maskOnly === layer.id;
+        if (this.maskOnly ? !only || !raster : !layer.visible || layer.opacity <= 0 || !raster) return;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+        this.drawLayer(layer, raster!, src.tex, clip, only, live);
+        [src, dst] = [dst, src];
+      };
+      if (!this.maskOnly && (!base.visible || base.opacity <= 0)) continue; // a hidden base hides what is clipped to it
+      draw(base, null);
+      if (!clipped.length) continue;
+      // the base drawn alone: its alpha is the shape the layers clipped to it are cut to
+      let shape: WebGLTexture | null = null;
+      if (baseRaster && base.visible && base.opacity > 0) {
+        const [empty, alone] = this.clipTargets;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, empty.fbo);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, alone.fbo);
+        this.drawLayer(base, baseRaster, empty.tex, null, false, live);
+        shape = alone.tex;
       }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-      this.drawLayer(layer, raster!, src.tex, clip, only);
-      [src, dst] = [dst, src];
+      for (const layer of clipped) if (shape) draw(layer, shape);
     }
     return src;
   }
@@ -274,7 +315,7 @@ export class Compositor {
     const height = this.canvas.height;
     if (width === 0 || height === 0) return;
     const window: Window = { cx: view.cx, cy: view.cy, halfX: view.width / 2 / view.zoom, halfY: view.height / 2 / view.zoom };
-    const composite = this.composite(doc, window, width, height);
+    const composite = this.composite(doc, window, width, height, true);
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
     this.gl.viewport(0, 0, width, height);
     this.present(doc, window, composite, view.dpr, chrome);

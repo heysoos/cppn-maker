@@ -29,9 +29,29 @@ function currentView(): View {
 }
 
 /** A brush stroke being drawn (or sent and not painted yet), in document coordinates. */
-type Stroke = Brush & { id: string; points: [number, number][]; done: boolean };
+type Stroke = Brush & { id: string; points: [number, number][]; done: boolean; last: [number, number] };
 
-function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: Layer | null, paint: { stroke: Stroke | null; hover: [number, number] | null; brush: Brush | null }): void {
+/** One dab of the brush: opaque greys, white where the brush covers fully, falling off as the engine's does. */
+function brushDab(radius: number, feather: number): HTMLCanvasElement {
+  const dab = document.createElement("canvas");
+  const size = Math.ceil(radius) * 2 + 2;
+  dab.width = dab.height = size;
+  const ctx = dab.getContext("2d")!;
+  const soft = Math.max(radius * feather, 1);
+  const gradient = ctx.createRadialGradient(size / 2, size / 2, Math.max(0, radius - soft), size / 2, size / 2, radius);
+  for (let k = 0; k <= 12; k++) {
+    const c = 1 - k / 12;
+    const grey = Math.round(255 * c * c * (3 - 2 * c));
+    gradient.addColorStop(k / 12, `rgb(${grey},${grey},${grey})`); // theme-ok: brush coverage, not a UI colour
+  }
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, radius, 0, Math.PI * 2);
+  ctx.fill();
+  return dab;
+}
+
+function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: Layer | null, paint: { hover: [number, number] | null; brush: Brush | null }): void {
   const ctx = canvas.getContext("2d")!;
   const dpr = view.dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -65,30 +85,7 @@ function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: 
   ctx.textBaseline = "top";
   ctx.fillText(`${inches(c.width_px)} × ${inches(c.height_px)} in at ${c.dpi} dpi    ${c.width_px} × ${c.height_px} px`, left, bottom + gap + len + 4);
 
-  const { stroke, hover, brush } = paint;
-  if (stroke) {
-    // a stand-in for the stroke until the engine has painted it
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(left, top, right - left, bottom - top);
-    ctx.clip();
-    const width = Math.max(1, stroke.size * view.zoom);
-    ctx.filter = stroke.feather > 0.02 ? `blur(${(stroke.feather * width) / 6}px)` : "none";
-    ctx.globalAlpha = 0.25 + 0.45 * stroke.opacity;
-    ctx.strokeStyle = stroke.on === "layer" && !stroke.erase ? stroke.colour : cssVar(stroke.erase ? "--c-accent" : "--c-ink");
-    ctx.lineWidth = width * (1 - stroke.feather * 0.4);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    stroke.points.forEach(([x, y], i) => {
-      const [sx, sy] = toScreen(x, y);
-      if (i === 0) ctx.moveTo(sx, sy);
-      else ctx.lineTo(sx, sy);
-    });
-    if (stroke.points.length === 1) ctx.lineTo(...toScreen(stroke.points[0][0] + 1e-4, stroke.points[0][1]));
-    ctx.stroke();
-    ctx.restore();
-  }
+  const { hover, brush } = paint;
   if (brush && hover) {
     // the brush: its full size, and inside it where the feathering starts
     const [hx, hy] = toScreen(hover[0], hover[1]);
@@ -146,6 +143,28 @@ export function CanvasView() {
     const ledger = new RequestLedger();
     let dirty = true;
     let stroke: Stroke | null = null;
+    const strokeCanvas = document.createElement("canvas"); // the stroke's coverage, in screen pixels
+    let dab: HTMLCanvasElement | null = null;
+    /** Dab the brush along the way from the stroke's last point to (x, y); the brightest dab wins, so a stroke never builds up on itself. */
+    const dabTo = (x: number, y: number) => {
+      if (!stroke || !dab) return;
+      const view = currentView();
+      const device = (px: number, py: number): [number, number] => [(view.width / 2 + (px - view.cx) * view.zoom) * view.dpr, (view.height / 2 + (py - view.cy) * view.zoom) * view.dpr];
+      const [ax, ay] = device(stroke.last[0], stroke.last[1]);
+      const [bx, by] = device(x, y);
+      const ctx = strokeCanvas.getContext("2d")!;
+      ctx.globalCompositeOperation = "lighten";
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / Math.max(1, dab.width / 12)));
+      for (let i = 0; i <= steps; i++) ctx.drawImage(dab, ax + ((bx - ax) * i) / steps - dab.width / 2, ay + ((by - ay) * i) / steps - dab.height / 2);
+      stroke.last = [x, y];
+      if (compositor.stroke) compositor.stroke.dirty = true;
+      invalidate();
+    };
+    const endStroke = () => {
+      stroke = null;
+      compositor.stroke = null;
+      invalidate();
+    };
     let hover: [number, number] | null = null;
     let strokeTimer = 0;
     let frameHandle = 0;
@@ -164,10 +183,12 @@ export function CanvasView() {
       if (!state.doc || state.viewSize.width === 0) return;
       const view = currentView();
       const layer = selectedLayer(state);
-      compositor.maskOnly = state.maskView && state.doc.layers.some((l) => l.id === state.maskView) ? state.maskView : null;
-      compositor.draw(compositor.maskOnly ? state.doc : shownDoc(state.doc, state.targetView), view, chrome);
       const brush = state.tool === "brush" && layer ? state.brush : null;
-      drawOverlay(overlay, state.doc, view, layer, { stroke, hover, brush });
+      const onMask = brush && layer && (layer.kind === "cppn" || brush.on === "mask");
+      compositor.maskOnly = state.maskView && state.doc.layers.some((l) => l.id === state.maskView) ? state.maskView : null;
+      compositor.overlay = onMask && state.maskOverlay ? layer!.id : null;
+      compositor.draw(compositor.maskOnly ? state.doc : shownDoc(state.doc, state.targetView), view, chrome);
+      drawOverlay(overlay, state.doc, view, layer, { hover, brush });
     };
 
     // Ask the engine for whatever is missing, but only once drags and zooms have gone quiet.
@@ -198,7 +219,7 @@ export function CanvasView() {
     const offLayer = onFrame("layer", (frame) => {
       if (!ledger.accepts(`layer:${frame.header.layer}`, frame.header.req, frame.header.final)) return; // superseded
       compositor.setLayerFrame(frame);
-      if (stroke?.done && stroke.id === frame.header.layer) stroke = null; // the real paint has arrived
+      if (stroke?.done && stroke.id === frame.header.layer) endStroke(); // the engine's version has arrived
       invalidate();
     });
     const offNone = onMessage((message) => {
@@ -207,7 +228,7 @@ export function CanvasView() {
     const offMask = onFrame("mask", (frame) => {
       if (!ledger.accepts(`mask:${frame.header.layer}`, frame.header.req, frame.header.final)) return;
       compositor.setMaskFrame(frame);
-      if (stroke?.done && stroke.id === frame.header.layer) stroke = null;
+      if (stroke?.done && stroke.id === frame.header.layer) endStroke();
       invalidate();
     });
 
@@ -225,7 +246,7 @@ export function CanvasView() {
     resize();
 
     const unsubscribe = useApp.subscribe((state, previous) => {
-      if (state.tool !== previous.tool || state.brush !== previous.brush || state.maskView !== previous.maskView) {
+      if (state.tool !== previous.tool || state.brush !== previous.brush || state.maskView !== previous.maskView || state.maskOverlay !== previous.maskOverlay || state.selectedId !== previous.selectedId) {
         wrap.style.cursor = state.tool === "brush" ? "crosshair" : "";
         invalidate();
       }
@@ -268,9 +289,28 @@ export function CanvasView() {
         const [x, y] = toDoc(event);
         window.clearTimeout(strokeTimer);
         // CPPN layers have no pixels of their own to paint: the brush works on their mask
-        stroke = { ...state.brush, on: layer.kind === "cppn" ? "mask" : state.brush.on, id: layer.id, points: [[x, y]], done: false };
+        stroke = { ...state.brush, on: layer.kind === "cppn" ? "mask" : state.brush.on, id: layer.id, points: [[x, y]], done: false, last: [x, y] };
         drag = { kind: "brush", startX: x, startY: y, start: null, gesture: "", id: layer.id };
-        invalidate();
+        // from here the stroke is drawn into the picture as it grows; the engine paints the same thing on release
+        const view = currentView();
+        strokeCanvas.width = glCanvas.width;
+        strokeCanvas.height = glCanvas.height;
+        const ctx = strokeCanvas.getContext("2d")!;
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = "black";
+        ctx.fillRect(0, 0, strokeCanvas.width, strokeCanvas.height);
+        dab = brushDab(Math.max(0.5, (stroke.size / 2) * view.zoom * view.dpr), stroke.feather);
+        const hex = stroke.colour.replace("#", "");
+        compositor.stroke = {
+          layer: layer.id,
+          mode: stroke.on === "mask" ? 1 : stroke.erase ? 3 : 2,
+          opacity: stroke.opacity,
+          value: stroke.erase ? 0 : 1,
+          colour: [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number],
+          canvas: strokeCanvas,
+          dirty: true,
+        };
+        dabTo(x, y);
       } else {
         const [x, y] = toDoc(event);
         drag = { kind: state.tool as "move" | "rotate" | "scale", startX: x, startY: y, start: { ...layer.transform }, gesture: newGestureId(), id: layer.id };
@@ -286,9 +326,10 @@ export function CanvasView() {
       }
       if (!drag) return;
       if (drag.kind === "brush") {
-        if (!stroke) return;
+        if (!stroke || stroke.done) return;
+        dabTo(hover![0], hover![1]);
         const last = stroke.points[stroke.points.length - 1];
-        if (Math.hypot(hover![0] - last[0], hover![1] - last[1]) >= stroke.size / 12) stroke.points.push(hover!);
+        if (Math.hypot(hover![0] - last[0], hover![1] - last[1]) >= stroke.size / 16) stroke.points.push(hover!);
         return;
       }
       if (drag.kind === "pan") {
@@ -317,12 +358,10 @@ export function CanvasView() {
       if (!drag) return;
       if (drag.kind === "brush" && stroke && !stroke.done) {
         const s = stroke;
+        if (s.points[s.points.length - 1] !== s.last) s.points.push(s.last);
         s.done = true; // stays on screen until the engine's version arrives
         useApp.getState().sendCmd({ op: "paint", id: s.id, on: s.on, points: s.points, size: s.size, feather: s.feather, opacity: s.opacity, erase: s.erase, colour: s.colour });
-        strokeTimer = window.setTimeout(() => {
-          stroke = null;
-          invalidate();
-        }, 2500);
+        strokeTimer = window.setTimeout(endStroke, 4000);
       }
       drag = null;
       wrap.releasePointerCapture(event.pointerId);

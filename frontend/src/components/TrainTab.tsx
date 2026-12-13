@@ -1,6 +1,7 @@
 // Training a CPPN layer: what to aim for, how fast to learn, and a live view of the losses.
 // Settings are ordinary document edits; the engine re-reads them every few milliseconds, so
 // everything here can be changed while a run is going.
+import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, newObjective, type CPPNLayer, type HistoryRow, type Objective, type TrainSpec } from "../protocol";
@@ -16,17 +17,22 @@ function title(o: Objective): string {
   return KIND_LABEL[o.kind];
 }
 
-/** The layer's "original": its weights from when training first began, until updated. */
-function Original({ layerId, what }: { layerId: string; what: string }) {
-  const kept = useApp((s) => s.anchors.includes(layerId));
+/** The layer's "original": the picture it made when training first began (until replaced), shown so it is clear what is being kept. */
+function Original({ layerId, children }: { layerId: string; children: ReactNode }) {
+  const version = useApp((s) => s.anchors[layerId]);
   return (
-    <div className="objective-note">
-      <p className="hint">
-        {what} {kept ? "The original is the picture from when this layer was first trained; pausing, resuming and reopening the project keep it." : "The original is taken when training starts."}
-      </p>
-      <Button onClick={() => send({ type: "train", action: "anchor", layer: layerId })} title="Make the picture as it is now the original that this objective holds on to">
-        Use the current picture as the original
-      </Button>
+    <div className="original">
+      {version ? (
+        <img className="original-thumb" src={`/api/layers/${layerId}/original?size=220&v=${version}`} alt="The original picture of this layer" title="The original: what this layer looked like before training" />
+      ) : (
+        <div className="original-thumb original-empty">The original is taken when training starts</div>
+      )}
+      <div className="original-text">
+        <p className="hint">{children}</p>
+        <Button onClick={() => send({ type: "train", action: "anchor", layer: layerId })} title="Replace the original with the picture as it is right now. Pausing, resuming, undoing and reopening the project all keep the original; only this button, a new seed or a preset change it.">
+          Use the current picture instead
+        </Button>
+      </div>
     </div>
   );
 }
@@ -351,9 +357,17 @@ function ObjectiveCard({ objective: o, index, value, layerId, onChange, onRemove
               </Button>
             </div>
           )}
-          {o.source === "original" && <Original layerId={layerId} what="Keeps the texture and colour character of the original picture, not its layout." />}
-          {o.kind === "anchor" && <Original layerId={layerId} what="A leash on the weights: the further they move from the original, the more this costs. 0 means untouched." />}
-          <Slider label="Weight" resetTo={1} value={o.weight} min={0.001} max={1000} log digits={3} onChange={(weight, g) => onChange({ weight }, g)} />
+          {o.source === "original" && (
+            <Original layerId={layerId}>
+              This is the picture being kept. Its textures and colours are compared with the layer as it trains, not where things are, so the layout can follow your target while the look stays. The number above is how far the look has drifted: 0 is identical.
+            </Original>
+          )}
+          {o.kind === "anchor" && (
+            <Original layerId={layerId}>
+              This is the picture being kept. Here the network itself is held: the further its weights move from the ones that made this picture, the more it costs. The number above is how far they have moved: 0 is untouched.
+            </Original>
+          )}
+          <Slider label={o.source === "original" || o.kind === "anchor" ? "Strength" : "Weight"} resetTo={1} value={o.weight} min={0.001} max={1000} log digits={3} onChange={(weight, g) => onChange({ weight }, g)} />
           {o.kind === "image" && (
             <span title="How fine the match is. At 100% every training pixel counts. Lower values compare blurred versions of both pictures, so the target decides the layout and colours while the fine texture stays the layer's own.">
               <Slider label="Detail" resetTo={1} value={o.detail} min={0.02} max={1} log digits={2} onChange={(detail, g) => onChange({ detail }, g)} />
@@ -397,18 +411,15 @@ function ObjectiveCard({ objective: o, index, value, layerId, onChange, onRemove
               {o.spectrum === "slope" && <Slider label="Falloff β" resetTo={2} value={o.beta} min={0} max={4} onChange={(beta, g) => onChange({ beta }, g)} />}
             </>
           )}
-          {o.kind === "style" &&
-            ["Fine", "", "Mid", "", "Coarse"].map((name, i) => (
-              <Slider
-                key={i}
-                label={name || " "}
-                value={o.style_weights[i]}
-                min={0}
-                max={4}
-                resetTo={1}
-                onChange={(v, g) => onChange({ style_weights: o.style_weights.map((w, j) => (j === i ? v : w)) }, g)}
-              />
-            ))}
+          {o.kind === "style" && (
+            <details className="fold">
+              <summary>Which sizes of texture count</summary>
+              <p className="hint">A look is compared at five sizes of detail, from the finest grain up to the biggest shapes. They all count the same unless you change them here; 0 leaves a size out. Most of the time there is no need to touch these.</p>
+              {["Finest grain", "Fine texture", "Medium patterns", "Large shapes", "Largest shapes"].map((name, i) => (
+                <Slider key={i} label={name} value={o.style_weights[i]} min={0} max={4} resetTo={1} onChange={(v, g) => onChange({ style_weights: o.style_weights.map((w, j) => (j === i ? v : w)) }, g)} />
+              ))}
+            </details>
+          )}
           {fromFile && (o.kind === "image" || o.kind === "style" || o.spectrum === "image") && (
             <Segmented
               label="Placement"
