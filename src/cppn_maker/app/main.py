@@ -21,7 +21,7 @@ from .session import Session
 from .worker import Worker
 
 STATIC_DIR = Path(__file__).parent / "static"
-ICON = Path(__file__).parent / "icon.ico"
+ICON = Path(__file__).parent / "cppn-maker.ico"
 AUTOSAVE_SECONDS = 120.0
 
 

@@ -21,7 +21,7 @@ foreach ($folder in $folders) {
     $link = $shell.CreateShortcut((Join-Path $folder "CPPN Maker.lnk"))
     $link.TargetPath = $exe
     $link.WorkingDirectory = $root
-    $link.IconLocation = (Join-Path $root "src\cppn_maker\app\icon.ico")
+    $link.IconLocation = (Join-Path $root "src\cppn_maker\app\cppn-maker.ico")
     $link.Description = "Layered CPPN art"
     $link.Save()
     Write-Output "Created $(Join-Path $folder 'CPPN Maker.lnk')"
