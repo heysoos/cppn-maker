@@ -15,6 +15,9 @@ dependencies = [
     "safetensors>=0.5",
 ]
 
+[project.scripts]
+cppn-maker = "cppn_maker.cli:main"
+
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 
