@@ -1,0 +1,167 @@
+import numpy as np
+import pytest
+import tifffile
+import torch
+from PIL import Image
+
+from cppn_maker.assets.sample import image_extent, sample_image
+from cppn_maker.assets.store import AssetStore, decode_image
+
+
+def _mid_grey_image(mode, size):
+    if mode == "P":
+        # an adaptive palette holds the exact grey; the default web palette would snap it to 153
+        return Image.new("RGB", size, (128, 128, 128)).convert("P", palette=Image.Palette.ADAPTIVE)
+    fill = {"L": 128, "LA": (128, 255), "RGB": (128, 128, 128), "RGBA": (128, 128, 128, 255), "CMYK": (0, 0, 0, 127)}[mode]
+    return Image.new(mode, size, fill)
+
+
+def _half_red_half_blue(path, size=64):
+    arr = np.zeros((size, size, 3), np.uint8)
+    arr[:, : size // 2, 0] = 255
+    arr[:, size // 2 :, 2] = 255
+    Image.fromarray(arr).save(path)
+    return path
+
+
+@pytest.mark.parametrize("mode", ["L", "LA", "P", "RGB", "RGBA", "CMYK"])
+def test_decode_normalises_every_mode_to_rgba(tmp_path, mode):
+    p = tmp_path / ("img.jpg" if mode == "CMYK" else "img.png")
+    _mid_grey_image(mode, (6, 4)).save(p)
+    arr, had_alpha = decode_image(p)
+    assert arr.shape == (4, 6, 4) and arr.dtype == np.uint8
+    assert had_alpha == (mode in ("LA", "RGBA"))
+    assert all(abs(int(arr[0, 0, c]) - 128) <= 3 for c in range(3))
+    assert arr[0, 0, 3] == 255
+
+
+def test_decode_keeps_real_alpha(tmp_path):
+    Image.new("RGBA", (6, 4), (10, 20, 30, 77)).save(tmp_path / "a.png")
+    arr, had_alpha = decode_image(tmp_path / "a.png")
+    assert had_alpha and arr[2, 3].tolist() == [10, 20, 30, 77]
+
+
+def test_decode_keeps_16_bit_tiff(tmp_path):
+    tifffile.imwrite(tmp_path / "g.tif", np.full((4, 6), 40000, np.uint16))
+    arr, had_alpha = decode_image(tmp_path / "g.tif")
+    assert arr.shape == (4, 6, 4) and arr.dtype == np.uint16 and not had_alpha
+    assert arr[0, 0, 0] == 40000 and arr[0, 0, 2] == 40000 and arr[0, 0, 3] == 65535
+
+
+def test_decode_16_bit_rgba_tiff(tmp_path):
+    data = np.zeros((4, 6, 4), np.uint16)
+    data[..., 0] = 60000
+    data[..., 3] = 30000
+    tifffile.imwrite(tmp_path / "c.tif", data, photometric="rgb", extrasamples=["unassalpha"])
+    arr, had_alpha = decode_image(tmp_path / "c.tif")
+    assert had_alpha and arr[1, 1].tolist() == [60000, 0, 0, 30000]
+
+
+def test_decode_applies_exif_orientation(tmp_path):
+    img = Image.new("RGB", (6, 4), (0, 0, 0))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    img.save(tmp_path / "r.jpg", exif=exif)
+    arr, _ = decode_image(tmp_path / "r.jpg")
+    assert arr.shape[:2] == (6, 4)
+
+
+def test_add_file_is_content_addressed_and_idempotent(tmp_path):
+    src = _half_red_half_blue(tmp_path / "src.png")
+    store = AssetStore(tmp_path / "store")
+    a = store.add_file(src)
+    b = store.add_file(src)
+    assert a == b and len(a) == 16 and int(a, 16) >= 0
+    assert store.ids() == [a]
+    assert store.path(a).read_bytes() == src.read_bytes() and store.path(a).suffix == ".png"
+    assert len(list((tmp_path / "store").iterdir())) == 1
+    assert store.add_bytes(src.read_bytes(), ".png") == a
+
+
+def test_store_finds_existing_files_when_reopened(tmp_path):
+    src = _half_red_half_blue(tmp_path / "src.png")
+    a = AssetStore(tmp_path / "store").add_file(src)
+    assert AssetStore(tmp_path / "store").ids() == [a]
+
+
+def test_unknown_asset_is_a_key_error(tmp_path):
+    with pytest.raises(KeyError):
+        AssetStore(tmp_path / "store").path("deadbeefdeadbeef")
+
+
+def test_size_alpha_and_mean_grey(tmp_path):
+    store = AssetStore(tmp_path / "store")
+    Image.new("RGB", (6, 4), (255, 0, 0)).save(tmp_path / "red.png")
+    a = store.add_file(tmp_path / "red.png")
+    assert store.size(a) == (6, 4) and not store.has_alpha(a)
+    assert store.mean_grey(a) == pytest.approx(1 / 3, abs=1e-6)
+
+
+def test_mip_levels_halve_and_average(tmp_path):
+    store = AssetStore(tmp_path / "store")
+    arr = np.zeros((8, 8, 3), np.uint8)
+    arr[::2, ::2] = 255
+    arr[1::2, 1::2] = 255
+    Image.fromarray(arr).save(tmp_path / "check.png")
+    a = store.add_file(tmp_path / "check.png")
+    assert store.image(a).shape == (8, 8, 4)
+    level1 = store.image(a, 1)
+    assert level1.shape == (4, 4, 4)
+    assert abs(int(level1[0, 0, 0]) - 128) <= 1 and level1[0, 0, 3] == 255
+    assert store.image(a, 3).shape == (1, 1, 4)
+    assert store.image(a, 9).shape == (1, 1, 4)
+    assert store.image(a, 1) is level1
+
+
+def test_image_extent_contain_fit():
+    assert image_extent(200, 100, 1.0) == pytest.approx((1.0, 0.5))
+    assert image_extent(100, 200, 2.0) == pytest.approx((0.5, 1.0))
+    assert image_extent(300, 200, 1.5) == pytest.approx((1.5, 1.0))
+
+
+def test_sample_returns_colours_inside_and_zero_outside(tmp_path, device):
+    store = AssetStore(tmp_path / "store")
+    aid = store.add_file(_half_red_half_blue(tmp_path / "src.png"))
+    xy = torch.tensor([[[-0.5, 0.0], [0.5, 0.0], [1.5, 0.0]]], device=device)
+    out = sample_image(store, aid, xy, 1.0, 0.01)
+    assert out.shape == (1, 3, 4) and out.dtype == torch.float32 and out.device.type == device.type
+    assert out[0, 0].tolist() == pytest.approx([1, 0, 0, 1], abs=0.01)
+    assert out[0, 1].tolist() == pytest.approx([0, 0, 1, 1], abs=0.01)
+    assert out[0, 2].tolist() == [0, 0, 0, 0]
+
+
+def test_edge_pixels_keep_full_colour_and_alpha(tmp_path, device):
+    store = AssetStore(tmp_path / "store")
+    aid = store.add_file(_half_red_half_blue(tmp_path / "src.png"))
+    xy = torch.tensor([[[-0.999, 0.999], [0.999, -0.999]]], device=device)
+    out = sample_image(store, aid, xy, 1.0, 0.01)
+    assert out[0, 0].tolist() == pytest.approx([1, 0, 0, 1], abs=0.01)
+    assert out[0, 1].tolist() == pytest.approx([0, 0, 1, 1], abs=0.01)
+
+
+def test_sample_of_a_16_bit_image_is_normalised(tmp_path, device):
+    tifffile.imwrite(tmp_path / "g.tif", np.full((4, 4), 32768, np.uint16))
+    store = AssetStore(tmp_path / "store")
+    aid = store.add_file(tmp_path / "g.tif")
+    out = sample_image(store, aid, torch.zeros(1, 1, 2, device=device), 1.0, 0.01)
+    assert out[0, 0].tolist() == pytest.approx([0.5, 0.5, 0.5, 1.0], abs=1e-4)
+
+
+def test_sample_far_outside_the_image_is_all_zero(tmp_path, device):
+    store = AssetStore(tmp_path / "store")
+    aid = store.add_file(_half_red_half_blue(tmp_path / "src.png"))
+    xy = torch.full((3, 3, 2), 50.0, device=device)
+    assert sample_image(store, aid, xy, 1.0, 0.01).abs().max() == 0
+
+
+def test_minified_checkerboard_averages_to_grey(tmp_path, device):
+    arr = np.zeros((1024, 1024), np.uint8)
+    arr[::2, ::2] = 255
+    arr[1::2, 1::2] = 255
+    Image.fromarray(arr).save(tmp_path / "check.png")
+    store = AssetStore(tmp_path / "store")
+    aid = store.add_file(tmp_path / "check.png")
+    centres = (torch.arange(8, device=device, dtype=torch.float32) + 0.5) / 4 - 1
+    yy, xx = torch.meshgrid(centres, centres, indexing="ij")
+    out = sample_image(store, aid, torch.stack([xx, yy], dim=-1), 1.0, 0.25)
+    assert (out[..., :3] - 0.5).abs().max() <= 0.05 and (out[..., 3] == 1).all()
