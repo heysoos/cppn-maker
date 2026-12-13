@@ -948,7 +948,8 @@ input[type="range"]::-moz-range-thumb {
 
 .loss-chart {
   width: 100%;
-  height: 150px;
+  height: 176px;
+  cursor: crosshair;
   margin-top: var(--s-1);
   background: var(--c-field);
   border: 1px solid var(--c-line-soft);
@@ -1012,7 +1013,60 @@ input[type="range"]::-moz-range-thumb {
 
 .objective-body {
   display: flex;
-  gap: var(--s-2);
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+.placement {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s-1) var(--s-3);
+  align-items: center;
+  padding: var(--s-1) 0;
+}
+
+.placement .hint {
+  grid-column: 1 / -1;
+}
+
+.placement-canvas {
+  padding: 0;
+  background: repeating-conic-gradient(var(--c-check-a) 0% 25%, var(--c-check-b) 0% 50%) 0 0 / 8px 8px;
+  border: 1px solid var(--c-accent);
+  border-radius: 1px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.placement-canvas img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.placement-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px var(--s-2);
+  margin: 0;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.placement-facts dt {
+  color: var(--c-ink-faint);
+}
+
+.placement-facts dd {
+  margin: 0;
+}
+
+.legend-hint {
+  color: var(--c-ink-faint);
+}
+
+.legend b {
+  color: var(--c-ink);
 }
 
 .objective-fields {

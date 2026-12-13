@@ -514,6 +514,14 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
         except Exception:
             return JSONResponse({"message": "no such image"}, status_code=404)
 
+    @app.get("/api/assets/{asset_id}/info")
+    async def asset_info(asset_id: str):
+        try:
+            width, height = await asyncio.wrap_future(worker.submit(lambda: session.ctx.assets.size(asset_id), priority=FAST))
+        except Exception:
+            return JSONResponse({"message": "no such image"}, status_code=404)
+        return {"id": asset_id, "width": width, "height": height}
+
     @app.get("/api/status")
     async def status():
         cuda = session.device.type == "cuda"

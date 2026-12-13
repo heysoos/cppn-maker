@@ -1,7 +1,7 @@
 // Training a CPPN layer: what to aim for, how fast to learn, and a live view of the losses.
 // Settings are ordinary document edits; the engine re-reads them every few milliseconds, so
 // everything here can be changed while a run is going.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, newObjective, type CPPNLayer, type HistoryRow, type Objective, type TrainSpec } from "../protocol";
 import { useApp } from "../state/store";
@@ -20,10 +20,29 @@ function fmt(value: number | null | undefined): string {
   return Math.abs(value) >= 100 || Math.abs(value) < 0.001 ? value.toExponential(2) : value.toPrecision(3);
 }
 
-/** Loss against step on a log scale: the total, and each objective's own (unweighted) loss. */
+/** A step size of 1, 2 or 5 times a power of ten that gives about `count` steps across `span`. */
+function niceStep(span: number, count: number): number {
+  const raw = Math.max(span, 1) / count;
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const unit = raw / pow;
+  return (unit < 1.5 ? 1 : unit < 3.5 ? 2 : unit < 7.5 ? 5 : 10) * pow;
+}
+
+function short(step: number): string {
+  return step >= 10000 ? `${+(step / 1000).toFixed(1)}k` : String(step);
+}
+
+/**
+ * Loss against step on a log scale: the total, and each objective's own (unweighted) loss.
+ * Vertical marks show where the learning rate changed, by decay or by hand. Hover to read a step.
+ */
 function LossChart({ history, objectives }: { history: HistoryRow[]; objectives: Objective[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const theme = useApp((s) => s.theme);
+  const [hover, setHover] = useState<number | null>(null); // x in CSS pixels
+  const [readout, setReadout] = useState<HistoryRow | null>(null);
+  const pad = { l: 40, r: 8, t: 14, b: 20 };
+
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -35,15 +54,16 @@ function LossChart({ history, objectives }: { history: HistoryRow[]; objectives:
     const g = canvas.getContext("2d")!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, w, h);
-    const pad = { l: 40, r: 6, t: 6, b: 16 };
-    const ink = cssVar("--c-ink-faint");
+    const faint = cssVar("--c-ink-faint");
+    const line = cssVar("--c-line-soft");
+    const accent = cssVar("--c-accent");
     g.font = `${cssVar("--fs-small")} ${cssVar("--font-ui")}`;
-    g.fillStyle = ink;
-    g.strokeStyle = cssVar("--c-line-soft");
+    g.fillStyle = faint;
     g.lineWidth = 1;
     if (history.length < 2) {
       g.textAlign = "center";
       g.fillText("The losses will be drawn here as training runs.", w / 2, h / 2);
+      setReadout(null);
       return;
     }
     const series: { colour: string; value: (row: HistoryRow) => number | undefined; width: number }[] = [
@@ -62,28 +82,91 @@ function LossChart({ history, objectives }: { history: HistoryRow[]; objectives:
       }
     }
     if (!Number.isFinite(lo)) return;
-    let l0 = Math.floor(Math.log10(lo));
+    const l0 = Math.floor(Math.log10(lo));
     let l1 = Math.ceil(Math.log10(hi));
     if (l1 === l0) l1 += 1;
     const x0 = history[0][0];
-    const x1 = history[history.length - 1][0];
-    const X = (step: number) => pad.l + ((step - x0) / Math.max(1, x1 - x0)) * (w - pad.l - pad.r);
-    const Y = (v: number) => pad.t + (1 - (Math.log10(v) - l0) / (l1 - l0)) * (h - pad.t - pad.b);
+    const x1 = Math.max(history[history.length - 1][0], x0 + 1);
+    const left = pad.l;
+    const right = w - pad.r;
+    const top = pad.t;
+    const bottom = h - pad.b;
+    const X = (step: number) => left + ((step - x0) / (x1 - x0)) * (right - left);
+    const Y = (v: number) => top + (1 - (Math.log10(v) - l0) / (l1 - l0)) * (bottom - top);
+    const crisp = (v: number) => Math.round(v) + 0.5;
+
+    // loss axis: a line and label per decade, short marks at 2..9 in between
     g.textAlign = "right";
     g.textBaseline = "middle";
+    const fewDecades = l1 - l0 <= 2;
     for (let e = l0; e <= l1; e++) {
-      const y = Math.round(Y(10 ** e)) + 0.5;
+      const y = crisp(Y(10 ** e));
+      g.strokeStyle = line;
       g.beginPath();
-      g.moveTo(pad.l, y);
-      g.lineTo(w - pad.r, y);
+      g.moveTo(left, y);
+      g.lineTo(right, y);
       g.stroke();
-      g.fillText(`1e${e}`, pad.l - 4, y);
+      g.fillText(`1e${e}`, left - 6, y);
+      if (e === l1) break;
+      g.strokeStyle = faint;
+      for (let m = 2; m <= 9; m++) {
+        const ym = crisp(Y(m * 10 ** e));
+        g.beginPath();
+        g.moveTo(left - (m === 5 ? 4 : 2), ym);
+        g.lineTo(left, ym);
+        g.stroke();
+        if (fewDecades && (m === 2 || m === 5)) g.fillText(`${m}e${e}`, left - 6, ym);
+      }
     }
+
+    // step axis: labelled marks at round steps, four short marks between each pair
+    const major = niceStep(x1 - x0, Math.max(2, Math.floor((right - left) / 56)));
+    const minor = major / 5;
+    g.textBaseline = "top";
+    g.textAlign = "center";
+    for (let step = Math.ceil(x0 / minor) * minor; step <= x1 + 1e-6; step += minor) {
+      const isMajor = Math.abs(step / major - Math.round(step / major)) < 1e-6;
+      const x = crisp(X(step));
+      g.strokeStyle = faint;
+      g.beginPath();
+      g.moveTo(x, bottom);
+      g.lineTo(x, bottom + (isMajor ? 5 : 2));
+      g.stroke();
+      if (isMajor && x > left + 8 && x < right - 8) g.fillText(short(Math.round(step)), x, bottom + 6);
+    }
+    g.strokeStyle = faint;
+    g.beginPath();
+    g.moveTo(crisp(left), top);
+    g.lineTo(crisp(left), crisp(bottom));
+    g.lineTo(right, crisp(bottom));
+    g.stroke();
+
+    // where the learning rate changed
     g.textBaseline = "alphabetic";
-    g.textAlign = "left";
-    g.fillText(String(x0), pad.l, h - 3);
-    g.textAlign = "right";
-    g.fillText(`step ${x1}`, w - pad.r, h - 3);
+    let lastLabel = -Infinity;
+    for (let i = 1; i < history.length; i++) {
+      const before = history[i - 1][3];
+      const now = history[i][3];
+      if (before === undefined || now === undefined || Math.abs(now - before) <= 1e-12 * Math.abs(before)) continue;
+      const x = crisp(X(history[i][0]));
+      g.strokeStyle = accent;
+      g.globalAlpha = 0.55;
+      g.setLineDash([2, 3]);
+      g.beginPath();
+      g.moveTo(x, top);
+      g.lineTo(x, bottom);
+      g.stroke();
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+      if (x - lastLabel > 44) {
+        g.fillStyle = accent;
+        g.textAlign = x > right - 40 ? "right" : "left";
+        g.fillText(`lr ${fmt(now)}`, x + (x > right - 40 ? -3 : 3), top - 3);
+        g.fillStyle = faint;
+        lastLabel = x;
+      }
+    }
+
     for (const s of [...series].reverse()) {
       g.strokeStyle = s.colour;
       g.lineWidth = s.width;
@@ -101,8 +184,121 @@ function LossChart({ history, objectives }: { history: HistoryRow[]; objectives:
       }
       g.stroke();
     }
-  }, [history, objectives, theme]);
-  return <canvas ref={ref} className="loss-chart" />;
+
+    // the step under the pointer
+    if (hover !== null && hover >= left && hover <= right) {
+      const want = x0 + ((hover - left) / (right - left)) * (x1 - x0);
+      let best = history[0];
+      for (const row of history) if (Math.abs(row[0] - want) < Math.abs(best[0] - want)) best = row;
+      const x = crisp(X(best[0]));
+      g.strokeStyle = cssVar("--c-ink-dim");
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(x, top);
+      g.lineTo(x, bottom);
+      g.stroke();
+      for (const s of series) {
+        const v = s.value(best);
+        if (v === undefined || !(v > 0)) continue;
+        g.fillStyle = s.colour;
+        g.beginPath();
+        g.arc(X(best[0]), Y(v), 2.5, 0, Math.PI * 2);
+        g.fill();
+      }
+      setReadout(best);
+    } else setReadout(null);
+  }, [history, objectives, theme, hover]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <>
+      <canvas
+        ref={ref}
+        className="loss-chart"
+        onPointerMove={(e) => setHover(e.clientX - e.currentTarget.getBoundingClientRect().left)}
+        onPointerLeave={() => setHover(null)}
+      />
+      <div className="legend">
+        {readout ? (
+          <>
+            <span>
+              Step <b>{readout[0]}</b>
+            </span>
+            <span>Total {fmt(readout[1])}</span>
+            {readout[3] !== undefined && <span>lr {fmt(readout[3])}</span>}
+          </>
+        ) : (
+          <span className="legend-hint">Point at the chart to read a step. Dashed lines mark learning-rate changes.</span>
+        )}
+      </div>
+    </>
+  );
+}
+
+const assetSizes = new Map<string, { width: number; height: number }>();
+
+/** The target image's own size in pixels (asked from the engine once per image). */
+function useAssetSize(asset: string | null): { width: number; height: number } | null {
+  const [size, setSize] = useState(asset ? (assetSizes.get(asset) ?? null) : null);
+  useEffect(() => {
+    let live = true;
+    setSize(asset ? (assetSizes.get(asset) ?? null) : null);
+    if (asset && !assetSizes.has(asset)) {
+      fetch(`/api/assets/${asset}/info`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((info) => {
+          if (!info) return;
+          assetSizes.set(asset, info);
+          if (live) setSize(info);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      live = false;
+    };
+  }, [asset]);
+  return size;
+}
+
+const FIT_CSS = { cover: "cover", contain: "contain", stretch: "fill" } as const;
+const FIT_TEXT = {
+  cover: "fills the canvas; what overflows is cut off",
+  contain: "fits inside the canvas; the bars are not trained",
+  stretch: "is stretched to the canvas shape",
+} as const;
+
+/** The canvas, to shape, with the image placed on it the way training will see it. */
+function Placement({ objective: o, onReplace }: { objective: Objective; onReplace: () => void }) {
+  const canvas = useApp((s) => s.doc!.canvas);
+  const resolution = useApp((s) => {
+    const layer = s.doc!.layers.find((l) => l.id === s.selectedId);
+    return layer?.kind === "cppn" ? (layer.train?.resolution ?? DEFAULT_TRAIN.resolution) : DEFAULT_TRAIN.resolution;
+  });
+  const size = useAssetSize(o.asset);
+  const aspect = canvas.width_px / canvas.height_px;
+  const gridW = aspect >= 1 ? resolution : Math.max(8, Math.round(resolution * aspect));
+  const gridH = aspect >= 1 ? Math.max(8, Math.round(resolution / aspect)) : resolution;
+  const boxH = 76;
+  const boxW = Math.min(132, Math.max(40, Math.round(boxH * aspect)));
+  return (
+    <div className="placement">
+      <button type="button" className="placement-canvas" style={{ width: boxW, height: Math.round(boxW / aspect) }} onClick={onReplace} title="Choose a different image">
+        <img src={`/api/assets/${o.asset}/thumb?size=256`} alt="Target on the canvas" style={{ objectFit: FIT_CSS[o.fit] }} />
+      </button>
+      <dl className="placement-facts">
+        <dt>Image</dt>
+        <dd>{size ? `${size.width} × ${size.height}` : "…"}</dd>
+        <dt>Canvas</dt>
+        <dd>
+          {canvas.width_px} × {canvas.height_px}
+        </dd>
+        <dt>Trains at</dt>
+        <dd>
+          {gridW} × {gridH}
+        </dd>
+      </dl>
+      <p className="hint">The frame is your canvas. The image {FIT_TEXT[o.fit]}.</p>
+    </div>
+  );
 }
 
 function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
@@ -113,11 +309,6 @@ function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { obj
   return (
     <div className="objective" data-off={!o.enabled || undefined}>
       <header className="objective-head">
-        {o.asset && (
-          <button type="button" className="target-thumb" onClick={replace} title="Choose a different image">
-            <img src={`/api/assets/${o.asset}/thumb?size=128`} alt="Target" />
-          </button>
-        )}
         <span className="series-dot" style={{ background: `var(--c-series-${(index % SERIES) + 1})` }} />
         <span className="objective-title">{KIND_LABEL[o.kind]}</span>
         <span className="objective-value">{fmt(value)}</span>
@@ -127,6 +318,7 @@ function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { obj
         </IconButton>
       </header>
       <div className="objective-body">
+        {o.asset && (o.kind !== "spectral" || o.spectrum === "image") && <Placement objective={o} onReplace={replace} />}
         <div className="objective-fields">
           <Slider label="Weight" value={o.weight} min={0.001} max={1000} log digits={3} onChange={(weight, g) => onChange({ weight }, g)} />
           {o.kind === "image" && (
@@ -141,7 +333,11 @@ function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { obj
                 ]}
                 onChange={(metric) => onChange({ metric })}
               />
-              {o.metric !== "ssim" && <Toggle label="Ignore contrast and brightness" checked={o.match_contrast} onChange={(match_contrast) => onChange({ match_contrast })} />}
+              {o.metric !== "ssim" && (
+                <span title="Both pictures are first brought to the same average level and the same spread of light and dark, so a layer with the right shapes is not penalised for being darker or flatter than the target.">
+                  <Toggle label="Match the pattern, not the overall level" checked={o.match_contrast} onChange={(match_contrast) => onChange({ match_contrast })} />
+                </span>
+              )}
             </>
           )}
           {o.kind === "spectral" && (

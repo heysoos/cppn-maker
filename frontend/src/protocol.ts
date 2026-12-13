@@ -113,7 +113,8 @@ export function newObjective(kind: Objective["kind"], asset: string | null): Obj
   };
 }
 
-export type HistoryRow = [number, number, Record<string, number>];
+/** step, total loss, each objective's loss, learning rate */
+export type HistoryRow = [number, number, Record<string, number>, number?];
 export type TrainStatus = {
   layer: string | null;
   status: "idle" | "running" | "paused" | "stopped";

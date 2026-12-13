@@ -146,7 +146,10 @@ def test_training_over_the_socket_reports_progress_and_stays_responsive(session)
     app = create_app(session, None, mads_per_sec=1e15)
     layer = session.doc.layers[0].id
     with TestClient(app, base_url="http://127.0.0.1", headers={"host": "127.0.0.1"}) as client:
-        assert client.get(f"/api/assets/{session.doc.layers[0].train.objectives[0].asset}/thumb").headers["content-type"] == "image/png"
+        asset = session.doc.layers[0].train.objectives[0].asset
+        assert client.get(f"/api/assets/{asset}/thumb").headers["content-type"] == "image/png"
+        assert client.get(f"/api/assets/{asset}/info").json() == {"id": asset, "width": 64, "height": 64}
+        assert client.get("/api/assets/nope/info").status_code == 404
         with client.websocket_connect("/ws") as ws:
 
             def until(kind, ok=lambda m: True, limit=400):
@@ -165,6 +168,7 @@ def test_training_over_the_socket_reports_progress_and_stays_responsive(session)
             assert first["reset"]
             later = until("train_status", lambda m: m["step"] >= 10)
             assert later["history"] and later["losses"]["total"] is not None and later["stepsPerSec"] > 0
+            assert later["history"][-1][3] == pytest.approx(1e-3)  # each row carries the learning rate, for marking decays
             until("keys")
             sent = time.time()
             ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_layer", "id": layer, "props": {"opacity": 0.5}}})

@@ -25,7 +25,7 @@ class Trainer:
         self.lr = 0.0
         self.steps_per_sec = 0.0
         self.last: dict = {"total": None, "objectives": {}}
-        self.history: list[list] = []  # [step, total, {objective id: value}]
+        self.history: list[list] = []  # [step, total, {objective id: value}, learning rate]
         self._keep_every = 1
         self._opt = None
         self._opt_key = None
@@ -174,7 +174,7 @@ class Trainer:
 
     def _record(self) -> None:
         if self.step % self._keep_every == 0:
-            self.history.append([self.step, self.last["total"], dict(self.last["objectives"])])
+            self.history.append([self.step, self.last["total"], dict(self.last["objectives"]), self.lr])
         if len(self.history) > MAX_HISTORY:  # keep the chart's cost bounded on long runs
             self.history = self.history[::2]
             self._keep_every *= 2
