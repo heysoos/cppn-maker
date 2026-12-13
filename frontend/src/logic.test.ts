@@ -4,7 +4,7 @@ import type { CPPNLayer, Doc, Layer, StateMessage, Transform } from "./protocol"
 import { decodeFrame, encodeFrame } from "./protocol";
 import { isTextEntry, keepsArrowKeys } from "./input/keys";
 import { Pending } from "./net/pending";
-import { MAX_LAYERS, MAX_WIDTH, MIN_WIDTH, WEIGHT_BUDGET, paramCount, randomWidths } from "./randomize";
+import { MAX_LAYERS, MAX_WIDTH, WEIGHT_BUDGET, paramCount, randomWidths } from "./randomize";
 import { fitView, isFresh, plan, RequestLedger, visibleCanvas, wantedRegion, type View } from "./render/scheduler";
 import { applyLocal } from "./state/applyCmd";
 import { setSender, useApp } from "./state/store";

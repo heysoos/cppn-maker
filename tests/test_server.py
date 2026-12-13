@@ -352,7 +352,8 @@ def test_hello_also_sends_app_metadata(served):
     with client.websocket_connect("/ws") as ws:
         ws.send_json({"type": "hello"})
         meta = recv_json(ws, "meta")
-    assert meta["presets"]["tiny"] == [512, 64, 3] and "luminosity" in meta["blendModes"]
+    tiny = next(p for p in meta["presets"] if p["name"] == "tiny")
+    assert tiny == {"name": "tiny", "builtin": True, "net": {"widths": [512, 64, 3]}} and "luminosity" in meta["blendModes"]
 
 
 def test_frames_carry_the_transform_they_were_rendered_under(served):
@@ -445,3 +446,28 @@ def test_a_render_with_nothing_to_draw_still_answers(served):
         assert recv_json(ws, "render_none") == {"type": "render_none", "layer": layer_id, "kind": "mask", "req": 8}
         ws.send_json({"type": "render", "layer": "gone", "kind": "layer", "region": REGION, "req": 9})
         assert recv_json(ws, "render_none")["req"] == 9
+
+
+def test_presets_are_saved_listed_drawn_and_deleted(served):
+    client, session, _ = served
+    layer_id = session.doc.layers[0].id
+    session.apply({"op": "set_net", "id": layer_id, "props": {"inputs": ["x", "sin(4*y)"], "coord_scale": 3.0}})
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "preset", "action": "save", "name": "  my   stripes ", "layer": layer_id})
+        mine = next(p for p in recv_json(ws, "meta")["presets"] if not p["builtin"])
+        assert mine["name"] == "my stripes" and mine["net"]["inputs"] == ["x", "sin(4*y)"] and mine["net"]["coord_scale"] == 3.0
+        assert "seed" not in mine["net"] and "image_inputs" not in mine["net"]
+        ws.send_json({"type": "preset", "action": "save", "name": "tiny", "layer": layer_id})
+        assert "built-in" in recv_json(ws, "error")["message"]
+        ws.send_json({"type": "variations", "layer": layer_id, "mode": "preset", "size": 16, "req": 4})
+        names = recv_json(ws, "variations")["names"]
+        assert names[0] == "default" and names[-1] == "my stripes"
+        seen = set()
+        while len(seen) < len(names):
+            msg = recv(ws)
+            if msg[0] == "frame" and msg[1]["kind"] == "variation":
+                seen.add(msg[1]["index"])
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_net", "id": layer_id, "props": mine["net"]}})  # applying one
+        assert recv_json(ws, "state")["doc"]["layers"][0]["net"]["inputs"] == ["x", "sin(4*y)"]
+        ws.send_json({"type": "preset", "action": "delete", "name": "my stripes"})
+        assert all(p["builtin"] for p in recv_json(ws, "meta")["presets"])

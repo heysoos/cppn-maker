@@ -160,6 +160,9 @@ export type Command =
   | { op: "move_layer"; id: string; index: number }
   | { op: "set_canvas"; props: Partial<Canvas> };
 
+/** A saved network recipe: everything but the seed. Built-in ones only set the shape. */
+export type Preset = { name: string; builtin: boolean; net: Partial<Omit<NetworkSpec, "seed" | "image_inputs">> };
+
 export type UndoInfo = { canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null };
 export type ProjectInfo = { path: string | null; name: string; dirty: boolean };
 
@@ -177,13 +180,13 @@ export type StateMessage = {
 
 export type ServerMessage =
   | StateMessage
-  | { type: "meta"; presets: Record<string, number[]>; blendModes: string[]; train?: { style: boolean; text: boolean } }
+  | { type: "meta"; presets: Preset[]; blendModes: string[]; train?: { style: boolean; text: boolean } }
   | ({ type: "train_status"; history: HistoryRow[]; reset: boolean } & Partial<TrainStatus>)
   | { type: "keys"; renderKeys: Record<string, string>; maskKeys: Record<string, string | null> }
   | { type: "error"; message: string; ack?: number }
   | { type: "picked"; purpose: string; req: number | null; path: string | null }
   | { type: "render_none"; layer: string; kind: "layer" | "mask" | "thumb"; req: number }
-  | { type: "variations"; layer: string; mode: "seed" | "z"; req: number; items: { seed: number; z: number[] }[] }
+  | { type: "variations"; layer: string; mode: "seed" | "z" | "preset"; req: number; items: { seed: number; z: number[] }[]; names?: string[] }
   | { type: "export_progress"; stage: "image" | "layers"; done: number; total: number }
   | { type: "export_done"; path: string }
   | { type: "export_cancelled" };

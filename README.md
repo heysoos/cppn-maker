@@ -38,8 +38,12 @@ only starts the engine. The engine answers this computer only.
 - **Layers** (right, top): add CPPN or image layers, drag to reorder, double-click to rename, set
   blend mode and opacity. These, masks, colour adjustments and moving a layer never re-render the
   network; the picture is recomposited on the GPU from what is already rendered.
-- **Network** tab: seed, zoom, layer widths, activation, Fourier features, inputs, colour output,
-  latent sliders, and a grid of variations to pick from.
+- **Network** tab: every value is a one-line meter: drag the row to change it (Shift for fine),
+  click the number to type, right-click to reset, Alt-click to lock. **Randomize** rolls seed,
+  shape, inputs, zoom and latent in one undo step and leaves locked settings alone; each section
+  has its own dice. **Inputs** are up to eight formulas over `x y r a` (the website's expression
+  language) with thumbnails. **Presets** are pictures of this layer in each preset's network; save
+  your own. The layer stack shows what goes in, one width meter per layer, and what comes out.
 - **Layer** tab: position, colour adjustments, and a mask imported from a greyscale image or a
   PNG/TIFF with transparency.
 - **Train** tab: add objectives (match an image by colour, brightness or structure; match a style

@@ -7,9 +7,10 @@ import { chooseImage } from "../net/socket";
 import { DEFAULT_NET, type Command, type CPPNLayer, type GradientStop } from "../protocol";
 import { randomLatent, randomWidths } from "../randomize";
 import { newGestureId, useApp } from "../state/store";
-import { Button, IconButton, LockButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
+import { Button, IconButton, LockButton, NumberField, Section, Segmented, Slider, Toggle } from "./controls";
 import { DiceIcon, TrashIcon } from "./icons";
 import { InputsEditor, rollInputs } from "./InputsEditor";
+import { PresetGrid } from "./PresetGrid";
 import { ShapeRows } from "./ShapeRows";
 import { Variations } from "./Variations";
 
@@ -19,12 +20,10 @@ const newSeed = () => Math.floor(Math.random() * 1_000_000);
 
 export function NetworkTab({ layer }: { layer: CPPNLayer }) {
   const sendCmd = useApp((s) => s.sendCmd);
-  const presets = useApp((s) => s.presets);
   const [showVariations, setShowVariations] = useState(false);
   const net = layer.net;
   const id = layer.id;
   const set = (props: NetProps, gesture?: string) => sendCmd({ op: "set_net", id, props }, gesture);
-  const presetName = Object.keys(presets).find((name) => presets[name].join() === net.widths.join()) ?? "custom";
 
   /** Changes that rebuild the network throw away training: ask first when there is some. */
   const mayRestart = async () =>
@@ -127,7 +126,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
           </div>
         }
       >
-        <Select label="Preset" value={presetName} options={[...Object.keys(presets), ...(presetName === "custom" ? ["custom"] : [])]} onChange={(name) => presets[name] && void restart({ widths: presets[name] })} />
+        <PresetGrid layer={layer} onApply={(props) => void restart(props)} />
         <ShapeRows layer={layer} onWidths={(widths) => void restart({ widths })} />
         <Segmented
           label="Activation"

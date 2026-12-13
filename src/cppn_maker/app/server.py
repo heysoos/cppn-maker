@@ -39,6 +39,7 @@ from ..render.bench import DEFAULT_MADS_PER_SEC, app_home, load_calibration, px_
 from ..render.layer import RenderCancelled, RenderContext, render_layer, render_mask
 from ..render.progressive import render_progressive
 from . import dialogs
+from .presets import PRESET_FIELDS, PresetError, PresetStore
 from .session import CommandError, Session, mask_key
 from ..train.losses import vgg_weights_present
 from .worker import BACKGROUND, FAST, RENDER, Worker
@@ -111,12 +112,17 @@ class Engine:
         self.export_cancel = threading.Event()
         self.last_render_ms = 0.0
         self._dialogs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cppn-dialog")
+        self.presets = PresetStore(session.home)
         self.train_conn: Connection | None = None
         self._train_ticking = False
         self._train_sent = 0  # history rows already sent to train_conn
         self._train_reported = 0.0
 
     # --------------------------------------------------------------- helpers
+
+    def _meta(self) -> dict:
+        train = {"style": vgg_weights_present(), "text": False}
+        return {"type": "meta", "presets": self.presets.list(), "blendModes": list(BLEND_MODE_NAMES), "train": train}
 
     def _state(self, conn: Connection, **extra) -> dict:
         """The whole state, stamped with the newest edit of this client's it includes, so the client
@@ -156,8 +162,7 @@ class Engine:
         s = self.session
         if kind == "hello":
             conn.last_seq = int(msg.get("seq", 0))
-            meta = {"presets": PRESETS, "blendModes": list(BLEND_MODE_NAMES), "train": {"style": vgg_weights_present(), "text": False}}
-            conn.send({"type": "meta", **meta})
+            conn.send(self._meta())
             self._run(conn, lambda: None)
             self.train_conn = conn  # a reopened window takes over the training reports
             self.worker.submit(lambda: self._train_status(reset=True), priority=FAST)
@@ -182,6 +187,18 @@ class Engine:
             self._run(conn, lambda: s.save(Path(msg["path"]) if msg.get("path") else None) and None)
         elif kind == "recover":
             self._run(conn, lambda: s.recover(bool(msg.get("accept"))))
+        elif kind == "preset":
+            try:
+                if msg["action"] == "save":
+                    layer = self._layer(msg["layer"])
+                    if not isinstance(layer, CPPNLayer):
+                        raise PresetError("select a CPPN layer to save its network as a preset")
+                    self.presets.save(msg["name"], layer.net)
+                else:
+                    self.presets.delete(msg["name"])
+            except (PresetError, OSError) as e:
+                conn.send({"type": "error", "message": str(e)})
+            conn.send(self._meta())
         elif kind == "train":
             self._train(conn, msg)
         elif kind == "render":
@@ -348,7 +365,7 @@ class Engine:
     def _variations(self, conn: Connection, msg: dict) -> None:
         layer_id, mode, req = msg["layer"], msg["mode"], msg["req"]
         count, size = int(msg.get("count", 9)), int(msg.get("size", 96))
-        slot = (layer_id, "variations")
+        slot = (layer_id, "presets" if mode == "preset" else "variations")
         self.latest[slot] = req
 
         def job():
@@ -360,7 +377,18 @@ class Engine:
             scale = size / max(canvas.width_px, canvas.height_px)
             region = canvas_region(canvas, max(1, round(canvas.width_px * scale)), max(1, round(canvas.height_px * scale)))
             candidates = []
-            for _ in range(count):
+            names = [p["name"] for p in self.presets.list()] if mode == "preset" else []
+            for preset in self.presets.list() if mode == "preset" else []:
+                # this layer's seed and latent, in each preset's network
+                candidate = copy.deepcopy(layer)
+                candidate.id = f"variation-{secrets.token_hex(4)}"
+                for key, value in preset["net"].items():
+                    if key in PRESET_FIELDS:
+                        setattr(candidate.net, key, [tuple(stop) for stop in value] if key == "gradient" else value)
+                if len(candidate.z) != candidate.net.z_dim:
+                    candidate.z = seeded_z(candidate.net.seed, candidate.net.z_dim)
+                candidates.append(candidate)
+            for _ in range(0 if mode == "preset" else count):
                 candidate = copy.deepcopy(layer)
                 if mode == "seed":
                     candidate.id = f"variation-{secrets.token_hex(4)}"
@@ -377,14 +405,22 @@ class Engine:
                     "mode": mode,
                     "req": req,
                     "items": [{"seed": c.net.seed, "z": c.z} for c in candidates],
+                    "names": names,
                 }
             )
             # seed candidates need their own throwaway weights; z candidates reuse the layer's
             scratch = RenderContext(s.ctx.device, s.ctx.assets, NetRegistry(s.ctx.device), s.ctx.chunk_px)
             try:
                 for index, candidate in enumerate(candidates):
-                    ctx = scratch if mode == "seed" else s.ctx
-                    rgba = render_layer(candidate, canvas, region, ctx, lambda: self.latest.get(slot) != req)
+                    ctx = s.ctx if mode == "z" else scratch
+                    try:
+                        rgba = render_layer(candidate, canvas, region, ctx, lambda: self.latest.get(slot) != req)
+                    except RenderCancelled:
+                        raise
+                    except Exception:
+                        if mode != "preset":
+                            raise
+                        continue  # a saved preset this version cannot build: leave its tile empty
                     head = {"kind": "variation", "layer": layer_id, "req": req, "index": index, "width": region.width, "height": region.height, "final": True}
                     conn.send(encode_frame(head, _to_bytes(rgba)))
             except RenderCancelled:

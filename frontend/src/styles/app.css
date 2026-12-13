@@ -1378,3 +1378,75 @@ input[type="range"]::-moz-range-thumb {
   min-height: 0;
   gap: var(--s-1);
 }
+
+.presets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.preset {
+  position: relative;
+  min-width: 0;
+}
+
+.preset-tile {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  background: var(--c-field);
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-1);
+  overflow: hidden;
+  color: var(--c-ink-dim);
+  cursor: pointer;
+}
+
+.preset-tile canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.preset-tile span {
+  padding: 1px 3px 2px;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.preset-tile:hover,
+.preset[data-current] .preset-tile {
+  border-color: var(--c-accent);
+  color: var(--c-ink);
+}
+
+.preset-delete {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  background: var(--c-scrim);
+  border: 0;
+  border-radius: 50%;
+  color: var(--c-ink);
+  line-height: 14px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.preset:hover .preset-delete,
+.preset-delete:focus-visible {
+  opacity: 1;
+}

@@ -1,7 +1,7 @@
 // The UI's view of the session. The engine owns the document; edits are applied here first
 // (optimistically) and then reconciled with the engine's reply.
 import { create } from "zustand";
-import type { Command, Doc, HistoryRow, Layer, ProjectInfo, ServerMessage, StateMessage, TrainStatus, UndoInfo } from "../protocol";
+import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, ServerMessage, StateMessage, TrainStatus, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
 
 export type Tool = "move" | "rotate" | "scale" | "hand";
@@ -26,7 +26,7 @@ export type AppState = {
   undo: UndoInfo;
   project: ProjectInfo;
   recovery: { name: string; savedAt: string } | null;
-  presets: Record<string, number[]>;
+  presets: Preset[];
   blendModes: string[];
   training: TrainStatus | null;
   trainHistory: HistoryRow[];
@@ -101,7 +101,7 @@ export const useApp = create<AppState>()((set, get) => ({
   undo: EMPTY_UNDO,
   project: { path: null, name: "Untitled", dirty: false },
   recovery: null,
-  presets: {},
+  presets: [],
   blendModes: [],
   training: null,
   trainHistory: [],
