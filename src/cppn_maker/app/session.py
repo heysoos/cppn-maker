@@ -555,7 +555,7 @@ class Session:
             # not reach the stroke: redraw it, as it looks now, on a raster covering the canvas.
             width, height = brush.blank_size(aspect)
             if mask is None:
-                grey, linked, fill = np.full((height, width), 255, np.uint8), False, 1.0
+                grey, linked, fill = np.full((height, width), 255, np.uint8), True, 1.0  # a new mask moves with its layer
             else:
                 with torch.no_grad():
                     shown = render_mask(layer, doc.canvas, canvas_region(doc.canvas, width, height), self.ctx)

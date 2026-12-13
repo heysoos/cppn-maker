@@ -72,6 +72,8 @@ function SweepButton({ layer, prop, title, children }: { layer: Layer; prop: "vi
   );
 }
 
+const KIND_LABEL = { target: "Target", cppn: "CPPN", paint: "Paint", image: "Image" } as const;
+
 /** The right-click menu of a layer row. */
 function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; at: { x: number; y: number }; onClose: () => void }) {
   const sendCmd = useApp((s) => s.sendCmd);
@@ -148,6 +150,8 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
   const [renaming, setRenaming] = useState(false);
   const [dropTarget, setDropTarget] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  // what the layer is, shown as a coloured tag and stripe: a target is told apart from the artwork at a glance
+  const kind = layer.target ? "target" : layer.kind === "cppn" ? "cppn" : layer.paint ? "paint" : "image";
 
   return (
     <li
@@ -156,6 +160,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       data-main={main || undefined}
       data-hidden={!layer.visible || undefined}
       data-target={layer.target || undefined}
+      data-kind={kind}
       data-clip={layer.clip || undefined}
       title={layer.clip ? "Clipped to the layer below: it shows only where that layer does. Alt-click to release it." : "Right-click for masks and paint layers. Alt-click clips this layer to the one below, so it shows only where that layer does."}
       onClick={(e) => {
@@ -225,8 +230,10 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
           </span>
         )}
         <span className="layer-meta">
-          {layer.clip ? "↳ clipped · " : ""}
-          {pretty(layer.blend)}, {Math.round(layer.opacity * 100)}%
+          <span className="layer-kind" data-kind={kind}>
+            {KIND_LABEL[kind]}
+          </span>
+          {layer.clip ? " ↳ clipped ·" : ""} {pretty(layer.blend)}, {Math.round(layer.opacity * 100)}%
         </span>
       </div>
       {layer.mask && (
@@ -299,14 +306,14 @@ export function LayersPanel() {
       </header>
 
       {doc.layers.some((l) => l.target) && (
-        <div className="target-view" title="Target layers are what other layers are trained toward. They are never part of the exported picture.">
+        <div className="target-view" title="Artwork is every layer that is not a target: the CPPN, image and paint layers that make the exported image. Targets are what CPPN layers are trained toward; they are never exported.">
           <Segmented
             label="Show"
             value={targetView}
             options={[
-              { value: "picture", label: "Picture" },
+              { value: "picture", label: "Artwork" },
               { value: "both", label: "Both" },
-              { value: "target", label: "Target" },
+              { value: "target", label: "Targets" },
             ]}
             onChange={setTargetView}
           />

@@ -45,6 +45,7 @@ function Toolbar() {
 // The side panel can be made wider, and the split between the layer list and the settings below
 // it moved; both are remembered. Double-click a divider to put it back.
 const LAYOUT_KEY = "cppn-maker.layout";
+const MIN_PANEL = 320; // narrower than this the controls no longer fit
 const LAYOUT_VARS = { width: "--panel-width", layers: "--layers-height" } as const;
 
 function applyLayout(layout: Partial<Record<"width" | "layers", number>>): void {
@@ -81,7 +82,7 @@ function Splitter({ kind }: { kind: "width" | "layers" }) {
         const side = handle.closest(".side")!.getBoundingClientRect();
         handle.setPointerCapture(e.pointerId);
         const move = (ev: PointerEvent) => {
-          if (kind === "width") save(Math.round(Math.min(Math.max(window.innerWidth - ev.clientX, 280), Math.max(280, window.innerWidth - 360))));
+          if (kind === "width") save(Math.round(Math.min(Math.max(window.innerWidth - ev.clientX, MIN_PANEL), Math.max(MIN_PANEL, window.innerWidth - 360))));
           else save(Math.round(Math.min(Math.max(ev.clientY - side.top, 90), side.height - 180)));
         };
         const up = () => {

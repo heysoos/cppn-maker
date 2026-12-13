@@ -241,6 +241,10 @@ export function CanvasView() {
         canvas.height = Math.max(1, Math.round(rect.height * dpr));
       }
       useApp.getState().setViewSize(rect.width, rect.height);
+      // Setting a canvas's size clears it. Draw again now, before the browser shows the frame, or
+      // dragging a divider flashes the cleared canvas.
+      dirty = true;
+      paint();
     };
     const observer = new ResizeObserver(resize);
     observer.observe(wrap);

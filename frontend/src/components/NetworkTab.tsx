@@ -80,7 +80,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section
-        title="Picture"
+        title="Pattern"
         actions={
           <div className="row">
             <Button onClick={() => void randomize()} title="New seed, shape, inputs, zoom and latent. Locked settings stay as they are.">

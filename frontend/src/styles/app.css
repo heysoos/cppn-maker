@@ -1740,3 +1740,72 @@ input[type="range"]::-moz-range-thumb {
 .original-text .hint {
   margin: 0;
 }
+
+/* ------------------------------------------- shrinking gracefully, layer kinds */
+
+/* A narrow side panel squeezes its contents instead of pushing them, and the scrollbar, off screen. */
+.side > *,
+.properties > *,
+.section,
+.section > * {
+  min-width: 0;
+}
+
+.tab-body {
+  overflow-x: hidden;
+}
+
+.tab-body .row {
+  flex-wrap: wrap;
+}
+
+.panel-head {
+  gap: var(--s-2);
+}
+
+.panel-head h2 {
+  flex: none;
+}
+
+/* What each layer is: a tag in its own colour, and the same colour down the row's left edge. */
+.layer-row {
+  --kind: var(--c-series-2);
+  border-left-width: 3px;
+  border-left-color: color-mix(in srgb, var(--kind) 55%, transparent);
+}
+
+.layer-row[data-kind="cppn"] {
+  --kind: var(--c-series-2);
+}
+
+.layer-row[data-kind="image"] {
+  --kind: var(--c-series-3);
+}
+
+.layer-row[data-kind="paint"] {
+  --kind: var(--c-series-5);
+}
+
+.layer-row[data-kind="target"] {
+  --kind: var(--c-series-4);
+  background: color-mix(in srgb, var(--kind) 9%, transparent);
+}
+
+.layer-row[data-selected],
+.layer-row[data-selected]:not([data-main]) {
+  border-left-color: var(--kind);
+}
+
+.layer-kind {
+  display: inline-block;
+  padding: 0 5px;
+  margin-right: 2px;
+  border-radius: var(--r-1);
+  background: color-mix(in srgb, var(--kind) 22%, transparent);
+  color: var(--kind);
+  font-weight: var(--fw-strong);
+}
+
+.layer-row[data-target] .layer-name::after {
+  content: none;
+}

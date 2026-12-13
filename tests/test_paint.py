@@ -53,7 +53,7 @@ def test_painting_on_a_layer_without_a_mask_gives_it_one_and_hides_the_stroke(se
     alpha = _alpha(session)
     assert float(alpha[H // 2, W // 2]) < 0.02 and float(alpha[2, W // 2]) > 0.98 and float(alpha[H // 2, 1]) > 0.98
     mask = session.doc.layers[0].mask
-    assert mask is not None and not mask.linked and not mask.invert and session.state()["undo"]["undoLabel"] == "Paint mask"
+    assert mask is not None and mask.linked and not mask.invert and session.state()["undo"]["undoLabel"] == "Paint mask"  # it moves with its layer
 
     _stroke(session, layer_id, [[0.0, 0.0]], erase=False)  # paint the middle back in
     assert float(_alpha(session)[H // 2, W // 2]) > 0.98 and float(_alpha(session)[H // 2, W // 2 - 12]) < 0.02
@@ -188,6 +188,11 @@ def test_linking_a_mask_to_its_layer_leaves_it_where_it_is(session):
     _moved(session, layer_id)  # the layer was moved long before the mask was drawn
     _stroke(session, layer_id, [[-0.6, 0.1], [0.4, 0.3]])
     drawn = _alpha(session)
+    session.apply({"op": "set_mask_props", "id": layer_id, "props": {"linked": False}})  # pinned to the canvas instead
+    assert not session.doc.layers[0].mask.linked and torch.allclose(_alpha(session), drawn, atol=0.03)  # no jump
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 0.7}}})
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 0.5}}})
+    assert torch.allclose(_alpha(session), drawn, atol=0.03)  # the layer moved under it and back; the mask stayed
     session.apply({"op": "set_mask_props", "id": layer_id, "props": {"linked": True}})
     assert session.doc.layers[0].mask.linked and torch.allclose(_alpha(session), drawn, atol=0.03)  # no jump
 
@@ -240,7 +245,8 @@ def _arranged(session):
     Image.fromarray((np.stack([x / 2, y, 1 - y], -1) * 255).astype(np.uint8)).save(buf, format="PNG")
     photo = session.apply({"op": "add_image", "asset": session.import_asset(buf.getvalue(), "wide.png")["id"]})
     session.apply({"op": "set_layer", "id": photo, "props": {"opacity": 0.7, "transform": {"tx": 0.6, "ty": -0.4, "scale": 0.5}}})
-    _stroke(session, photo, [[0.6, -0.4]], size=0.3)  # an unlinked mask on the photo
+    _stroke(session, photo, [[0.6, -0.4]], size=0.3)
+    session.apply({"op": "set_mask_props", "id": photo, "props": {"linked": False}})  # a mask pinned to the canvas, on the photo
     paint = session.apply({"op": "add_paint"})
     session.apply({"op": "paint", "id": paint, "on": "layer", "points": [[-1.0, 0.7], [1.0, 0.6]], "size": 0.2, "feather": 0.5, "opacity": 1, "erase": False, "colour": "#20c0ff"})
 

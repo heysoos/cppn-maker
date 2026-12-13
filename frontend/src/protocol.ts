@@ -149,7 +149,7 @@ export type TrainStatus = {
 };
 
 export type CPPNLayer = LayerBase & { kind: "cppn"; net: NetworkSpec; z: number[]; train: TrainSpec | null; trained_steps: number };
-export type ImageLayer = LayerBase & { kind: "image"; asset: string };
+export type ImageLayer = LayerBase & { kind: "image"; asset: string; /** Made in the app to draw on. */ paint?: boolean };
 export type Layer = CPPNLayer | ImageLayer;
 
 export type Canvas = { width_px: number; height_px: number; dpi: number; background: string | null };
