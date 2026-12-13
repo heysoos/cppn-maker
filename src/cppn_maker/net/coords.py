@@ -86,3 +86,23 @@ def to_layer_space(xy: torch.Tensor, t: Transform) -> torch.Tensor:
         return torch.stack([x, y], dim=-1)
     c, s = math.cos(-t.rotation), math.sin(-t.rotation)
     return torch.stack([c * x - s * y, s * x + c * y], dim=-1)
+
+
+def local_affine(t: Transform) -> list[float]:
+    """The same mapping as to_layer_space, as [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f."""
+    c, s = math.cos(-t.rotation) / t.scale, math.sin(-t.rotation) / t.scale
+    return [c, s, -s, c, -(c * t.tx - s * t.ty), -(s * t.tx + c * t.ty)]
+
+
+def compose_affine(outer: list[float], inner: list[float]) -> list[float]:
+    """The affine that applies `inner` first, then `outer`."""
+    a1, b1, c1, d1, e1, f1 = outer
+    a2, b2, c2, d2, e2, f2 = inner
+    return [
+        a1 * a2 + c1 * b2,
+        b1 * a2 + d1 * b2,
+        a1 * c2 + c1 * d2,
+        b1 * c2 + d1 * d2,
+        a1 * e2 + c1 * f2 + e1,
+        b1 * e2 + d1 * f2 + f1,
+    ]

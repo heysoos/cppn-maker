@@ -79,3 +79,20 @@ def test_identity_transform_changes_nothing(device):
 def test_to_layer_space_keeps_grid_shape(device):
     g = region_grid(Region(-1, -1, 1, 1, 8, 6), device)
     assert to_layer_space(g, Transform(tx=0.3, rotation=0.4, scale=1.7)).shape == (6, 8, 2)
+
+
+def test_local_affine_matches_to_layer_space_and_composes():
+    from cppn_maker.net.coords import compose_affine, local_affine
+
+    t = Transform(tx=1.0, ty=0.0, rotation=math.pi / 2, scale=2.0)
+    a, b, c, d, e, f = local_affine(t)
+    x, y = 1.0, 2.0
+    assert (a * x + c * y + e, b * x + d * y + f) == pytest.approx((1.0, 0.0), abs=1e-9)
+    assert local_affine(Transform()) == pytest.approx([1, 0, 0, 1, 0, 0])
+
+    g = torch.tensor([[0.3, -0.7], [1.2, 0.4]], dtype=torch.float64)
+    u = Transform(tx=-0.2, ty=0.5, rotation=0.3, scale=0.7)
+    m = compose_affine(local_affine(u), local_affine(t))  # t first, then u
+    want = to_layer_space(to_layer_space(g, t), u)
+    got = torch.stack([m[0] * g[:, 0] + m[2] * g[:, 1] + m[4], m[1] * g[:, 0] + m[3] * g[:, 1] + m[5]], dim=1)
+    assert torch.allclose(got, want, atol=1e-9)

@@ -312,3 +312,33 @@ def test_an_unexpected_engine_failure_still_answers_the_client(served, monkeypat
         error = recv_json(ws, "error")
         assert error["ack"] == 3 and "kaboom" in error["message"]
         assert recv_json(ws, "state")["ack"] == 3  # the UI is never left waiting for an acknowledgement
+
+
+def test_hello_also_sends_app_metadata(served):
+    client, _, _ = served
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello"})
+        meta = recv_json(ws, "meta")
+    assert meta["presets"]["tiny"] == [512, 64, 3] and "luminosity" in meta["blendModes"]
+
+
+def test_frames_carry_the_transform_they_were_rendered_under(served):
+    client, session, _ = served
+    from cppn_maker.net.coords import compose_affine, local_affine
+
+    layer = session.doc.layers[0]
+    buf = io.BytesIO()
+    Image.new("L", (8, 8), 128).save(buf, format="PNG")
+    asset = client.post("/api/assets?name=mask.png", content=buf.getvalue()).json()
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_layer", "id": layer.id, "props": {"transform": {"tx": 0.3, "rotation": 0.2, "scale": 1.5}}}})
+        ws.send_json({"type": "cmd", "seq": 2, "cmd": {"op": "set_mask", "id": layer.id, "mask": {"asset": asset["id"], "linked": True, "transform": {"ty": 0.1}}}})
+        recv_json(ws, "state")
+        recv_json(ws, "state")
+        ws.send_json({"type": "render", "layer": layer.id, "kind": "layer", "region": REGION, "req": 1})
+        _, header, _ = recv(ws)
+        current = session.doc.layers[0]
+        assert header["toLocal"] == pytest.approx(local_affine(current.transform))
+        ws.send_json({"type": "render", "layer": layer.id, "kind": "mask", "region": REGION, "req": 2})
+        _, header, _ = recv(ws)
+        assert header["toLocal"] == pytest.approx(compose_affine(local_affine(current.mask.transform), local_affine(current.transform)))

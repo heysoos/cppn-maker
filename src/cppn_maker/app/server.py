@@ -24,12 +24,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from ..composite.compositor import composite_region
-from ..document.model import CPPNLayer
+from ..document.model import BLEND_MODE_NAMES, CPPNLayer
 from ..document.serialize import DocumentError
 from ..export.export import export_document, export_layers
 from ..export.options import ExportCancelled, ExportOptions
-from ..net.coords import Region, canvas_region
+from ..net.coords import Region, canvas_region, compose_affine, local_affine
 from ..net.cppn import NetRegistry, seeded_z
+from ..net.presets import PRESETS
 from ..project.file import ProjectError
 from ..render.bench import DEFAULT_MADS_PER_SEC, app_home, load_calibration, px_per_sec
 from ..render.layer import RenderCancelled, RenderContext, render_layer, render_mask
@@ -143,6 +144,7 @@ class Engine:
         kind = msg.get("type")
         s = self.session
         if kind == "hello":
+            conn.send({"type": "meta", "presets": PRESETS, "blendModes": list(BLEND_MODE_NAMES)})
             conn.send(self._state())
         elif kind == "cmd":
 
@@ -210,10 +212,14 @@ class Engine:
                 if kind == "mask":
                     mask = render_mask(layer, s.doc.canvas, region, s.ctx)
                     if mask is not None:
-                        head = {**header, "key": mask_key(layer), "width": region.width, "height": region.height, "final": True}
+                        to_local = local_affine(layer.mask.transform)
+                        if layer.mask.linked:
+                            to_local = compose_affine(to_local, local_affine(layer.transform))
+                        head = {**header, "key": mask_key(layer), "width": region.width, "height": region.height, "final": True, "toLocal": to_local}
                         conn.send(encode_frame(head, _to_bytes(mask)))
                     return
                 key = s.state_key(layer)
+                header["toLocal"] = local_affine(layer.transform)  # lets the UI re-project this raster while the layer is dragged
                 if kind == "thumb":
                     passes = iter([render_layer(layer, s.doc.canvas, region, s.ctx, should_cancel)])
                 else:
