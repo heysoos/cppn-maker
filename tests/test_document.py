@@ -93,6 +93,8 @@ def test_blend_mode_names_are_the_seventeen_from_the_design():
         (lambda d: setattr(d.layers[0].net, "activation", "relu"), "activation"),
         (lambda d: setattr(d.layers[0].net, "output", "cmyk"), "output"),
         (lambda d: setattr(d.layers[0].net, "gradient", [(0.0, "#000000")]), "gradient"),
+        (lambda d: setattr(d.layers[0].net, "gradient", [(0.0, "#000000"), (1.0, "red")]), "gradient"),
+        (lambda d: setattr(d.canvas, "background", "#12345"), "background"),
         (lambda d: setattr(d.layers[0].net, "warps", [WarpSpec(source="q", fn="sin")]), "warp"),
         (lambda d: setattr(d.layers[0].net, "warps", [WarpSpec(source="x", fn="tan")]), "warp"),
         (lambda d: setattr(d.layers[0], "mask", Mask(asset="m", transform=Transform(scale=0.0))), "scale"),

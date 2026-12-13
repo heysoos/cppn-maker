@@ -1,0 +1,158 @@
+"""Render one layer over a region: straight-alpha RGBA, before mask, opacity and colour adjustments."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import torch
+
+from ..assets.sample import image_extent, sample_image
+from ..assets.store import AssetStore
+from ..color import parse_hex
+from ..document.model import Canvas, CPPNLayer, ImageLayer, Layer, NetworkSpec
+from ..net.coords import Region, pixel_size, region_grid, to_layer_space
+from ..net.cppn import NetRegistry
+
+MIN_CHUNK_PX = 4096
+
+
+@dataclass
+class RenderContext:
+    device: torch.device
+    assets: AssetStore
+    nets: NetRegistry
+    chunk_px: int = 262144  # pixels evaluated per network call; bounds VRAM
+
+
+class RenderCancelled(Exception):
+    pass
+
+
+def build_inputs(spec: NetworkSpec, lxy: torch.Tensor, ctx: RenderContext, canvas_aspect: float, px_size: float) -> torch.Tensor:
+    """Layer-space coords (N, 2) -> network inputs (N, n_inputs).
+
+    Column order: x, y, r (each if enabled), warps in list order, image inputs in list order.
+    """
+    p = spec.coord_scale * lxy
+    x, y = p[:, 0], p[:, 1]
+    r = torch.sqrt(x * x + y * y)
+    sources = {"x": x, "y": y, "r": r}
+    cols = [sources[k] for k, on in (("x", spec.use_x), ("y", spec.use_y), ("r", spec.use_r)) if on]
+
+    for warp in spec.warps:
+        src = sources[warp.source]
+        if warp.fn == "abs":
+            cols.append(src.abs())
+        elif warp.fn == "sin":
+            cols.append(torch.sin(warp.frequency * src))
+        else:
+            cols.append(torch.cos(warp.frequency * src))
+
+    for image_input in spec.image_inputs:
+        # Images are placed in unscaled layer space, like image layers, so they line up with the canvas.
+        sampled = sample_image(ctx.assets, image_input.asset, lxy.unsqueeze(0), canvas_aspect, px_size)[0]
+        hx, hy = image_extent(*ctx.assets.size(image_input.asset), canvas_aspect)
+        inside = (lxy[:, 0].abs() <= hx) & (lxy[:, 1].abs() <= hy)
+        grey = sampled[:, :3].mean(dim=1) - ctx.assets.mean_grey(image_input.asset)
+        cols.append(image_input.gain * grey * inside)
+
+    return torch.stack(cols, dim=1)
+
+
+def _hsv_to_rgb(hsv: torch.Tensor) -> torch.Tensor:
+    h6, s, v = hsv[:, 0] * 6.0, hsv[:, 1], hsv[:, 2]
+
+    def channel(n: float) -> torch.Tensor:
+        k = (n + h6) % 6.0
+        return v - v * s * torch.clamp(torch.minimum(torch.minimum(k, 4.0 - k), torch.ones_like(k)), min=0.0)
+
+    return torch.stack([channel(5.0), channel(3.0), channel(1.0)], dim=1)
+
+
+def _gradient(t: torch.Tensor, stops: list[tuple[float, str]]) -> torch.Tensor:
+    stops = sorted(stops, key=lambda stop: stop[0])
+    pos = torch.tensor([p for p, _ in stops], dtype=t.dtype, device=t.device)
+    cols = torch.tensor([parse_hex(c) for _, c in stops], dtype=t.dtype, device=t.device)
+    i = torch.searchsorted(pos, t.contiguous(), right=True).clamp(1, len(stops) - 1)
+    p0, p1 = pos[i - 1], pos[i]
+    w = ((t - p0) / (p1 - p0).clamp_min(1e-12)).clamp(0.0, 1.0)
+    return cols[i - 1] + (cols[i] - cols[i - 1]) * w.unsqueeze(1)
+
+
+def to_rgba(raw: torch.Tensor, spec: NetworkSpec) -> torch.Tensor:
+    """Network output (N, C) -> straight-alpha RGBA (N, 4)."""
+    if spec.output == "rgba":
+        return raw
+    if spec.output == "hsv":
+        rgb = _hsv_to_rgb(raw)
+    elif spec.output == "mono":
+        rgb = _gradient(raw[:, 0], spec.gradient)
+    else:
+        rgb = raw
+    return torch.cat([rgb, torch.ones_like(rgb[:, :1])], dim=1)
+
+
+def render_layer(
+    layer: Layer,
+    canvas: Canvas,
+    region: Region,
+    ctx: RenderContext,
+    should_cancel: Callable[[], bool] | None = None,
+) -> torch.Tensor:
+    """(H, W, 4) float32 in [0, 1]."""
+    lxy = to_layer_space(region_grid(region, ctx.device), layer.transform)
+    px = pixel_size(region) / layer.transform.scale
+    aspect = canvas.width_px / canvas.height_px
+
+    if isinstance(layer, ImageLayer):
+        return sample_image(ctx.assets, layer.asset, lxy, aspect, px)
+
+    assert isinstance(layer, CPPNLayer)
+    spec = layer.net
+    net = ctx.nets.get(layer)
+    z = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
+    flat = lxy.reshape(-1, 2)
+    n = flat.shape[0]
+    out = torch.empty(n, 4, dtype=torch.float32, device=ctx.device)
+
+    chunk, start = ctx.chunk_px, 0
+    with torch.inference_mode():
+        while start < n:
+            if should_cancel is not None and should_cancel():
+                raise RenderCancelled()
+            size = min(chunk, n - start)
+            try:
+                part = flat[start : start + size]
+                out[start : start + size] = to_rgba(net(build_inputs(spec, part, ctx, aspect, px), z), spec)
+            except torch.OutOfMemoryError:
+                # Another app (or a training run) may be holding VRAM: retry this chunk at half the size.
+                if ctx.device.type == "cuda":
+                    torch.cuda.empty_cache()
+                chunk = size // 2
+                if chunk < MIN_CHUNK_PX:
+                    raise
+                continue
+            start += size
+    return out.reshape(region.height, region.width, 4)
+
+
+def render_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext) -> torch.Tensor | None:
+    """(H, W) in [0, 1], or None when the layer has no mask."""
+    mask = layer.mask
+    if mask is None:
+        return None
+    xy = region_grid(region, ctx.device)
+    px = pixel_size(region) / mask.transform.scale
+    if mask.linked:
+        xy = to_layer_space(xy, layer.transform)
+        px /= layer.transform.scale
+    sampled = sample_image(ctx.assets, mask.asset, to_layer_space(xy, mask.transform), canvas.width_px / canvas.height_px, px)
+
+    grey = sampled[..., :3].mean(dim=-1)
+    if mask.channel == "alpha":
+        # A mask exported without an alpha channel is read as a greyscale mask instead.
+        value = sampled[..., 3] if ctx.assets.has_alpha(mask.asset) else grey
+    else:
+        value = grey * sampled[..., 3]
+    return 1.0 - value if mask.invert else value

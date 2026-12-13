@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 
+from ..color import parse_hex
 from .model import (
     BLEND_MODE_NAMES,
     Canvas,
@@ -124,6 +125,11 @@ def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
         fail(f"z has {len(z)} values but z_dim is {spec.z_dim}")
     if len(spec.gradient) < 2:
         fail("gradient needs at least 2 stops")
+    for _, colour in spec.gradient:
+        try:
+            parse_hex(colour)
+        except ValueError as e:
+            fail(f"gradient {e}")
 
 
 def validate(doc: Document) -> None:
@@ -132,6 +138,11 @@ def validate(doc: Document) -> None:
         raise DocumentError("canvas width and height must be at least 1 pixel")
     if doc.canvas.dpi <= 0:
         raise DocumentError("canvas dpi must be greater than 0")
+    if doc.canvas.background is not None:
+        try:
+            parse_hex(doc.canvas.background)
+        except ValueError as e:
+            raise DocumentError(f"canvas background {e}") from e
 
     seen: set[str] = set()
     for layer in doc.layers:
