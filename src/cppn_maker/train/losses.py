@@ -1,0 +1,163 @@
+"""Training losses. Images are (H, W, 3) in [0, 1]; `weight` is an optional (H, W) map of how much each pixel counts."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from ..assets.store import AssetStore
+
+VGG_URL = "https://download.pytorch.org/models/vgg19-dcbb9e9d.pth"
+VGG_CFG = [64, 64, "M", 128, 128, "M", 256, 256, 256, 256, "M", 512, 512, 512, 512, "M", 512, 512, 512, 512, "M"]
+STYLE_TAPS = (1, 6, 11, 20, 29)  # relu1_1, relu2_1, relu3_1, relu4_1, relu5_1 in torchvision's vgg19.features
+
+
+def fit_target(store: AssetStore, asset: str, width: int, height: int, fit: str, device) -> torch.Tensor:
+    """The image fitted to a width x height canvas as (H, W, 4); alpha is 0 where "contain" leaves bars."""
+    arr = store.image(asset)
+    scale = float(np.iinfo(arr.dtype).max) if np.issubdtype(arr.dtype, np.integer) else 1.0
+    img = torch.from_numpy(arr.astype(np.float32) / scale).to(device).permute(2, 0, 1).unsqueeze(0)
+    ih, iw = img.shape[2:]
+    if fit == "stretch":
+        return _resize(img, height, width)[0].permute(1, 2, 0)
+    k = max(width / iw, height / ih) if fit == "cover" else min(width / iw, height / ih)
+    w, h = max(1, round(iw * k)), max(1, round(ih * k))
+    small = _resize(img, h, w)
+    out = torch.zeros(1, 4, height, width, device=device)
+    # centre: crop what overflows (cover) or pad what is missing (contain)
+    sx, sy, dx, dy = max(0, (w - width) // 2), max(0, (h - height) // 2), max(0, (width - w) // 2), max(0, (height - h) // 2)
+    cw, ch = min(w, width), min(h, height)
+    out[:, :, dy : dy + ch, dx : dx + cw] = small[:, :, sy : sy + ch, sx : sx + cw]
+    return out[0].permute(1, 2, 0)
+
+
+def _resize(img: torch.Tensor, height: int, width: int) -> torch.Tensor:
+    return F.interpolate(img, size=(height, width), mode="bilinear", antialias=True, align_corners=False).clamp(0, 1)
+
+
+def _mean(values: torch.Tensor, weight: torch.Tensor | None) -> torch.Tensor:
+    if weight is None:
+        return values.mean()
+    while weight.dim() < values.dim():
+        weight = weight.unsqueeze(-1)
+    return (values * weight).sum() / (weight.expand_as(values).sum() + 1e-8)
+
+
+def _standardise(x: torch.Tensor) -> torch.Tensor:
+    return (x - x.mean()) / (x.std() + 1e-6)
+
+
+def luma(img: torch.Tensor) -> torch.Tensor:
+    return img.mean(dim=-1)
+
+
+def ssim(a: torch.Tensor, b: torch.Tensor, weight: torch.Tensor | None = None) -> torch.Tensor:
+    """Structural similarity of two (H, W) images in [0, 1], 11-pixel gaussian window."""
+    x = torch.arange(11, dtype=a.dtype, device=a.device) - 5
+    g = torch.exp(-(x**2) / (2 * 1.5**2))
+    window = (g[:, None] * g[None, :] / g.sum() ** 2)[None, None]
+
+    def blur(t):
+        return F.conv2d(t[None, None], window, padding=5)[0, 0]
+
+    mu_a, mu_b = blur(a), blur(b)
+    var_a, var_b, cov = blur(a * a) - mu_a**2, blur(b * b) - mu_b**2, blur(a * b) - mu_a * mu_b
+    c1, c2 = 0.01**2, 0.03**2
+    score = ((2 * mu_a * mu_b + c1) * (2 * cov + c2)) / ((mu_a**2 + mu_b**2 + c1) * (var_a + var_b + c2))
+    return _mean(score, weight)
+
+
+def image_loss(out, target, metric: str = "mse", match_contrast: bool = False, weight=None) -> torch.Tensor:
+    if metric == "ssim":
+        return 1.0 - ssim(luma(out), luma(target), weight)
+    if metric == "luma":
+        out, target = luma(out), luma(target)
+    if match_contrast:
+        out, target = _standardise(out), _standardise(target)
+    return _mean((out - target) ** 2, weight)
+
+
+def radial_spectrum(img: torch.Tensor, bins: int = 48) -> torch.Tensor:
+    """Log power of the luminance by spatial frequency (DC dropped, mean removed), so only its shape counts."""
+    y = luma(img)
+    h, w = y.shape
+    power = torch.fft.fftshift(torch.fft.fft2(y - y.mean()).abs() ** 2)
+    fy = torch.arange(h, device=y.device) - h // 2
+    fx = torch.arange(w, device=y.device) - w // 2
+    r = torch.sqrt((fy[:, None] / h) ** 2 + (fx[None, :] / w) ** 2)
+    idx = (r / 0.5 * bins).long().clamp(max=bins)  # frequencies past Nyquist on the diagonal share the last bin
+    sums = torch.zeros(bins + 1, device=y.device, dtype=y.dtype).scatter_add(0, idx.flatten(), power.flatten())
+    counts = torch.zeros(bins + 1, device=y.device, dtype=y.dtype).scatter_add(0, idx.flatten(), torch.ones_like(power).flatten())
+    spec = torch.log(sums[1:bins] / counts[1:bins].clamp_min(1) + 1e-12)
+    return spec - spec.mean()
+
+
+def slope_spectrum(beta: float, bins: int = 48, device=None) -> torch.Tensor:
+    """The spectrum of 1/f^beta noise, in the same form as `radial_spectrum`."""
+    f = (torch.arange(1, bins, device=device, dtype=torch.float32) + 0.5) / bins * 0.5
+    spec = -beta * torch.log(f)
+    return spec - spec.mean()
+
+
+def spectral_loss(out: torch.Tensor, target_spectrum: torch.Tensor) -> torch.Tensor:
+    return ((radial_spectrum(out, target_spectrum.numel() + 1) - target_spectrum) ** 2).mean()
+
+
+class VGGFeatures(nn.Module):
+    """VGG19's convolutional stack, returning the activations style transfer uses."""
+
+    def __init__(self):
+        super().__init__()
+        layers, c = [], 3
+        for v in VGG_CFG:
+            if v == "M":
+                layers.append(nn.MaxPool2d(2, 2))
+            else:
+                layers += [nn.Conv2d(c, v, 3, padding=1), nn.ReLU(inplace=False)]
+                c = v
+        self.features = nn.Sequential(*layers[: STYLE_TAPS[-1] + 1])
+        self.register_buffer("mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1))
+        self.register_buffer("std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
+
+    def forward(self, img: torch.Tensor) -> list[torch.Tensor]:
+        x = (img.permute(2, 0, 1).unsqueeze(0) - self.mean) / self.std
+        taps = []
+        for i, layer in enumerate(self.features):
+            x = layer(x)
+            if i in STYLE_TAPS:
+                taps.append(x)
+        return taps
+
+
+def vgg_weights_present() -> bool:
+    from pathlib import Path
+
+    return (Path(torch.hub.get_dir()) / "checkpoints" / "vgg19-dcbb9e9d.pth").is_file()
+
+
+def load_vgg(device) -> VGGFeatures:
+    """Uses the copy in torch's cache; downloads it (548 MB) the first time if it is not there."""
+    net = VGGFeatures()
+    state = torch.hub.load_state_dict_from_url(VGG_URL, map_location="cpu", progress=False)
+    net.load_state_dict({k: v for k, v in state.items() if k.startswith("features.")}, strict=True)
+    for p in net.parameters():
+        p.requires_grad_(False)
+    return net.eval().to(device)
+
+
+def gram(features: torch.Tensor) -> torch.Tensor:
+    _, c, h, w = features.shape
+    f = features.reshape(c, h * w)
+    return f @ f.T / (c * h * w)
+
+
+def style_loss(features: list[torch.Tensor], target_grams: list[torch.Tensor], weights: list[float]) -> torch.Tensor:
+    total = features[0].new_zeros(())
+    for f, g, w in zip(features, target_grams, weights):
+        if w > 0:
+            total = total + w * ((gram(f) - g) ** 2).sum() * 1e3
+    return total

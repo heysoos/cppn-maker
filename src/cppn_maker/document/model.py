@@ -106,6 +106,46 @@ class NetworkSpec:
 
 
 @dataclass(kw_only=True)
+class Objective:
+    """One term of a training loss. Fields that do not apply to its kind are ignored."""
+
+    id: str
+    kind: str  # "image" | "style" | "spectral" | "text"
+    weight: float = 1.0
+    enabled: bool = True
+    asset: str | None = None  # target, style or spectral reference image
+    fit: str = "cover"  # how the image is fitted to the canvas: "cover" | "contain" | "stretch"
+    metric: str = "mse"  # image: "mse" | "luma" | "ssim"
+    match_contrast: bool = False  # image: standardise output and target before comparing
+    style_weights: list[float] = field(default_factory=lambda: [1.0, 1.0, 1.0, 1.0, 1.0])  # relu1_1 .. relu5_1
+    spectrum: str = "image"  # spectral: match the reference image, or a 1/f^beta "slope"
+    beta: float = 2.0
+    prompt: str = ""
+    z_batch: int = 1  # text: latent samples per step
+    novelty: float = 0.0  # text: push those samples apart
+
+
+@dataclass(kw_only=True)
+class TrainSpec:
+    objectives: list[Objective] = field(default_factory=list)
+    optimizer: str = "adam"  # "adam" | "sgd"
+    lr: float = 1e-3
+    lr_decay: float = 1.0  # the learning rate is multiplied by this every decay_every steps
+    decay_every: int = 1000
+    grad_norm: bool = False
+    resolution: int = 256  # long side of the training grid, in pixels
+    z_noise: float = 0.0
+    coord_noise: float = 0.0  # in training pixels
+    trainable: str = "all"  # "all" | "freeze_readout"
+    freeze_fraction: float = 0.0  # random fraction of hidden layers that stay fixed
+    scope: str = "layer"  # the loss sees this layer alone, or the whole "composite"
+    mask_aware: bool = False
+    max_steps: int = 0  # 0 = until stopped
+    preview_every: int = 20
+    snapshot_every: int = 250
+
+
+@dataclass(kw_only=True)
 class CPPNLayer:
     id: str
     name: str
@@ -118,6 +158,8 @@ class CPPNLayer:
     transform: Transform = field(default_factory=Transform)
     mask: Mask | None = None
     adjust: ColorAdjust = field(default_factory=ColorAdjust)
+    train: TrainSpec | None = None
+    trained_steps: int = 0  # training steps behind the current weights; 0 = straight from the seed
 
 
 @dataclass(kw_only=True)

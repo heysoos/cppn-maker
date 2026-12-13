@@ -18,17 +18,25 @@ from .model import (
     Layer,
     Mask,
     NetworkSpec,
+    Objective,
+    TrainSpec,
     Transform,
     WarpSpec,
 )
 
-SCHEMA_VERSION = 1
+# 2: CPPN layers carry training settings (`train`) and `trained_steps`.
+SCHEMA_VERSION = 2
 
 ACTIVATIONS = ("tanh", "sine")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
 WARP_SOURCES = ("x", "y", "r")
 WARP_FNS = ("abs", "sin", "cos")
 MASK_CHANNELS = ("alpha", "luma")
+OBJECTIVE_KINDS = ("image", "style", "spectral", "text")
+IMAGE_METRICS = ("mse", "luma", "ssim")
+FITS = ("cover", "contain", "stretch")
+MAX_OBJECTIVES = 16
+TRAIN_RESOLUTION = (64, 512)
 
 
 class DocumentError(ValueError):
@@ -61,6 +69,12 @@ def _net(d: dict) -> NetworkSpec:
     )
 
 
+def train_spec(d: dict | None) -> TrainSpec | None:
+    if d is None:
+        return None
+    return TrainSpec(**{**d, "objectives": [Objective(**o) for o in d.get("objectives", [])]})
+
+
 def _layer(d: dict) -> Layer:
     common = {
         **d,
@@ -69,7 +83,7 @@ def _layer(d: dict) -> Layer:
         "adjust": ColorAdjust(**d["adjust"]),
     }
     if d["kind"] == "cppn":
-        return CPPNLayer(**{**common, "net": _net(d["net"])})
+        return CPPNLayer(**{**common, "net": _net(d["net"]), "train": train_spec(d.get("train"))})
     if d["kind"] == "image":
         return ImageLayer(**common)
     raise DocumentError(f"unknown layer kind {d['kind']!r}")
@@ -99,6 +113,8 @@ def referenced_assets(doc: Document) -> set[str]:
             ids.add(layer.asset)
         else:
             ids.update(i.asset for i in layer.net.image_inputs)
+            if layer.train is not None:
+                ids.update(o.asset for o in layer.train.objectives if o.asset)
     return ids
 
 
@@ -166,6 +182,62 @@ def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
             fail(f"gradient {e}")
 
 
+def _whole(value, at_least: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= at_least
+
+
+def _validate_train(spec: TrainSpec, fail) -> None:
+    def bad(message: str) -> None:
+        fail(f"training: {message}")
+
+    if spec.optimizer not in ("adam", "sgd"):
+        bad(f"optimizer must be adam or sgd, got {spec.optimizer!r}")
+    if not _finite(spec.lr) or spec.lr <= 0:
+        bad("the learning rate must be a number greater than 0")
+    if not _finite(spec.lr_decay) or not 0 < spec.lr_decay <= 1:
+        bad("the learning-rate decay must be greater than 0 and at most 1")
+    if not _whole(spec.decay_every, 1) or not _whole(spec.preview_every, 1) or not _whole(spec.snapshot_every, 1):
+        bad("decay, preview and snapshot intervals must be whole numbers of at least 1")
+    if not _whole(spec.max_steps, 0):
+        bad("the step limit must be a whole number, 0 for none")
+    if not _whole(spec.resolution, TRAIN_RESOLUTION[0]) or spec.resolution > TRAIN_RESOLUTION[1]:
+        bad(f"the resolution must be between {TRAIN_RESOLUTION[0]} and {TRAIN_RESOLUTION[1]} pixels")
+    if not _finite(spec.z_noise, spec.coord_noise) or spec.z_noise < 0 or spec.coord_noise < 0:
+        bad("noise amounts must be numbers of at least 0")
+    if spec.trainable not in ("all", "freeze_readout"):
+        bad(f"unknown trainable setting {spec.trainable!r}")
+    if not _finite(spec.freeze_fraction) or not 0 <= spec.freeze_fraction < 1:
+        bad("the frozen fraction must be at least 0 and less than 1")
+    if spec.scope not in ("layer", "composite"):
+        bad(f"scope must be layer or composite, got {spec.scope!r}")
+    if len(spec.objectives) > MAX_OBJECTIVES:
+        bad(f"at most {MAX_OBJECTIVES} objectives")
+    seen: set[str] = set()
+    for o in spec.objectives:
+        if not isinstance(o.id, str) or not o.id or o.id in seen:
+            bad("every objective needs its own id")
+        seen.add(o.id)
+        if o.kind not in OBJECTIVE_KINDS:
+            bad(f"unknown objective kind {o.kind!r}")
+        if not _finite(o.weight) or o.weight < 0:
+            bad("objective weights must be numbers of at least 0")
+        needs_image = o.kind in ("image", "style") or (o.kind == "spectral" and o.spectrum == "image")
+        if needs_image and not o.asset:
+            bad(f"the {o.kind} objective needs an image")
+        if o.fit not in FITS:
+            bad(f"fit must be one of {FITS}, got {o.fit!r}")
+        if o.kind == "image" and o.metric not in IMAGE_METRICS:
+            bad(f"image metric must be one of {IMAGE_METRICS}, got {o.metric!r}")
+        if o.kind == "style" and (len(o.style_weights) != 5 or not _finite(*o.style_weights) or min(o.style_weights) < 0):
+            bad("style needs five layer weights of at least 0")
+        if o.kind == "spectral" and (o.spectrum not in ("image", "slope") or not _finite(o.beta)):
+            bad("spectral needs a reference image or a finite slope")
+        if o.kind == "text" and (not isinstance(o.prompt, str) or not o.prompt.strip()):
+            bad("the text objective needs a prompt")
+        if o.kind == "text" and (not _whole(o.z_batch, 1) or o.z_batch > 16 or not _finite(o.novelty) or o.novelty < 0):
+            bad("text needs 1 to 16 latent samples and a novelty of at least 0")
+
+
 def validate(doc: Document) -> None:
     """Raise DocumentError naming the layer and field of the first problem found."""
     if doc.canvas.width_px < 1 or doc.canvas.height_px < 1:
@@ -201,3 +273,7 @@ def validate(doc: Document) -> None:
                 fail(f"mask channel must be one of {MASK_CHANNELS}, got {layer.mask.channel!r}")
         if isinstance(layer, CPPNLayer):
             _validate_net(layer.net, layer.z, fail)
+            if layer.train is not None:
+                _validate_train(layer.train, fail)
+            if not _whole(layer.trained_steps, 0):
+                fail("trained_steps must be a whole number of at least 0")

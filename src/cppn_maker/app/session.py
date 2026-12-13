@@ -27,6 +27,8 @@ from ..document.model import (
     Layer,
     Mask,
     NetworkSpec,
+    Objective,
+    TrainSpec,
     Transform,
     WarpSpec,
     new_id,
@@ -34,12 +36,15 @@ from ..document.model import (
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
 from ..factory import new_cppn_layer, new_image_layer
 from ..net.cppn import NetRegistry, seeded_z, shape_signature
+from ..train.trainer import Trainer
 from ..net.presets import PRESETS
 from ..project.file import load_project, save_project
 from ..render.layer import RenderContext
 
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
+_TRAIN_FIELDS = {f.name for f in dataclasses.fields(TrainSpec)}
+_RESTARTS_WEIGHTS = {"set_net", "reseed", "remove_layer"}
 _LAYER_LABELS = {
     "name": "Rename layer",
     "visible": "Show or hide layer",
@@ -112,6 +117,8 @@ class Session:
         self._redo: list[_Entry] = []
         self._weights_version: dict[str, int] = {}
         self._recovery = self._read_recovery_meta()
+        self.trainer: Trainer | None = None
+        self._segment: dict | None = None  # weights and step count when the current run segment began
 
     # ------------------------------------------------------------------ state
 
@@ -159,6 +166,8 @@ class Session:
         handler = getattr(self, f"_op_{cmd['op']}", None)
         if handler is None:
             raise CommandError(f"unknown command {cmd['op']!r}")
+        if self.trainer is not None and cmd["op"] in _RESTARTS_WEIGHTS and cmd.get("id") == self.trainer.layer_id:
+            self.train_stop()  # the run ends, as its own undo step, before its network is replaced
         before = doc_to_json(self.doc)
         new_doc = doc_from_json(before)
         try:
@@ -190,6 +199,9 @@ class Session:
             for i in old.keys() | new.keys()
             if i not in old or i not in new or shape_signature(old[i].net) != shape_signature(new[i].net)
         }
+        for i in changed:
+            if i in old and i in new:
+                new[i].trained_steps = 0  # these weights start again from the seed
         before_weights = {i: self._clone_state(old[i]) for i in changed if i in old}
         copies = {new_id_: self._clone_state(old[src]) for new_id_, src in copy_from.items()}
 
@@ -230,7 +242,75 @@ class Session:
             self._bump(i)
         self.dirty = True
 
+    # --------------------------------------------------------------- training
+
+    def _layer_by_id(self, layer_id: str) -> Layer | None:
+        return next((l for l in self.doc.layers if l.id == layer_id), None)
+
+    def train_start(self, layer_id: str) -> None:
+        layer = self._layer_by_id(layer_id)
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("only CPPN layers can be trained")
+        if layer.train is None or not any(o.enabled and o.weight > 0 for o in layer.train.objectives):
+            raise CommandError("add an objective to train toward first")
+        self.train_stop()
+        self.trainer = Trainer(layer_id, self.ctx)
+        self._open_segment()
+
+    def _open_segment(self) -> None:
+        layer = self._layer_by_id(self.trainer.layer_id)
+        self._segment = {"weights": self._clone_state(layer), "step": self.trainer.step}
+
+    def _close_segment(self) -> None:
+        """Make the steps since start/resume one undo step."""
+        trainer, segment, self._segment = self.trainer, self._segment, None
+        if trainer is None or segment is None:
+            return
+        layer = self._layer_by_id(trainer.layer_id)
+        steps = trainer.step - segment["step"]
+        if not isinstance(layer, CPPNLayer) or steps <= 0:
+            return
+        before = doc_to_json(self.doc)
+        layer.trained_steps += steps
+        entry = _Entry("Train layer", before, doc_to_json(self.doc), {layer.id: segment["weights"]}, {layer.id: self._clone_state(layer)})
+        self._undo.append(entry)
+        del self._undo[:-UNDO_DEPTH]
+        self._redo.clear()
+        self._bump(layer.id)
+        self.dirty = True
+
+    def train_pause(self) -> None:
+        if self.trainer is not None and self.trainer.status == "running":
+            self.trainer.status = "paused"
+            self._close_segment()
+
+    def train_resume(self) -> None:
+        if self.trainer is not None and self.trainer.status == "paused":
+            self.trainer.status, self.trainer.message = "running", None
+            self._open_segment()
+
+    def train_stop(self) -> None:
+        if self.trainer is not None:
+            self._close_segment()
+            self.trainer.status = "stopped"
+
+    def train_run(self, budget_s: float) -> dict | None:
+        """One slice of training. None when nothing is running."""
+        trainer = self.trainer
+        if trainer is None or trainer.status != "running":
+            return None
+        result = trainer.run(self.doc, budget_s)
+        if result["preview"]:
+            self._bump(trainer.layer_id)  # the layer's picture changed: its render key must too
+        if trainer.status == "stopped":
+            self._close_segment()
+        return result
+
+    def train_info(self) -> dict | None:
+        return self.trainer.info() if self.trainer is not None else None
+
     def undo(self) -> bool:
+        self.train_stop()
         if not self._undo:
             return False
         entry = self._undo.pop()
@@ -239,6 +319,7 @@ class Session:
         return True
 
     def redo(self) -> bool:
+        self.train_stop()
         if not self._redo:
             return False
         entry = self._redo.pop()
@@ -281,6 +362,18 @@ class Session:
         if len(layer.z) != layer.net.z_dim and layer.net.z_dim >= 1:
             layer.z = seeded_z(layer.net.seed, layer.net.z_dim)
         return "Edit network", None, {}
+
+    def _op_set_train(self, doc, cmd):
+        layer = _find(doc, cmd["id"])
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("only CPPN layers can be trained")
+        spec = layer.train if layer.train is not None else TrainSpec()
+        for key, value in cmd["props"].items():
+            if key not in _TRAIN_FIELDS:
+                raise CommandError(f"unknown training setting {key!r}")
+            setattr(spec, key, [Objective(**o) for o in value] if key == "objectives" else value)
+        layer.train = spec
+        return "Training settings", None, {}
 
     def _op_reseed(self, doc, cmd):
         layer = _find(doc, cmd["id"])
@@ -369,6 +462,8 @@ class Session:
         return {"id": asset_id, "width": width, "height": height, "hasAlpha": self.ctx.assets.has_alpha(asset_id)}
 
     def new(self, width: int, height: int, dpi: float, background: str | None = None) -> None:
+        self.train_stop()
+        self.trainer = None
         doc = Document(Canvas(int(width), int(height), float(dpi), background), [new_cppn_layer("Layer 1", self._seed(None))])
         try:
             validate(doc)
@@ -381,6 +476,8 @@ class Session:
         self.new_history()
 
     def open(self, path: Path) -> None:
+        self.train_stop()
+        self.trainer = None
         self._projects_opened += 1
         doc, nets, assets = load_project(Path(path), self.device, self.workdir / f"project-{self._projects_opened}")
         self.doc = doc

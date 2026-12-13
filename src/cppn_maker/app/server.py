@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import io
 import json
 import secrets
 import struct
@@ -18,7 +19,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import numpy as np
 import torch
+from PIL import Image
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -37,7 +40,11 @@ from ..render.layer import RenderCancelled, RenderContext, render_layer, render_
 from ..render.progressive import render_progressive
 from . import dialogs
 from .session import CommandError, Session, mask_key
-from .worker import FAST, RENDER, Worker
+from ..train.losses import vgg_weights_present
+from .worker import BACKGROUND, FAST, RENDER, Worker
+
+TRAIN_SLICE_S = 0.04  # an edit never waits on training longer than about this
+TRAIN_STATUS_EVERY_S = 0.2
 
 USER_ERRORS = (CommandError, ProjectError, DocumentError, ValueError, OSError)
 Z_JITTER = 0.35
@@ -104,6 +111,10 @@ class Engine:
         self.export_cancel = threading.Event()
         self.last_render_ms = 0.0
         self._dialogs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cppn-dialog")
+        self.train_conn: Connection | None = None
+        self._train_ticking = False
+        self._train_sent = 0  # history rows already sent to train_conn
+        self._train_reported = 0.0
 
     # --------------------------------------------------------------- helpers
 
@@ -145,8 +156,11 @@ class Engine:
         s = self.session
         if kind == "hello":
             conn.last_seq = int(msg.get("seq", 0))
-            conn.send({"type": "meta", "presets": PRESETS, "blendModes": list(BLEND_MODE_NAMES)})
+            meta = {"presets": PRESETS, "blendModes": list(BLEND_MODE_NAMES), "train": {"style": vgg_weights_present(), "text": False}}
+            conn.send({"type": "meta", **meta})
             self._run(conn, lambda: None)
+            self.train_conn = conn  # a reopened window takes over the training reports
+            self.worker.submit(lambda: self._train_status(reset=True), priority=FAST)
         elif kind == "cmd":
 
             def run_cmd():
@@ -168,6 +182,8 @@ class Engine:
             self._run(conn, lambda: s.save(Path(msg["path"]) if msg.get("path") else None) and None)
         elif kind == "recover":
             self._run(conn, lambda: s.recover(bool(msg.get("accept"))))
+        elif kind == "train":
+            self._train(conn, msg)
         elif kind == "render":
             self._render(conn, msg)
         elif kind == "variations":
@@ -181,6 +197,73 @@ class Engine:
             self._pick(conn, msg)
         else:
             conn.send({"type": "error", "message": f"unknown message type {kind!r}"})
+
+    # --------------------------------------------------------------- training
+
+    def _train(self, conn: Connection, msg: dict) -> None:
+        action = msg["action"]
+        s = self.session
+        self.train_conn = conn
+
+        def act():
+            if action == "start":
+                s.train_start(msg["layer"])
+                self._train_sent = 0
+            elif action == "pause":
+                s.train_pause()
+            elif action == "resume":
+                s.train_resume()
+            elif action == "stop":
+                s.train_stop()
+            else:
+                raise CommandError(f"unknown training action {action!r}")
+
+        def job():
+            try:
+                act()
+            except Exception as e:
+                conn.send({"type": "error", "message": str(e) if isinstance(e, USER_ERRORS) else f"training could not start: {e}"})
+            self._train_status(reset=action == "start")
+            conn.send(self._state(conn))  # undo labels, trained steps and render keys may have changed
+            if s.trainer is not None and s.trainer.status == "running" and not self._train_ticking:
+                self._train_ticking = True
+                self.worker.submit(self._train_tick, priority=BACKGROUND)
+
+        self.worker.submit(job, command=True)
+
+    def _train_tick(self) -> None:
+        """One slice of training on the worker; queues the next while the run goes on."""
+        s, conn = self.session, self.train_conn
+        result = s.train_run(TRAIN_SLICE_S)
+        trainer = s.trainer
+        running = result is not None and trainer is not None and trainer.status == "running"
+        if result is not None and conn is not None:
+            if result["preview"]:
+                state = s.state()
+                conn.send({"type": "keys", "renderKeys": state["renderKeys"], "maskKeys": state["maskKeys"]})
+            now = time.perf_counter()
+            if not running or now - self._train_reported >= TRAIN_STATUS_EVERY_S:
+                self._train_reported = now
+                self._train_status()
+            if not running:
+                conn.send(self._state(conn))  # the finished run is now an undo step
+        if running:
+            self.worker.submit(self._train_tick, priority=BACKGROUND)
+        else:
+            self._train_ticking = False
+
+    def _train_status(self, reset: bool = False) -> None:
+        conn, trainer = self.train_conn, self.session.trainer
+        if conn is None:
+            return
+        if trainer is None:
+            conn.send({"type": "train_status", "layer": None, "status": "idle", "reset": True, "history": []})
+            return
+        if reset or self._train_sent > len(trainer.history):  # thinned since the last report: resend it all
+            reset, self._train_sent = True, 0
+        rows = trainer.history[self._train_sent :]
+        self._train_sent = len(trainer.history)
+        conn.send({"type": "train_status", **trainer.info(), "history": rows, "reset": reset})
 
     def _pick(self, conn: Connection, msg: dict) -> None:
         def run():
@@ -413,6 +496,23 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
             return await asyncio.wrap_future(worker.submit(lambda: session.import_asset(data, name), command=True))
         except CommandError as e:
             return JSONResponse({"message": str(e)}, status_code=400)
+
+    @app.get("/api/assets/{asset_id}/thumb")
+    async def asset_thumb(asset_id: str, size: int = 96):
+        def make():
+            arr = session.ctx.assets.image(asset_id)
+            if arr.dtype != np.uint8:
+                arr = (arr.astype(np.float64) / np.iinfo(arr.dtype).max * 255).astype(np.uint8)
+            image = Image.fromarray(arr, "RGBA")
+            image.thumbnail((max(16, min(size, 512)),) * 2)
+            buf = io.BytesIO()
+            image.save(buf, format="PNG")
+            return buf.getvalue()
+
+        try:
+            return Response(await asyncio.wrap_future(worker.submit(make, priority=FAST)), media_type="image/png")
+        except Exception:
+            return JSONResponse({"message": "no such image"}, status_code=404)
 
     @app.get("/api/status")
     async def status():
