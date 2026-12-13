@@ -20,6 +20,12 @@
   --c-check-a: #dcdcdc;
   --c-check-b: #c9c9c9;
   --c-paper: #ffffff;
+  --c-series-1: #b56a00;
+  --c-series-2: #1f6fa8;
+  --c-series-3: #2f8a3a;
+  --c-series-4: #b8325c;
+  --c-series-5: #6a4bb8;
+  --c-series-6: #8a8200;
   --c-scrim: rgba(60, 60, 60, 0.45);
   --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.22);
 }

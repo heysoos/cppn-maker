@@ -42,6 +42,10 @@ only starts the engine. The engine answers this computer only.
   latent sliders, and a grid of variations to pick from.
 - **Layer** tab: position, colour adjustments, and a mask imported from a greyscale image or a
   PNG/TIFF with transparency.
+- **Train** tab: add objectives (match an image by colour, brightness or structure; match a style
+  image; match a spectrum), set their weights, press Start. The loss chart updates live; learning
+  rate, weights and every other setting can be changed while it runs; Pause, Resume and Stop at any
+  time. Each run is one undo step, and trained weights are saved with the project.
 - **Tools**: move (V), rotate (R, Shift for 15° steps), scale (S), pan (H or hold Space); wheel zooms;
   Ctrl+0 fits. Arrow keys nudge. Ctrl+Z / Ctrl+Y undo and redo, Ctrl+S saves, Ctrl+E exports.
 - Unsaved work is autosaved every two minutes and offered back after a crash.

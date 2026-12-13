@@ -12,6 +12,7 @@ import { LayersPanel } from "./LayersPanel";
 import { LayerTab } from "./LayerTab";
 import { NetworkTab } from "./NetworkTab";
 import { TopBar } from "./TopBar";
+import { TrainTab } from "./TrainTab";
 
 const TOOLS: { tool: Tool; title: string; icon: JSX.Element }[] = [
   { tool: "move", title: "Move layer (V)", icon: <MoveIcon /> },
@@ -41,7 +42,8 @@ function Toolbar() {
 
 function Properties() {
   const layer = useApp(selectedLayer);
-  const [tab, setTab] = useState<"network" | "layer">("network");
+  const [tab, setTab] = useState<"network" | "train" | "layer">("network");
+  const training = useApp((s) => s.training?.status === "running" && s.training.layer === s.selectedId);
   if (!layer) return <p className="empty">Select a layer to change it.</p>;
   const shown = layer.kind === "cppn" ? tab : "layer";
   return (
@@ -52,12 +54,18 @@ function Properties() {
             Network
           </button>
         )}
+        {layer.kind === "cppn" && (
+          <button type="button" role="tab" aria-selected={shown === "train"} onClick={() => setTab("train")}>
+            Train
+            {training && <span className="dirty" title="Training" />}
+          </button>
+        )}
         <button type="button" role="tab" aria-selected={shown === "layer"} onClick={() => setTab("layer")}>
           Layer
         </button>
       </div>
       <div className="tab-body" key={layer.id}>
-        {shown === "network" && layer.kind === "cppn" ? <NetworkTab layer={layer} /> : <LayerTab layer={layer} />}
+        {layer.kind === "cppn" && shown === "network" ? <NetworkTab layer={layer} /> : layer.kind === "cppn" && shown === "train" ? <TrainTab layer={layer} /> : <LayerTab layer={layer} />}
       </div>
     </div>
   );

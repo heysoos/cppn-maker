@@ -1,7 +1,7 @@
 // The UI's view of the session. The engine owns the document; edits are applied here first
 // (optimistically) and then reconciled with the engine's reply.
 import { create } from "zustand";
-import type { Command, Doc, Layer, ProjectInfo, ServerMessage, StateMessage, UndoInfo } from "../protocol";
+import type { Command, Doc, HistoryRow, Layer, ProjectInfo, ServerMessage, StateMessage, TrainStatus, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
 
 export type Tool = "move" | "rotate" | "scale" | "hand";
@@ -28,6 +28,9 @@ export type AppState = {
   recovery: { name: string; savedAt: string } | null;
   presets: Record<string, number[]>;
   blendModes: string[];
+  training: TrainStatus | null;
+  trainHistory: HistoryRow[];
+  trainCaps: { style: boolean; text: boolean };
 
   selectedId: string | null;
   viewport: Viewport;
@@ -97,6 +100,9 @@ export const useApp = create<AppState>()((set, get) => ({
   recovery: null,
   presets: {},
   blendModes: [],
+  training: null,
+  trainHistory: [],
+  trainCaps: { style: false, text: false },
 
   selectedId: null,
   viewport: { cx: 0, cy: 0, zoom: 200 },
@@ -118,7 +124,18 @@ export const useApp = create<AppState>()((set, get) => ({
         set((state) => applyState(state, msg));
         break;
       case "meta":
-        set({ presets: msg.presets, blendModes: msg.blendModes });
+        set({ presets: msg.presets, blendModes: msg.blendModes, trainCaps: msg.train ?? { style: false, text: false } });
+        break;
+      case "train_status": {
+        const { type: _type, history, reset, ...status } = msg;
+        set((state) => ({
+          training: status.status === "idle" || !status.layer ? null : ({ ...state.training, ...status } as TrainStatus),
+          trainHistory: reset ? history : state.trainHistory.concat(history),
+        }));
+        break;
+      }
+      case "keys": // a training preview: only the pictures changed, not the document
+        set({ renderKeys: msg.renderKeys, maskKeys: msg.maskKeys });
         break;
       case "error":
         set({ message: { text: msg.message, kind: "error" }, exporting: null });

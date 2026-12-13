@@ -12,6 +12,8 @@ const T0: Transform = { tx: 0, ty: 0, rotation: 0, scale: 1 };
 
 function cppn(id: string, extra: Partial<CPPNLayer> = {}): CPPNLayer {
   return {
+    train: null,
+    trained_steps: 0,
     id,
     name: id,
     kind: "cppn",

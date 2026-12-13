@@ -38,7 +38,93 @@ type LayerBase = {
   mask: Mask | null;
   adjust: ColorAdjust;
 };
-export type CPPNLayer = LayerBase & { kind: "cppn"; net: NetworkSpec; z: number[] };
+export type Objective = {
+  id: string;
+  kind: "image" | "style" | "spectral" | "text";
+  weight: number;
+  enabled: boolean;
+  asset: string | null;
+  fit: "cover" | "contain" | "stretch";
+  metric: "mse" | "luma" | "ssim";
+  match_contrast: boolean;
+  style_weights: number[];
+  spectrum: "image" | "slope";
+  beta: number;
+  prompt: string;
+  z_batch: number;
+  novelty: number;
+};
+
+export type TrainSpec = {
+  objectives: Objective[];
+  optimizer: "adam" | "sgd";
+  lr: number;
+  lr_decay: number;
+  decay_every: number;
+  grad_norm: boolean;
+  resolution: number;
+  z_noise: number;
+  coord_noise: number;
+  trainable: "all" | "freeze_readout";
+  freeze_fraction: number;
+  scope: "layer" | "composite";
+  mask_aware: boolean;
+  max_steps: number;
+  preview_every: number;
+  snapshot_every: number;
+};
+
+/** The engine's defaults, for showing settings before the first edit creates them. */
+export const DEFAULT_TRAIN: TrainSpec = {
+  objectives: [],
+  optimizer: "adam",
+  lr: 1e-3,
+  lr_decay: 1,
+  decay_every: 1000,
+  grad_norm: false,
+  resolution: 256,
+  z_noise: 0,
+  coord_noise: 0,
+  trainable: "all",
+  freeze_fraction: 0,
+  scope: "layer",
+  mask_aware: false,
+  max_steps: 0,
+  preview_every: 20,
+  snapshot_every: 250,
+};
+
+export function newObjective(kind: Objective["kind"], asset: string | null): Objective {
+  return {
+    id: `o${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`,
+    kind,
+    weight: 1,
+    enabled: true,
+    asset,
+    fit: "cover",
+    metric: "mse",
+    match_contrast: false,
+    style_weights: [1, 1, 1, 1, 1],
+    spectrum: asset ? "image" : "slope",
+    beta: 2,
+    prompt: "",
+    z_batch: 1,
+    novelty: 0,
+  };
+}
+
+export type HistoryRow = [number, number, Record<string, number>];
+export type TrainStatus = {
+  layer: string | null;
+  status: "idle" | "running" | "paused" | "stopped";
+  step: number;
+  stepsPerSec: number;
+  lr: number;
+  losses: { total: number | null; objectives: Record<string, number> };
+  message: string | null;
+};
+
+export type CPPNLayer = LayerBase & { kind: "cppn"; net: NetworkSpec; z: number[]; train: TrainSpec | null; trained_steps: number };
 export type ImageLayer = LayerBase & { kind: "image"; asset: string };
 export type Layer = CPPNLayer | ImageLayer;
 
@@ -52,6 +138,7 @@ export type Affine = [number, number, number, number, number, number];
 export type Command =
   | { op: "set_layer"; id: string; props: Partial<Omit<LayerBase, "id" | "mask" | "transform" | "adjust">> & { transform?: Partial<Transform>; adjust?: Partial<ColorAdjust> } }
   | { op: "set_net"; id: string; props: Partial<Omit<NetworkSpec, "seed">> }
+  | { op: "set_train"; id: string; props: Partial<TrainSpec> }
   | { op: "reseed"; id: string; seed: number }
   | { op: "set_z"; id: string; z: number[] }
   | { op: "set_mask"; id: string; mask: (Partial<Mask> & { asset: string }) | null }
@@ -80,7 +167,9 @@ export type StateMessage = {
 
 export type ServerMessage =
   | StateMessage
-  | { type: "meta"; presets: Record<string, number[]>; blendModes: string[] }
+  | { type: "meta"; presets: Record<string, number[]>; blendModes: string[]; train?: { style: boolean; text: boolean } }
+  | ({ type: "train_status"; history: HistoryRow[]; reset: boolean } & Partial<TrainStatus>)
+  | { type: "keys"; renderKeys: Record<string, string>; maskKeys: Record<string, string | null> }
   | { type: "error"; message: string; ack?: number }
   | { type: "picked"; purpose: string; req: number | null; path: string | null }
   | { type: "render_none"; layer: string; kind: "layer" | "mask" | "thumb"; req: number }

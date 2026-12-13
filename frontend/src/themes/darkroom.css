@@ -21,6 +21,12 @@
   --c-check-a: #3b3b3b;
   --c-check-b: #303030;
   --c-paper: #ffffff;
+  --c-series-1: #f0a63a;
+  --c-series-2: #6fb3e0;
+  --c-series-3: #8fd18a;
+  --c-series-4: #e07a9a;
+  --c-series-5: #b79be8;
+  --c-series-6: #d9d36a;
   --c-scrim: rgba(0, 0, 0, 0.55);
   --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.5);
 }

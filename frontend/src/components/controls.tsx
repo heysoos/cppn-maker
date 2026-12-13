@@ -188,6 +188,28 @@ export function pretty(name: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+type SegmentedProps<T extends string | number> = { label?: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void };
+
+/** A row of mutually exclusive choices, all visible at once. */
+export function Segmented<T extends string | number>({ label, value, options, onChange }: SegmentedProps<T>) {
+  const control = (
+    <div className="segmented" role="tablist">
+      {options.map((o) => (
+        <button type="button" role="tab" key={String(o.value)} aria-selected={o.value === value} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+  if (!label) return control;
+  return (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      {control}
+    </div>
+  );
+}
+
 export function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <label className="toggle">

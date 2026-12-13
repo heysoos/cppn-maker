@@ -1,6 +1,6 @@
 // Optimistic application of a command to the local document, so edits show before the engine answers.
 // Commands whose result only the engine knows (new ids, seeds, weights) are left for its reply.
-import type { Command, Doc, Layer } from "../protocol";
+import { DEFAULT_TRAIN, type Command, type Doc, type Layer } from "../protocol";
 
 function mapLayer(doc: Doc, id: string, fn: (layer: Layer) => Layer): Doc {
   let hit = false;
@@ -23,6 +23,8 @@ export function applyLocal(doc: Doc, cmd: Command): Doc {
         adjust: adjust ? { ...layer.adjust, ...adjust } : layer.adjust,
       }));
     }
+    case "set_train":
+      return mapLayer(doc, cmd.id, (l) => (l.kind === "cppn" ? { ...l, train: { ...(l.train ?? DEFAULT_TRAIN), ...cmd.props } } : l));
     case "set_net":
       return mapLayer(doc, cmd.id, (layer) => (layer.kind === "cppn" ? { ...layer, net: { ...layer.net, ...cmd.props } } : layer));
     case "set_z":
