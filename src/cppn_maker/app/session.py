@@ -6,6 +6,7 @@ copy of the document, validated, and only then swapped in, so a bad command chan
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import hashlib
@@ -224,6 +225,37 @@ class Session:
         self._commit(new_doc, before, label, gesture, copy_from)
         return created
 
+    def apply_all(self, commands: list[dict]) -> list[str | None]:
+        """Apply several commands as one undo step and return what each created. If one fails, the
+        ones before it are taken back and the error says which it was."""
+        undo, redo, dirty = list(self._undo), list(self._redo), self.dirty
+        gesture = f"batch-{secrets.token_hex(6)}"
+        created = []
+        for n, cmd in enumerate(commands, 1):
+            try:
+                created.append(self.apply(cmd, gesture))
+            except CommandError as e:
+                self._take_back(gesture, undo, redo, dirty)
+                raise CommandError(f"command {n} of {len(commands)} failed: {e}") from e
+        return created
+
+    @contextlib.contextmanager
+    def trial(self, commands: list[dict]):
+        """Apply commands to look at the result, then put the document, weights and history back."""
+        undo, redo, dirty = list(self._undo), list(self._redo), self.dirty
+        gesture = f"trial-{secrets.token_hex(6)}"
+        try:
+            for cmd in commands:
+                self.apply(cmd, gesture)
+            yield
+        finally:
+            self._take_back(gesture, undo, redo, dirty)
+
+    def _take_back(self, gesture: str, undo: list, redo: list, dirty: bool) -> None:
+        if self._undo and self._undo[-1].gesture == gesture:
+            self.undo()
+        self._undo[:], self._redo[:], self.dirty = undo, redo, dirty
+
     def _clone_state(self, layer: CPPNLayer) -> dict:
         return {k: v.detach().cpu().clone() for k, v in self.ctx.nets.get(layer).state_dict().items()}
 
@@ -368,12 +400,12 @@ class Session:
             self._close_segment()
             self.trainer.status = "stopped"
 
-    def train_run(self, budget_s: float) -> dict | None:
-        """One slice of training. None when nothing is running."""
+    def train_run(self, budget_s: float, until_step: int | None = None) -> dict | None:
+        """One slice of training, ending early at `until_step`. None when nothing is running."""
         trainer = self.trainer
         if trainer is None or trainer.status != "running":
             return None
-        result = trainer.run(self.doc, budget_s)
+        result = trainer.run(self.doc, budget_s, until_step)
         if result["preview"]:
             self._bump(trainer.layer_id)  # the layer's picture changed: its render key must too
         if trainer.status == "stopped":

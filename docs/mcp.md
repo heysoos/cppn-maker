@@ -1,0 +1,99 @@
+# Working with Claude (MCP)
+
+`cppn-maker mcp` is a Model Context Protocol server. It gives Claude the same engine the app
+uses: open a project, change it, train, and look at the result.
+
+It runs without a window and works on its own copy in memory. Your project file changes only when
+`save_project` is called, and that refuses to replace an existing file unless told to. It does not
+connect to an app window that is already open.
+
+## Connect
+
+Claude Code:
+
+```powershell
+claude mcp add cppn-maker -- "C:\path\to\cppn-maker\.venv\Scripts\cppn-maker.exe" mcp
+```
+
+Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "cppn-maker": {
+      "command": "C:\\path\\to\\cppn-maker\\.venv\\Scripts\\cppn-maker.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Add a project path after `mcp` to open it at start.
+
+## Ask
+
+> Open `saves\poster.cppn`. Try twelve seeds for the top layer and show me the sheet.
+
+> Apply the Roses preset to layer 2, zoom it out, and save the result as `saves\poster-b.cppn`.
+
+> Train the background toward `photos\dunes.jpg` for 500 steps and show me before and after.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `open_project` `path` | Open a `.cppn` file. |
+| `new_project` `width` `height` `dpi?` | Start with one random CPPN layer. |
+| `get_document` | Canvas and layers (bottom first) as JSON, with every id and setting. |
+| `list_presets` | Presets that `apply_preset` accepts. |
+| `apply_preset` `layer` `name` | Give a layer a preset's network and weights. |
+| `apply` `commands` | Change the document. One call is one undo step; if a command fails, none are kept. |
+| `render` `width?` `layer?` `target?` `save_to?` | A picture of the canvas, one layer, or the target layers. |
+| `try_variations` `variations` `width?` `columns?` `save_to?` | Draw up to 24 alternatives on one labelled sheet. The document is left as it was. |
+| `train` `layer` `steps?` `seconds?` | Train toward the layer's objectives, then stop. One undo step. |
+| `undo`, `redo` | Step through history. |
+| `import_image` `path` | Bring in an image; returns its asset id. |
+| `save_project` `path` `overwrite?` | Write a `.cppn` file. |
+| `export` `path` `width?` `format?` `supersample?` `overwrite?` | Write `png8`, `tiff16` or `bigtiff16` at any size. |
+
+Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight variations about
+150 ms, and training runs at 40 to 280 steps per second depending on size.
+
+## Commands
+
+`apply` and `try_variations` take the commands the app itself sends. `id` is a layer id from
+`get_document`.
+
+| Command | Fields |
+|---|---|
+| `set_layer` | `id`, `props`: `name`, `visible`, `opacity`, `blend`, `target`, `clip`, `transform` {`tx`, `ty`, `rotation`, `scale`}, `adjust` {`exposure`, `contrast`, `saturation`, `hue`, `invert`} |
+| `set_net` | `id`, `props`: `widths`, `activation`, `activations`, `inputs`, `coord_scale`, `z_dim`, `z_scale`, `output`, `gradient`, `normalize_inputs`, `fourier`, `fourier_dim`, `fourier_scale`, `image_inputs` |
+| `reseed` | `id`, `seed` |
+| `set_z` | `id`, `z` (list of numbers, `z_dim` long) |
+| `add_cppn` | `preset?` (a shape preset), `seed?` |
+| `add_image` | `asset` |
+| `add_paint` | `above?` |
+| `duplicate_layer`, `remove_layer` | `id` |
+| `move_layer` | `id`, `index` (0 is the bottom) |
+| `set_mask` | `id`, `mask`: {`asset`, `channel`: `alpha` or `luma`, `invert`, `linked`} or `null` to remove |
+| `set_mask_props` | `id`, `props`: `invert`, `linked`, `transform` |
+| `paint` | `id`, `points` [[x, y], …], `size`, `feather?`, `opacity?`, `erase?`, `colour?`, `on?`: `layer` to paint on a paint layer instead of the mask |
+| `set_train` | `id`, `props`: `objectives`, `lr`, `resolution`, `optimizer`, `lr_decay`, `decay_every`, `grad_norm`, `z_noise`, `coord_noise`, `mask_aware`, `max_steps` |
+| `set_canvas` | `props`: `width_px`, `height_px`, `dpi`, `background`; `layers`: `fit` or `keep` |
+
+Coordinates: the canvas spans x from −aspect to aspect and y from −1 to 1, where aspect is its
+width divided by its height. `rotation` is in radians. Changing `widths` or other shape settings
+restarts a layer's weights from its seed.
+
+### Training objectives
+
+Each objective has an `id`, a `kind` and a `weight`.
+
+| Kind | Fields |
+|---|---|
+| `image` | `source`: `image` (with `asset`) or `layers` (the target layers); `metric`: `mse`, `luma` or `ssim`; `fit`: `cover`, `contain` or `stretch`; `detail` (1 matches every pixel, less only the layout) |
+| `style` | `source`: `image` (with `asset`) or `original` (the layer's own look before training); `style_weights` |
+| `spectral` | `source`: `image` or `original`, or `spectrum`: `slope` with `beta` |
+| `anchor` | none: keeps the weights near the original |
+
+The style objective needs torchvision's VGG19 weights, which torch downloads (548 MB) the first time.

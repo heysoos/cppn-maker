@@ -5,6 +5,8 @@
     cppn-maker export PATH OUT [--width W] [--height H] [--print WxH] [--dpi D] [--format tiff16|png8|bigtiff16]
                                [--supersample 1|2|4] [--alpha] [--tile 1024] [--layers-dir DIR]
     cppn-maker bench [--save]
+    cppn-maker app [PATH] [--browser] [--no-window] [--port N]
+    cppn-maker mcp [PATH]
 """
 
 from __future__ import annotations
@@ -114,6 +116,12 @@ def _cmd_app(args) -> None:
     app_main.run(browser=args.browser, window=not args.no_window, port=args.port, project=args.project)
 
 
+def _cmd_mcp(args) -> None:
+    from .mcp.server import serve
+
+    serve(args.project)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cppn-maker", description="Layered CPPN art from the command line.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -152,6 +160,10 @@ def _parser() -> argparse.ArgumentParser:
     app.add_argument("--no-window", action="store_true", help="only start the engine and print its address")
     app.add_argument("--port", type=int, help="port to serve on (default: any free port)")
     app.set_defaults(func=_cmd_app)
+
+    mcp = sub.add_parser("mcp", help="serve the engine to an MCP client such as Claude, over stdio")
+    mcp.add_argument("project", nargs="?", help="a .cppn project to open")
+    mcp.set_defaults(func=_cmd_mcp)
 
     bench = sub.add_parser("bench", help="measure render speed on this machine")
     bench.add_argument("--save", action="store_true", help="store the result for the app to use")

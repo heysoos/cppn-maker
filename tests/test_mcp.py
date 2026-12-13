@@ -1,0 +1,179 @@
+import base64
+import io
+import json
+import subprocess
+import sys
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from cppn_maker.mcp.server import Server
+from cppn_maker.mcp.studio import Studio, StudioError
+
+
+def _png_file(path, size=64):
+    y, x = np.mgrid[0:size, 0:size] / size
+    Image.fromarray((np.stack([x, y, 1 - x], -1) * 255).astype(np.uint8)).save(path)
+    return path
+
+
+@pytest.fixture
+def studio(device, tmp_path):
+    s = Studio(device, tmp_path / "work", presets_home=tmp_path / "home", seed=4)
+    s.call("new_project", {"width": 600, "height": 400})
+    return s
+
+
+def _image(content):
+    item = next(c for c in content if c["type"] == "image")
+    return Image.open(io.BytesIO(base64.b64decode(item["data"])))
+
+
+def _text(content):
+    return "\n".join(c["text"] for c in content if c["type"] == "text")
+
+
+def _layer(studio):
+    return studio.session.doc.layers[0].id
+
+
+def test_render_returns_a_picture_of_the_canvas_at_the_asked_size(studio):
+    image = _image(studio.call("render", {"width": 240}))
+    assert image.size == (240, 160)
+    assert np.asarray(image.convert("RGB")).std() > 1  # a pattern, not a blank
+
+
+def test_render_can_save_a_png(studio, tmp_path):
+    out = tmp_path / "shots" / "a.png"
+    studio.call("render", {"width": 120, "save_to": str(out)})
+    assert Image.open(out).size == (120, 80)
+
+
+def test_commands_in_one_call_are_one_undo_step(studio):
+    lid = _layer(studio)
+    before = studio.session.doc.layers[0].opacity
+    studio.call("apply", {"commands": [
+        {"op": "set_layer", "id": lid, "props": {"opacity": 0.5}},
+        {"op": "reseed", "id": lid, "seed": 99},
+    ]})  # fmt: skip
+    assert studio.session.doc.layers[0].opacity == 0.5 and studio.session.doc.layers[0].net.seed == 99
+    studio.call("undo", {})
+    assert studio.session.doc.layers[0].opacity == before and studio.session.doc.layers[0].net.seed != 99
+
+
+def test_a_failing_command_undoes_the_ones_before_it_and_says_which_failed(studio):
+    lid = _layer(studio)
+    with pytest.raises(StudioError, match="command 2"):
+        studio.call("apply", {"commands": [{"op": "set_layer", "id": lid, "props": {"opacity": 0.5}}, {"op": "nonsense"}]})
+    assert studio.session.doc.layers[0].opacity == 1.0
+
+
+def test_adding_a_layer_reports_its_id(studio):
+    text = _text(studio.call("apply", {"commands": [{"op": "add_cppn"}]}))
+    assert studio.session.doc.layers[1].id in text
+
+
+def test_variations_come_back_as_one_sheet_and_leave_the_document_alone(studio):
+    lid = _layer(studio)
+    before = json.dumps(studio.session.state()["doc"], sort_keys=True)
+    undo_before = studio.session.state()["undo"]
+    content = studio.call("try_variations", {
+        "width": 120, "columns": 2,
+        "variations": [{"label": f"seed {n}", "commands": [{"op": "reseed", "id": lid, "seed": n}]} for n in (1, 2, 3)],
+    })  # fmt: skip
+    sheet = _image(content)
+    assert sheet.width >= 240 and sheet.height >= 160
+    assert json.dumps(studio.session.state()["doc"], sort_keys=True) == before
+    assert studio.session.state()["undo"] == undo_before
+    tiles = np.asarray(sheet.convert("RGB"), dtype=float)
+    assert np.abs(tiles[20:60, 20:100] - tiles[20:60, 140:220]).mean() > 2  # different seeds, different pictures
+
+
+def test_a_preset_is_applied_by_name(studio):
+    names = _text(studio.call("list_presets", {}))
+    assert "fourier" in names
+    studio.call("apply_preset", {"layer": _layer(studio), "name": "tiny"})
+    from cppn_maker.net.presets import PRESETS
+
+    assert studio.session.doc.layers[0].net.widths == list(PRESETS["tiny"])
+    with pytest.raises(StudioError, match="no preset"):
+        studio.call("apply_preset", {"layer": _layer(studio), "name": "nope"})
+
+
+def test_training_toward_an_image_lowers_the_loss_and_returns_the_result(studio, tmp_path):
+    lid = _layer(studio)
+    asset = json.loads(_text(studio.call("import_image", {"path": str(_png_file(tmp_path / "t.png"))})))["id"]
+    studio.call("apply", {"commands": [
+        {"op": "set_net", "id": lid, "props": {"widths": [32, 16], "z_dim": 4}},
+        {"op": "set_train", "id": lid, "props": {"resolution": 64, "objectives": [{"id": "img", "kind": "image", "asset": asset}]}},
+    ]})  # fmt: skip
+    first = json.loads(_text(studio.call("train", {"layer": lid, "steps": 5})))
+    content = studio.call("train", {"layer": lid, "steps": 150})
+    second = json.loads(_text(content))
+    assert second["steps"] == 150 and second["loss"] < first["loss"]
+    assert _image(content).width == 512
+    assert studio.session.trainer.status == "stopped"  # nothing keeps running between calls
+
+
+def test_saving_never_overwrites_unless_told_to(studio, tmp_path):
+    path = tmp_path / "a.cppn"
+    studio.call("save_project", {"path": str(path)})
+    with pytest.raises(StudioError, match="already exists"):
+        studio.call("save_project", {"path": str(path)})
+    studio.call("save_project", {"path": str(path), "overwrite": True})
+    studio.call("open_project", {"path": str(path)})
+    assert "600 x 400" in _text(studio.call("get_document", {}))
+
+
+def test_the_apps_recovery_file_is_never_touched(device, tmp_path):
+    home = tmp_path / "home"
+    (home / "recovery").mkdir(parents=True)
+    (home / "recovery" / "recovery.cppn").write_bytes(b"the user's unsaved work")
+    (home / "recovery" / "recovery.json").write_text('{"name": "x", "path": null, "savedAt": "now"}')
+    s = Studio(device, tmp_path / "work", presets_home=home)
+    s.call("save_project", {"path": str(tmp_path / "b.cppn")})
+    assert (home / "recovery" / "recovery.cppn").read_bytes() == b"the user's unsaved work"
+
+
+def test_export_writes_the_file(studio, tmp_path):
+    out = tmp_path / "out.png"
+    studio.call("export", {"path": str(out), "width": 300, "format": "png8"})
+    assert Image.open(out).size == (300, 200)
+
+
+# ------------------------------------------------------------------ protocol
+
+
+def test_the_server_speaks_mcp(studio):
+    server = Server(studio)
+    init = server.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}}})
+    assert init["result"]["protocolVersion"] == "2025-06-18" and "tools" in init["result"]["capabilities"]
+    assert server.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
+    tools = server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
+    assert {"render", "apply", "try_variations", "train", "open_project", "save_project"} <= {t["name"] for t in tools}
+    assert all(t["inputSchema"]["type"] == "object" and t["description"] for t in tools)
+    ok = server.handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "render", "arguments": {"width": 96}}})
+    assert ok["result"]["isError"] is False and ok["result"]["content"][0]["type"] == "image"
+    bad = server.handle({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "apply", "arguments": {"commands": [{"op": "nope"}]}}})
+    assert bad["result"]["isError"] is True and "nope" in bad["result"]["content"][0]["text"]
+    assert server.handle({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "missing", "arguments": {}}})["result"]["isError"]
+    assert server.handle({"jsonrpc": "2.0", "id": 6, "method": "bogus"})["error"]["code"] == -32601
+
+
+def test_the_command_starts_a_server_on_stdio(tmp_path):
+    lines = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ]
+    done = subprocess.run(
+        [sys.executable, "-m", "cppn_maker.cli", "mcp"],
+        input="".join(json.dumps(m) + "\n" for m in lines).encode(),
+        capture_output=True,
+        timeout=120,
+        env={**__import__("os").environ, "CPPN_MAKER_HOME": str(tmp_path / "home")},
+    )
+    replies = [json.loads(line) for line in done.stdout.decode().splitlines() if line.strip()]
+    assert [r["id"] for r in replies] == [1, 2]
+    assert replies[1]["result"]["tools"]

@@ -1,0 +1,70 @@
+# Using the app
+
+## Starting
+
+```powershell
+.venv\Scripts\cppn-maker app [project.cppn]
+```
+
+`--browser` opens the UI in your web browser instead of a window. `--no-window --port 8765` only
+starts the engine, which answers this computer only. If the app cannot start, the reason is shown
+and written to `%USERPROFILE%\.cppn-maker\app.log`. Unsaved work is autosaved every two minutes
+and offered back after a crash.
+
+## Values
+
+Every value is a one-line meter.
+
+| Action | Result |
+|---|---|
+| Drag the row | change it (Shift for fine steps) |
+| Click the number | type a value |
+| Right-click | reset |
+| Alt-click | lock: Randomize and presets leave it alone |
+
+## Layers
+
+- Add CPPN, image (several at once) and paint layers. Drag to reorder, double-click to rename.
+- Shift- or Ctrl-click selects several; moving, scaling, rotating and layer settings apply to all of them.
+- Drag down the eye or target column to switch many layers at once.
+- Right-click a layer for masks and clipping. A clipped layer shows only where the layer below it does.
+- The mask thumbnail opens the mask alone; the overlay shows it in red over the artwork.
+- A target layer is left out of the artwork and the export; it is what other layers train toward.
+
+## Network
+
+- **Presets** are thumbnails of the selected layer in each preset's network. Save your own.
+- **Pattern**: seed, zoom, latent, output mode. Randomize rolls everything that is not locked.
+- **Inputs**: up to eight formulas over `x y r a`, with thumbnails.
+- **Layers**: one width per layer and an activation for each.
+
+## Train
+
+- **Train toward**: an image, a style image, a spectrum, or the layers marked as target.
+- **Keep the original**: hold on to the layer's look from before training, by style, by weights, or both.
+  Update replaces the kept original with the layer as it is now.
+- Settings can be changed while training runs. Each run is one undo step.
+
+## Tools and shortcuts
+
+| Key | Tool |
+|---|---|
+| V | move |
+| R | rotate (Shift for 15° steps) |
+| S | scale |
+| B | brush: `[` `]` size, X switches paint and erase |
+| H or Space | pan |
+| Wheel, Ctrl+0 | zoom, fit |
+| Ctrl+Z, Ctrl+Y | undo, redo |
+| Ctrl+S, Ctrl+E | save, export |
+
+## Canvas and export
+
+File → Canvas size changes the document at any time; layers either scale with it or keep their
+size. Export sizes are in pixels or inches at a dpi. PNG is 8-bit; TIFF is 16-bit and opens in
+Photoshop.
+
+## Themes
+
+Themes live in `frontend/src/themes/`: copy `darkroom.css`, change the values, and list it in
+`index.ts`. `npm run check:theme` fails if a colour is written anywhere else.

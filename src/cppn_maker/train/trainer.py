@@ -145,10 +145,11 @@ class Trainer:
 
     # -------------------------------------------------------------------- run
 
-    def run(self, doc: Document, budget_s: float) -> dict:
-        """Train for about `budget_s` seconds. Returns {"steps": n, "preview": whether to repaint}."""
+    def run(self, doc: Document, budget_s: float, until_step: int | None = None) -> dict:
+        """Train for about `budget_s` seconds, or until the run has taken `until_step` steps.
+        Returns {"steps": n, "preview": whether to repaint}."""
         result = {"steps": 0, "preview": False}
-        if self.status != "running":
+        if self.status != "running" or (until_step is not None and self.step >= until_step):
             return result
         layer = self._layer(doc)
         if layer is None or layer.train is None:
@@ -221,7 +222,7 @@ class Trainer:
                 if spec.max_steps and self.step >= spec.max_steps:
                     self._stop("Reached the step limit.")
                     break
-                if time.perf_counter() - started >= budget_s:
+                if time.perf_counter() - started >= budget_s or (until_step is not None and self.step >= until_step):
                     break
         except torch.OutOfMemoryError:
             if ctx.device.type == "cuda":
