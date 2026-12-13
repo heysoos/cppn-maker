@@ -286,7 +286,10 @@ def test_autosave_and_recovery(session, tmp_path, device):
     assert info["name"] == "Untitled" and info["savedAt"]
     crashed.recover(True)
     assert (_image(crashed) - before).abs().max() <= 1e-6
-    assert crashed.dirty and "recovery" not in crashed.state() and not recovery.exists()
+    # kept until the restored work is saved or autosaved again: the restore itself may be what crashes
+    assert crashed.dirty and "recovery" not in crashed.state() and recovery.exists()
+    crashed.save(tmp_path / "restored.cppn")
+    assert not recovery.exists()
 
     session.apply({"op": "set_layer", "id": _first(session).id, "props": {"opacity": 0.5}})
     session.autosave()
@@ -313,3 +316,33 @@ def test_a_normal_exit_drops_this_runs_autosave_but_not_an_unanswered_recovery(s
     unanswered = Session(device, tmp_path / "work2", session.home)
     unanswered.end()
     assert recovery.exists() and "recovery" in unanswered.state()
+
+
+def test_a_network_that_cannot_be_built_leaves_the_document_untouched(session, monkeypatch):
+    import cppn_maker.net.cppn as cppn_module
+
+    real = cppn_module.build_network
+
+    def build(spec, *args, **kwargs):
+        if spec.widths[0] == 999:
+            raise RuntimeError("CUDA out of memory")
+        return real(spec, *args, **kwargs)
+
+    monkeypatch.setattr(cppn_module, "build_network", build)
+    layer = _first(session)
+    before_state, before_image = session.state(), _image(session)
+    with pytest.raises(CommandError, match="out of memory"):
+        session.apply({"op": "set_net", "id": layer.id, "props": {"widths": [999, 3]}})
+    assert session.state() == before_state
+    assert (_image(session) - before_image).abs().max() <= 1e-6
+    session.apply({"op": "set_net", "id": layer.id, "props": {"widths": [16, 3]}})  # still editable
+    session.undo()
+    assert (_image(session) - before_image).abs().max() <= 1e-6
+
+
+@pytest.mark.parametrize("props", [{"widths": [100000, 3]}, {"widths": [8] * 100}, {"z_dim": 100000}, {"fourier_dim": 100000}])
+def test_absurd_network_sizes_are_refused(session, props):
+    before = session.state()
+    with pytest.raises(CommandError):
+        session.apply({"op": "set_net", "id": _first(session).id, "props": props})
+    assert session.state() == before

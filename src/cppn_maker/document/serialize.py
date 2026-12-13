@@ -102,6 +102,10 @@ def referenced_assets(doc: Document) -> set[str]:
     return ids
 
 
+# Sizes beyond these exhaust memory long before they make a better picture.
+MAX_WIDTH, MAX_DEPTH, MAX_Z_DIM = 4096, 32, 256
+
+
 def _finite(*values) -> bool:
     return all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values)
 
@@ -116,6 +120,12 @@ def _validate_transform(t: Transform, what: str, fail) -> None:
 def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
     if not spec.widths or any(not isinstance(w, int) or isinstance(w, bool) or w < 1 for w in spec.widths):
         fail("widths must be a non-empty list of positive whole numbers")
+    if len(spec.widths) > MAX_DEPTH or max(spec.widths) > MAX_WIDTH:
+        fail(f"a network can have at most {MAX_DEPTH} layers of at most {MAX_WIDTH} units")
+    if isinstance(spec.z_dim, int) and spec.z_dim > MAX_Z_DIM:
+        fail(f"the latent can have at most {MAX_Z_DIM} dimensions")
+    if isinstance(spec.fourier_dim, int) and spec.fourier_dim > MAX_WIDTH:
+        fail(f"fourier_dim can be at most {MAX_WIDTH}")
     if spec.activation not in ACTIVATIONS:
         fail(f"activation must be one of {ACTIVATIONS}, got {spec.activation!r}")
     if spec.output not in OUTPUTS:

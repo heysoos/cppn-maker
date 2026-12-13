@@ -170,6 +170,17 @@ class NetRegistry:
         entry[1].spec = layer.net
         return entry[1]
 
+    def snapshot(self, layer_ids) -> dict:
+        """The registry's entries for these layers (None where there is none), for `restore`."""
+        return {i: self._nets.get(i) for i in layer_ids}
+
+    def restore(self, snapshot: dict) -> None:
+        for layer_id, entry in snapshot.items():
+            if entry is None:
+                self._nets.pop(layer_id, None)
+            else:
+                self._nets[layer_id] = entry
+
     def state(self, layer_id: str) -> dict[str, torch.Tensor]:
         return self._nets[layer_id][1].state_dict()
 

@@ -69,7 +69,9 @@ def render_key(layer: Layer, weights_version: int) -> str:
 def mask_key(layer: Layer) -> str | None:
     if layer.mask is None:
         return None
-    return _digest([dataclasses.asdict(layer.mask), dataclasses.asdict(layer.transform) if layer.mask.linked else None])
+    mask = dataclasses.asdict(layer.mask)
+    del mask["invert"]  # applied when compositing, so toggling it needs no new raster
+    return _digest([mask, dataclasses.asdict(layer.transform) if layer.mask.linked else None])
 
 
 @dataclass
@@ -191,12 +193,18 @@ class Session:
         before_weights = {i: self._clone_state(old[i]) for i in changed if i in old}
         copies = {new_id_: self._clone_state(old[src]) for new_id_, src in copy_from.items()}
 
+        old_doc, old_nets = self.doc, self.ctx.nets.snapshot(changed | copies.keys())
         self.doc = new_doc
-        for i in changed:
-            self.ctx.nets.drop(i)  # rebuilt from the seed on first use unless loaded below
-        for new_id_, state in copies.items():
-            self.ctx.nets.load_state(new[new_id_], state)
-        after_weights = {i: self._clone_state(new[i]) for i in changed if i in new}
+        try:
+            for i in changed:
+                self.ctx.nets.drop(i)  # rebuilt from the seed on first use unless loaded below
+            for new_id_, state in copies.items():
+                self.ctx.nets.load_state(new[new_id_], state)
+            after_weights = {i: self._clone_state(new[i]) for i in changed if i in new}
+        except Exception as e:  # e.g. out of memory: leave everything exactly as it was
+            self.doc = old_doc
+            self.ctx.nets.restore(old_nets)
+            raise CommandError(f"that network could not be built: {e}") from e
         for i in changed:
             self._bump(i)
 
@@ -434,7 +442,10 @@ class Session:
     def recover(self, accept: bool) -> None:
         meta, self._recovery = self._recovery, None
         if accept and meta is not None:
+            # The file is kept until the next save or autosave replaces it: if restoring is what
+            # crashes the app, the work must still be there on the next launch.
             self.open(self._recovery_file)
             self.path = Path(meta["path"]) if meta.get("path") else None
             self.dirty = True
-        self._discard_recovery()
+        else:
+            self._discard_recovery()

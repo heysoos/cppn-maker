@@ -1,0 +1,49 @@
+import threading
+
+from cppn_maker.app.worker import BACKGROUND, FAST, Worker
+
+
+def test_waiting_jobs_run_by_priority_then_in_order():
+    worker, gate, order = Worker(), threading.Event(), []
+    worker.submit(gate.wait)
+    worker.submit(lambda: order.append("background"), priority=BACKGROUND)
+    worker.submit(lambda: order.append("render 1"))
+    worker.submit(lambda: order.append("fast"), priority=FAST)
+    worker.submit(lambda: order.append("render 2"))
+    last = worker.submit(lambda: order.append("edit"), command=True)
+    assert worker.commands_pending == 1
+    gate.set()
+    last.result(5)
+    worker.submit(lambda: None, priority=BACKGROUND).result(5)
+    assert order == ["edit", "fast", "render 1", "render 2", "background"] and worker.commands_pending == 0
+    worker.stop()
+
+
+def test_a_running_job_can_let_waiting_edits_run():
+    worker, order = Worker(), []
+    started, queued = threading.Event(), threading.Event()
+
+    def long_job():
+        started.set()
+        queued.wait(5)
+        order.append("job starts yielding")
+        worker.run_commands()
+        order.append("job continues")
+
+    job = worker.submit(long_job)
+    started.wait(5)
+    edit = worker.submit(lambda: order.append("edit") or "done", command=True)
+    worker.submit(lambda: order.append("render"))
+    queued.set()
+    job.result(5)
+    assert edit.result(5) == "done"
+    assert order[:3] == ["job starts yielding", "edit", "job continues"]
+    worker.stop()
+
+
+def test_a_failing_job_reports_through_its_future_and_the_worker_carries_on():
+    worker = Worker()
+    bad = worker.submit(lambda: 1 / 0)
+    assert isinstance(bad.exception(5), ZeroDivisionError)
+    assert worker.submit(lambda: 7).result(5) == 7
+    worker.stop()

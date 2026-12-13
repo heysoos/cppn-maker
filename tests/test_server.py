@@ -130,8 +130,8 @@ def test_a_newer_render_request_supersedes_an_older_one(served):
     with client.websocket_connect("/ws") as ws:
         ws.send_json({"type": "render", "layer": layer_id, "kind": "layer", "region": REGION, "req": 1})
         ws.send_json({"type": "render", "layer": layer_id, "kind": "layer", "region": REGION, "req": 2})
-        ws.send_json({"type": "hello"})
-        recv_json(ws, "state")  # both render messages have been received by now
+        ws.send_json({"type": "pick", "purpose": "open", "req": 1})  # answered off the worker
+        recv_json(ws, "picked")  # both render messages have been received by now
         gate.set()
         _, header, _ = recv(ws)
         assert header["req"] == 2 and header["final"]
@@ -139,10 +139,10 @@ def test_a_newer_render_request_supersedes_an_older_one(served):
         assert recv(ws)[0] == "json"  # nothing for req 1 was queued behind it
 
 
-def test_a_command_is_not_held_up_by_a_slow_render_which_still_finishes(served, monkeypatch):
-    client, session, _ = served
+def _paused_render(monkeypatch, session, until):
+    """Make the first render pause after its first pass, polling should_cancel until `until()` is true."""
     real = server_module.render_progressive
-    calls = {"n": 0}
+    calls = {"n": 0, "cancelled": []}
 
     def slow(layer, canvas, region, ctx, pixels_per_sec, should_cancel=None):
         calls["n"] += 1
@@ -150,25 +150,53 @@ def test_a_command_is_not_held_up_by_a_slow_render_which_still_finishes(served, 
         passes = real(layer, canvas, region, ctx, 1.0, should_cancel)
         yield next(passes)
         if first:
-            while not should_cancel():
+            deadline = time.time() + 20
+            while not until() and time.time() < deadline:
+                if should_cancel():
+                    calls["cancelled"].append(True)
+                    raise RenderCancelled()
                 time.sleep(0.005)
-            raise RenderCancelled()
         yield from passes
 
     monkeypatch.setattr(server_module, "render_progressive", slow)
+    return calls
+
+
+def _until_final(ws):
+    seen = []
+    while True:
+        msg = recv(ws)
+        seen.append(msg[1] if msg[0] == "json" else ("final" if msg[1]["final"] else "partial", msg[1]))
+        if msg[0] == "frame" and msg[1]["final"]:
+            return seen
+
+
+def test_an_edit_that_leaves_the_picture_alone_runs_mid_render_without_restarting_it(served, monkeypatch):
+    client, session, _ = served
     layer_id = session.doc.layers[0].id
+    calls = _paused_render(monkeypatch, session, lambda: session.doc.layers[0].opacity == 0.5)
     with client.websocket_connect("/ws") as ws:
         ws.send_json({"type": "render", "layer": layer_id, "kind": "layer", "region": REGION, "req": 1})
         _, header, _ = recv(ws)
         assert not header["final"]
         ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_layer", "id": layer_id, "props": {"opacity": 0.5}}})
-        seen = []
-        while True:
-            msg = recv(ws)
-            seen.append("state" if msg[0] == "json" else ("final" if msg[1]["final"] else "partial"))
-            if seen[-1] == "final":
-                break
-    assert seen[0] == "state" and seen[-1] == "final" and calls["n"] == 2
+        seen = _until_final(ws)
+    assert isinstance(seen[0], dict) and seen[0]["type"] == "state" and seen[0]["doc"]["layers"][0]["opacity"] == 0.5
+    assert calls == {"n": 1, "cancelled": []}
+
+
+def test_an_edit_that_changes_the_picture_restarts_its_render_with_the_new_state(served, monkeypatch):
+    client, session, _ = served
+    layer_id = session.doc.layers[0].id
+    calls = _paused_render(monkeypatch, session, lambda: False)
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "layer", "region": REGION, "req": 1})
+        recv(ws)
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_net", "id": layer_id, "props": {"coord_scale": 3.0}}})
+        seen = _until_final(ws)
+    state = next(m for m in seen if isinstance(m, dict) and m["type"] == "state")
+    assert calls == {"n": 2, "cancelled": [True]}
+    assert seen[-1][1]["key"] == state["renderKeys"][layer_id]
 
 
 def test_mask_and_thumb_renders(served, tmp_path):
@@ -227,8 +255,8 @@ def test_files_new_save_open_and_pick(served, tmp_path):
     client, session, _ = served
     target = tmp_path / "p.cppn"
     with client.websocket_connect("/ws") as ws:
-        ws.send_json({"type": "pick", "purpose": "save"})
-        assert recv_json(ws, "picked") == {"type": "picked", "purpose": "save", "path": str(tmp_path / "picked-save")}
+        ws.send_json({"type": "pick", "purpose": "save", "req": 7})
+        assert recv_json(ws, "picked") == {"type": "picked", "purpose": "save", "req": 7, "path": str(tmp_path / "picked-save")}
         ws.send_json({"type": "save"})
         assert "saved" in recv_json(ws, "error")["message"]
         recv_json(ws, "state")
@@ -361,3 +389,59 @@ def test_requests_from_other_sites_are_refused(served):
         with client.websocket_connect("/ws", headers={"origin": "https://evil.example"}) as ws:
             ws.send_json({"type": "hello"})
             ws.receive()
+
+
+def test_a_failed_export_or_variation_always_reports_back(served, tmp_path, monkeypatch):
+    client, session, _ = served
+    options = {"width": 300, "height": 200, "dpi": 300, "format": "tiff16", "supersample": 1, "alpha": False, "tile": 64}
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("CUDA out of memory")
+
+    monkeypatch.setattr(server_module, "export_document", boom)
+    monkeypatch.setattr(server_module, "render_layer", boom)
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "export", "path": str(tmp_path / "out.tif"), "options": options})
+        assert "CUDA out of memory" in recv_json(ws, "error")["message"]
+        ws.send_json({"type": "variations", "layer": session.doc.layers[0].id, "mode": "seed", "count": 2, "size": 16, "req": 1})
+        assert "CUDA out of memory" in recv_json(ws, "error")["message"]
+
+
+def test_mask_frames_are_not_inverted_so_the_toggle_needs_no_render(served):
+    client, session, _ = served
+    layer_id = session.doc.layers[0].id
+    buf = io.BytesIO()
+    Image.new("L", (8, 8), 64).save(buf, format="PNG")
+    asset = client.post("/api/assets?name=mask.png", content=buf.getvalue()).json()
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_mask", "id": layer_id, "mask": {"asset": asset["id"], "channel": "luma"}}})
+        plain = recv_json(ws, "state")
+        ws.send_json({"type": "cmd", "seq": 2, "cmd": {"op": "set_mask_props", "id": layer_id, "props": {"invert": True}}})
+        inverted = recv_json(ws, "state")
+        assert inverted["doc"]["layers"][0]["mask"]["invert"] and inverted["maskKeys"] == plain["maskKeys"]
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "mask", "region": REGION, "req": 5})
+        _, header, pixels = recv(ws)
+        assert abs(pixels[len(pixels) // 2 + 30] - 64) <= 2
+
+
+def test_every_state_says_which_edit_it_includes(served):
+    """So the UI can ignore a state that is older than edits it has already shown."""
+    client, session, _ = served
+    layer_id = session.doc.layers[0].id
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello", "seq": 3})
+        assert recv_json(ws, "state")["ack"] == 3
+        ws.send_json({"type": "cmd", "seq": 4, "cmd": {"op": "set_layer", "id": layer_id, "props": {"opacity": 0.5}}})
+        assert recv_json(ws, "state")["ack"] == 4
+        ws.send_json({"type": "undo"})
+        assert recv_json(ws, "state")["ack"] == 4
+
+
+def test_a_render_with_nothing_to_draw_still_answers(served):
+    client, session, _ = served
+    layer_id = session.doc.layers[0].id
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "mask", "region": REGION, "req": 8})
+        assert recv_json(ws, "render_none") == {"type": "render_none", "layer": layer_id, "kind": "mask", "req": 8}
+        ws.send_json({"type": "render", "layer": "gone", "kind": "layer", "region": REGION, "req": 9})
+        assert recv_json(ws, "render_none")["req"] == 9

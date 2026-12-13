@@ -137,8 +137,9 @@ def render_layer(
     return out.reshape(region.height, region.width, 4)
 
 
-def render_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext) -> torch.Tensor | None:
-    """(H, W) in [0, 1], or None when the layer has no mask."""
+def render_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext, apply_invert: bool = True) -> torch.Tensor | None:
+    """(H, W) in [0, 1], or None when the layer has no mask. The preview asks for the mask as stored
+    (`apply_invert=False`) and inverts it on the GPU, so the toggle never waits on a render."""
     mask = layer.mask
     if mask is None:
         return None
@@ -155,4 +156,4 @@ def render_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext
         value = sampled[..., 3] if ctx.assets.has_alpha(mask.asset) else grey
     else:
         value = grey * sampled[..., 3]
-    return 1.0 - value if mask.invert else value
+    return 1.0 - value if mask.invert and apply_invert else value

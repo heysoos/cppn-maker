@@ -37,7 +37,7 @@ from ..render.layer import RenderCancelled, RenderContext, render_layer, render_
 from ..render.progressive import render_progressive
 from . import dialogs
 from .session import CommandError, Session, mask_key
-from .worker import Worker
+from .worker import FAST, RENDER, Worker
 
 USER_ERRORS = (CommandError, ProjectError, DocumentError, ValueError, OSError)
 Z_JITTER = 0.35
@@ -64,6 +64,7 @@ class Connection:
         self.ws, self.loop = ws, loop
         self._lock = asyncio.Lock()
         self.closed = False
+        self.last_seq = 0  # the newest edit of this client's that the engine has applied
 
     async def _send(self, payload) -> None:
         if self.closed:
@@ -106,11 +107,10 @@ class Engine:
 
     # --------------------------------------------------------------- helpers
 
-    def _state(self, ack=None, **extra) -> dict:
-        state = {"type": "state", **self.session.state(), **extra}
-        if ack is not None:
-            state["ack"] = ack
-        return state
+    def _state(self, conn: Connection, **extra) -> dict:
+        """The whole state, stamped with the newest edit of this client's it includes, so the client
+        can ignore a state that is older than edits it is already showing."""
+        return {"type": "state", **self.session.state(), **extra, "ack": conn.last_seq}
 
     def _layer(self, layer_id):
         for layer in self.session.doc.layers:
@@ -133,7 +133,7 @@ class Engine:
                 if ack is not None:
                     error["ack"] = ack
                 conn.send(error)
-            conn.send(self._state(ack, **extra))
+            conn.send(self._state(conn, **extra))
 
         self.worker.submit(job, command=command)
 
@@ -144,11 +144,14 @@ class Engine:
         kind = msg.get("type")
         s = self.session
         if kind == "hello":
+            conn.last_seq = int(msg.get("seq", 0))
             conn.send({"type": "meta", "presets": PRESETS, "blendModes": list(BLEND_MODE_NAMES)})
-            conn.send(self._state())
+            self._run(conn, lambda: None)
         elif kind == "cmd":
 
             def run_cmd():
+                if isinstance(msg.get("seq"), int):
+                    conn.last_seq = max(conn.last_seq, msg["seq"])
                 created = s.apply(msg["cmd"], msg.get("gesture"))
                 return {"created": created} if created else None
 
@@ -186,7 +189,7 @@ class Engine:
             except Exception as e:
                 conn.send({"type": "error", "message": f"could not open a file dialog: {e}"})
                 path = None
-            conn.send({"type": "picked", "purpose": msg["purpose"], "path": path})
+            conn.send({"type": "picked", "purpose": msg["purpose"], "req": msg.get("req"), "path": path})
 
         self._dialogs.submit(run)
 
@@ -198,27 +201,42 @@ class Engine:
         def superseded() -> bool:
             return self.latest.get(slot) != req
 
+        def picture_key(layer) -> str | None:
+            return mask_key(layer) if kind == "mask" else s.state_key(layer)
+
+        started: dict = {}
+
         def should_cancel() -> bool:
-            return superseded() or self.worker.commands_pending > 0
+            """Let waiting edits run now, and give up only if one of them changed this picture."""
+            if superseded():
+                return True
+            if self.worker.commands_pending:
+                self.worker.run_commands()
+                layer = self._layer(layer_id)
+                return superseded() or layer is None or picture_key(layer) != started["key"]
+            return False
+
+        s = self.session
 
         def job():
-            layer = self._layer(layer_id)
-            if superseded() or layer is None:
+            if superseded():
                 return
-            s = self.session
+            layer = self._layer(layer_id)
             region = Region(**msg["region"])
             header = {"kind": kind, "layer": layer_id, "req": req, "region": msg["region"]}
             try:
-                if kind == "mask":
-                    mask = render_mask(layer, s.doc.canvas, region, s.ctx)
-                    if mask is not None:
-                        to_local = local_affine(layer.mask.transform)
-                        if layer.mask.linked:
-                            to_local = compose_affine(to_local, local_affine(layer.transform))
-                        head = {**header, "key": mask_key(layer), "width": region.width, "height": region.height, "final": True, "toLocal": to_local}
-                        conn.send(encode_frame(head, _to_bytes(mask)))
+                if layer is None or (kind == "mask" and layer.mask is None):
+                    conn.send({"type": "render_none", "layer": layer_id, "kind": kind, "req": req})
                     return
-                key = s.state_key(layer)
+                key = started["key"] = picture_key(layer)
+                if kind == "mask":
+                    mask = render_mask(layer, s.doc.canvas, region, s.ctx, apply_invert=False)
+                    to_local = local_affine(layer.mask.transform)
+                    if layer.mask.linked:
+                        to_local = compose_affine(to_local, local_affine(layer.transform))
+                    head = {**header, "key": key, "width": region.width, "height": region.height, "final": True, "toLocal": to_local}
+                    conn.send(encode_frame(head, _to_bytes(mask)))
+                    return
                 header["toLocal"] = local_affine(layer.transform)  # lets the UI re-project this raster while the layer is dragged
                 if kind == "thumb":
                     passes = iter([render_layer(layer, s.doc.canvas, region, s.ctx, should_cancel)])
@@ -234,11 +252,15 @@ class Engine:
                     self.last_render_ms = (time.perf_counter() - start) * 1000.0
             except RenderCancelled:
                 if not superseded():
-                    self.worker.submit(job)  # an edit jumped the queue: run again right behind it
+                    self.worker.submit(job, priority=priority)  # an edit changed this picture: draw the new one
             except Exception as e:
                 conn.send({"type": "error", "message": f"render failed: {e}"})
+                conn.send({"type": "render_none", "layer": layer_id, "kind": kind, "req": req})
 
-        self.worker.submit(job)
+        # masks, thumbnails and image layers take milliseconds: do not make them wait behind network renders
+        layer_now = self._layer(layer_id)
+        priority = FAST if kind != "layer" or not isinstance(layer_now, CPPNLayer) else RENDER
+        self.worker.submit(job, priority=priority)
 
     def _variations(self, conn: Connection, msg: dict) -> None:
         layer_id, mode, req = msg["layer"], msg["mode"], msg["req"]
@@ -284,6 +306,8 @@ class Engine:
                     conn.send(encode_frame(head, _to_bytes(rgba)))
             except RenderCancelled:
                 pass
+            except Exception as e:
+                conn.send({"type": "error", "message": f"variations failed: {e}"})
             finally:
                 s.ctx.nets.get(layer)  # point the shared network back at the real layer's settings
 
@@ -304,8 +328,9 @@ class Engine:
                 conn.send({"type": "export_done", "path": msg["path"]})
             except ExportCancelled:
                 conn.send({"type": "export_cancelled"})
-            except (TypeError, *USER_ERRORS) as e:
-                conn.send({"type": "error", "message": str(e)})
+            except Exception as e:  # always answer: the UI is showing "exporting" until it hears back
+                message = str(e) if isinstance(e, (TypeError, *USER_ERRORS)) else f"export failed: {e}"
+                conn.send({"type": "error", "message": message})
 
         self.worker.submit(job)
 
