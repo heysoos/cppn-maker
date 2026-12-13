@@ -23,6 +23,15 @@ cd frontend; npm install; npm run build; cd ..
 .venv\Scripts\cppn-maker app
 ```
 
+For something to double-click, make a shortcut (no console window, with the app's icon):
+
+```powershell
+scripts\make-shortcut.ps1 -Desktop     # or -StartMenu, or no switch for this folder
+```
+
+It runs `.venv\Scripts\cppn-maker-app.exe`; if the app fails to start, the reason is shown and
+written to `%USERPROFILE%\.cppn-maker\app.log`.
+
 `cppn-maker app --browser` uses your web browser instead of a window; `--no-window --port 8765`
 only starts the engine. The engine answers this computer only.
 

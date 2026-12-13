@@ -9,3 +9,4 @@ dist/
 *.tmp
 .superpowers/
 /src/cppn_maker/app/static/
+/CPPN Maker.lnk
