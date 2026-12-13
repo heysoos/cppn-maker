@@ -1,7 +1,7 @@
 // File and edit actions shared by the menus and keyboard shortcuts.
 import { create } from "zustand";
 import { pick, send } from "./net/socket";
-import { selectedLayer, useApp } from "./state/store";
+import { newGestureId, selectedLayers, useApp } from "./state/store";
 
 type Confirm = { title: string; text: string; ok: string; resolve: (ok: boolean) => void };
 
@@ -60,19 +60,19 @@ export const redo = () => send({ type: "redo" });
 
 export function duplicateSelected(): void {
   const state = useApp.getState();
-  if (state.selectedId) state.sendCmd({ op: "duplicate_layer", id: state.selectedId });
+  const step = newGestureId();
+  for (const layer of selectedLayers(state)) state.sendCmd({ op: "duplicate_layer", id: layer.id }, step);
 }
 
 export function deleteSelected(): void {
   const state = useApp.getState();
-  if (state.selectedId) state.sendCmd({ op: "remove_layer", id: state.selectedId });
+  const step = newGestureId();
+  for (const layer of selectedLayers(state)) state.sendCmd({ op: "remove_layer", id: layer.id }, step);
 }
 
 /** Move the selected layer by a number of screen pixels (arrow keys). */
 export function nudgeSelected(dx: number, dy: number, gesture: string): void {
   const state = useApp.getState();
-  const layer = selectedLayer(state);
-  if (!layer) return;
   const k = 1 / state.viewport.zoom;
-  state.sendCmd({ op: "set_layer", id: layer.id, props: { transform: { tx: layer.transform.tx + dx * k, ty: layer.transform.ty + dy * k } } }, gesture);
+  for (const layer of selectedLayers(state)) state.sendCmd({ op: "set_layer", id: layer.id, props: { transform: { tx: layer.transform.tx + dx * k, ty: layer.transform.ty + dy * k } } }, gesture);
 }

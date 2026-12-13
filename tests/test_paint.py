@@ -281,3 +281,27 @@ def test_a_paint_layer_can_be_painted_anywhere_after_the_canvas_changed(session)
     out = composite_region(type(session.doc)(c, [session.doc.layers[-1]]), canvas_region(c, 40, 60), session.ctx)[..., 3]
     assert float(out[round((1 - 0.85) / 2 * 60), 20]) > 0.9 and float(out[30, 20]) > 0.9  # the new dab, and the old one still there
     assert float(out[45, 20]) == 0
+
+
+def test_masks_painted_before_fill_existed_show_past_their_edge_once_reopened(session, tmp_path):
+    layer_id = session.doc.layers[0].id
+    _stroke(session, layer_id, [[0.0, 0.0]], size=0.3)
+    session.doc.layers[0].mask.fill = 0.0  # as an earlier version saved it
+    grey = io.BytesIO()
+    Image.fromarray(np.full((40, 60), 255, np.uint8)).save(grey, format="PNG")
+    photo = session.apply({"op": "add_image", "asset": session.import_asset(_png_bytes(), "p.png")["id"]})
+    session.apply({"op": "set_mask", "id": photo, "mask": {"asset": session.import_asset(grey.getvalue(), "m.png")["id"], "channel": "luma"}})
+    session.save(tmp_path / "old.cppn")
+    session.new(300, 200, 300.0)
+    session.open(tmp_path / "old.cppn")
+    assert session.doc.layers[0].mask.fill == 1.0  # the painted one
+    assert session.doc.layers[1].mask.fill == 0.0  # an imported mask keeps hiding what is outside it
+    session.apply({"op": "set_canvas", "props": {"width_px": 200, "height_px": 300}})
+    alpha = composite_region(type(session.doc)(session.doc.canvas, [session.doc.layers[0]]), canvas_region(session.doc.canvas, 40, 60), session.ctx)[..., 3]
+    assert float(alpha[3, 20]) > 0.98 and float(alpha[57, 20]) > 0.98 and float(alpha[30, 20]) < 0.05  # the new room shows; the dab is still hidden
+
+
+def _png_bytes():
+    buf = io.BytesIO()
+    Image.new("RGB", (30, 20), (10, 200, 90)).save(buf, format="PNG")
+    return buf.getvalue()

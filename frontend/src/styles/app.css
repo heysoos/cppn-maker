@@ -675,6 +675,19 @@ input[type="range"]::-moz-range-thumb {
   border-left-color: var(--c-accent);
 }
 
+.layer-row[data-selected]:not([data-main]) {
+  border-left-color: var(--c-line);
+}
+
+.multi-note {
+  flex: none;
+  padding: var(--s-1) var(--s-3);
+  background: var(--c-accent-soft);
+  border-bottom: 1px solid var(--c-line-soft);
+  color: var(--c-ink);
+  font-size: var(--fs-small);
+}
+
 .layer-row[data-hidden] .layer-thumb,
 .layer-row[data-hidden] .layer-text {
   opacity: 0.4;

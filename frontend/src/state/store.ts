@@ -1,5 +1,6 @@
 // The UI's view of the session. The engine owns the document; edits are applied here first
 // (optimistically) and then reconciled with the engine's reply.
+import { fanOut, pickLayers, type PickMode } from "../multi";
 import type { TargetView } from "../targetView";
 import { create } from "zustand";
 import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, ServerMessage, StateMessage, TrainStatus, UndoInfo } from "../protocol";
@@ -45,6 +46,8 @@ export type AppState = {
   clearLocks: (layerId: string) => void;
 
   selectedId: string | null;
+  /** Every selected layer; `selectedId`, the main one that the panels show, is the last. */
+  selectedIds: string[];
   viewport: Viewport;
   viewSize: { width: number; height: number };
   needsFit: boolean;
@@ -61,7 +64,7 @@ export type AppState = {
   receive: (msg: ServerMessage) => void;
   sendCmd: (cmd: Command, gesture?: string) => void;
   send: (message: object) => void;
-  select: (id: string | null) => void;
+  select: (id: string | null, mode?: PickMode) => void;
   setViewport: (v: Viewport) => void;
   setViewSize: (width: number, height: number) => void;
   requestFit: () => void;
@@ -90,9 +93,10 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
   // A reply to an older edit: newer local edits are still in flight, and applying it would snap them back.
   if (msg.ack !== undefined && msg.ack < state.lastSeq) return {};
   const ids = new Set(msg.doc.layers.map((l) => l.id));
-  let selectedId = state.selectedId;
-  if (msg.created && ids.has(msg.created)) selectedId = msg.created;
-  else if (!selectedId || !ids.has(selectedId)) selectedId = msg.doc.layers.length ? msg.doc.layers[msg.doc.layers.length - 1].id : null;
+  let selectedIds = state.selectedIds.filter((id) => ids.has(id));
+  if (msg.created && ids.has(msg.created)) selectedIds = [msg.created];
+  else if (!selectedIds.length && msg.doc.layers.length) selectedIds = [msg.doc.layers[msg.doc.layers.length - 1].id];
+  const selectedId = selectedIds.length ? selectedIds[selectedIds.length - 1] : null;
   const replaced = !state.doc || state.project.path !== msg.project.path || canvasChanged(state.doc, msg.doc);
   return {
     doc: msg.doc,
@@ -103,6 +107,7 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
     project: msg.project,
     recovery: msg.recovery ?? null,
     selectedId,
+    selectedIds,
     needsFit: state.needsFit || replaced,
   };
 }
@@ -138,6 +143,7 @@ export const useApp = create<AppState>()((set, get) => ({
     }),
 
   selectedId: null,
+  selectedIds: [],
   viewport: { cx: 0, cy: 0, zoom: 200 },
   viewSize: { width: 0, height: 0 },
   needsFit: true,
@@ -188,15 +194,27 @@ export const useApp = create<AppState>()((set, get) => ({
   },
 
   sendCmd: (cmd, gesture) => {
-    const state = get();
-    if (!state.doc) return;
-    const seq = state.lastSeq + 1;
-    set({ doc: applyLocal(state.doc, cmd), lastSeq: seq });
-    sender(gesture ? { type: "cmd", seq, cmd, gesture } : { type: "cmd", seq, cmd });
+    const first = get();
+    if (!first.doc) return;
+    // a setting changed on one of several selected layers is changed on all of them, as one undo step
+    const cmds = fanOut(cmd, first.selectedIds, first.doc.layers);
+    const shared = gesture ?? (cmds.length > 1 ? newGestureId() : undefined);
+    for (const each of cmds) {
+      const state = get();
+      const seq = state.lastSeq + 1;
+      set({ doc: applyLocal(state.doc!, each), lastSeq: seq });
+      sender(shared ? { type: "cmd", seq, cmd: each, gesture: shared } : { type: "cmd", seq, cmd: each });
+    }
   },
 
   send: (message) => sender(message),
-  select: (id) => set({ selectedId: id }),
+  select: (id, mode = "only") =>
+    set((state) => {
+      if (id === null) return { selectedId: null, selectedIds: [] };
+      const order = state.doc?.layers.map((layer) => layer.id) ?? [];
+      const selectedIds = pickLayers(order, state.selectedIds, state.selectedId, id, mode);
+      return { selectedIds, selectedId: selectedIds[selectedIds.length - 1] };
+    }),
   setViewport: (viewport) => set({ viewport, settleAt: Date.now() + SETTLE_MS, needsFit: false }),
   setViewSize: (width, height) => set({ viewSize: { width, height }, settleAt: Date.now() + SETTLE_MS }),
   requestFit: () => set({ needsFit: true }),
@@ -219,6 +237,11 @@ export const useApp = create<AppState>()((set, get) => ({
 
 export function selectedLayer(state: AppState): Layer | null {
   return state.doc?.layers.find((l) => l.id === state.selectedId) ?? null;
+}
+
+/** Every selected layer, in stack order. */
+export function selectedLayers(state: AppState): Layer[] {
+  return state.doc?.layers.filter((l) => state.selectedIds.includes(l.id)) ?? [];
 }
 
 let gestureCounter = 0;

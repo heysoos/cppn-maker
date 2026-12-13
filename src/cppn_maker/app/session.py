@@ -607,6 +607,7 @@ class Session:
         "fit" (default) scales the whole arrangement to fit the new canvas, "keep" leaves every
         layer the size in pixels it was, about the centre."""
         old = (doc.canvas.width_px, doc.canvas.height_px)
+        self._adopt_painted(doc)
         mode = cmd.get("layers", "fit")
         if mode not in ("fit", "keep"):
             raise CommandError(f"layers must be fit or keep, got {mode!r}")
@@ -677,10 +678,25 @@ class Session:
         doc, nets, assets = load_project(Path(path), self.device, self.workdir / f"project-{self._projects_opened}")
         self.doc = doc
         self.ctx = RenderContext(self.device, assets, nets, self.ctx.chunk_px)
+        self._adopt_painted(doc)
         self.path = Path(path)
         # keep versions moving forward so keys never repeat an earlier document's
         self._weights_version = {l.id: self._weights_version.get(l.id, 0) + 1 for l in doc.layers}
         self.new_history()
+
+    def _adopt_painted(self, doc: Document) -> None:
+        """Recognise masks and layers painted in an earlier version, which did not mark them.
+
+        A painted mask shows past the edge of its raster (`fill` 1) and a paint layer can grow to
+        cover the canvas; without the marks, a canvas change leaves such a mask hiding everything
+        outside the old canvas. The app's own rasters are told by their size and format."""
+        assets = self.ctx.assets
+        for layer in doc.layers:
+            m = layer.mask
+            if m is not None and m.fill == 0.0 and m.channel == "luma" and max(assets.size(m.asset)) == brush.PAINT_LONG_SIDE and not assets.has_alpha(m.asset):
+                m.fill = 1.0
+            if isinstance(layer, ImageLayer) and not layer.paint and max(assets.size(layer.asset)) == brush.PAINT_LONG_SIDE and assets.has_alpha(layer.asset) and layer.name.startswith("Paint"):
+                layer.paint = True
 
     def save(self, path: Path | None = None) -> Path:
         target = Path(path) if path is not None else self.path

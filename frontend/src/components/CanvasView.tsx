@@ -7,7 +7,8 @@ import { describe as describeTarget, isTextEntry } from "../input/keys";
 import { onFrame, onMessage, send } from "../net/socket";
 import type { Doc, Layer, Region } from "../protocol";
 import { fitView, plan, RequestLedger, wantedRegion, type View } from "../render/scheduler";
-import { newGestureId, selectedLayer, useApp, type Brush } from "../state/store";
+import { placeGroup, type GroupMove } from "../multi";
+import { newGestureId, selectedLayer, selectedLayers, useApp, type Brush } from "../state/store";
 
 
 function cssColour(name: string): [number, number, number] {
@@ -272,7 +273,7 @@ export function CanvasView() {
       return [viewport.cx + (event.clientX - rect.left - rect.width / 2) / viewport.zoom, viewport.cy + (event.clientY - rect.top - rect.height / 2) / viewport.zoom];
     };
 
-    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush"; startX: number; startY: number; start: any; gesture: string; id?: string } = null;
+    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush"; startX: number; startY: number; start: any; gesture: string; id?: string; starts?: { id: string; transform: Layer["transform"] }[] } = null;
     let spaceHeld = false;
 
     const onPointerDown = (event: PointerEvent) => {
@@ -313,7 +314,9 @@ export function CanvasView() {
         dabTo(x, y);
       } else {
         const [x, y] = toDoc(event);
-        drag = { kind: state.tool as "move" | "rotate" | "scale", startX: x, startY: y, start: { ...layer.transform }, gesture: newGestureId(), id: layer.id };
+        // every selected layer goes along; turning and scaling are about the main layer's origin
+        const starts = selectedLayers(state).map((l) => ({ id: l.id, transform: { ...l.transform } }));
+        drag = { kind: state.tool as "move" | "rotate" | "scale", startX: x, startY: y, start: { ...layer.transform }, gesture: newGestureId(), id: layer.id, starts };
       }
       state.beginGesture();
     };
@@ -339,19 +342,20 @@ export function CanvasView() {
       }
       const [x, y] = toDoc(event);
       const t = drag.start;
-      let transform: Partial<Layer["transform"]>;
+      const pivot: [number, number] = [t.tx, t.ty];
+      let how: GroupMove;
       if (drag.kind === "move") {
-        transform = { tx: t.tx + (x - drag.startX), ty: t.ty + (y - drag.startY) };
+        how = { kind: "move", dx: x - drag.startX, dy: y - drag.startY };
       } else if (drag.kind === "rotate") {
         const from = Math.atan2(drag.startY - t.ty, drag.startX - t.tx);
         let rotation = t.rotation + Math.atan2(y - t.ty, x - t.tx) - from;
         if (event.shiftKey) rotation = Math.round(rotation / (Math.PI / 12)) * (Math.PI / 12);
-        transform = { rotation };
+        how = { kind: "rotate", pivot, angle: rotation - t.rotation };
       } else {
         const from = Math.hypot(drag.startX - t.tx, drag.startY - t.ty) || 1e-6;
-        transform = { scale: Math.max(0.01, (t.scale * Math.hypot(x - t.tx, y - t.ty)) / from) };
+        how = { kind: "scale", pivot, factor: Math.max(0.01 / t.scale, Math.hypot(x - t.tx, y - t.ty) / from) };
       }
-      state.sendCmd({ op: "set_layer", id: drag.id!, props: { transform } }, drag.gesture);
+      for (const placed of placeGroup(drag.starts ?? [{ id: drag.id!, transform: t }], how)) state.sendCmd({ op: "set_layer", id: placed.id, props: { transform: placed.transform } }, drag.gesture);
     };
 
     const onPointerUp = (event: PointerEvent) => {

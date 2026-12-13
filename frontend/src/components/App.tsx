@@ -99,6 +99,7 @@ function Properties() {
   const layer = useApp(selectedLayer);
   const [tab, setTab] = useState<"network" | "train" | "layer">("network");
   const training = useApp((s) => s.training?.status === "running" && s.training.layer === s.selectedId);
+  const count = useApp((s) => s.selectedIds.length);
   if (!layer) return <p className="empty">Select a layer to change it.</p>;
   const shown = layer.kind === "cppn" ? tab : "layer";
   return (
@@ -119,6 +120,11 @@ function Properties() {
           Layer
         </button>
       </div>
+      {count > 1 && (
+        <p className="multi-note" title="Shift-click selects a run of layers, Ctrl-click adds or removes one. Move, rotate and scale act on all of them; so do visibility, target, opacity, blend mode, colour adjustments and network settings. Names, typed positions and latents stay per layer.">
+          {count} layers selected. Showing {layer.name}; what you change applies to all of them.
+        </p>
+      )}
       <div className="tab-body" key={layer.id}>
         {layer.kind === "cppn" && shown === "network" ? <NetworkTab layer={layer} /> : layer.kind === "cppn" && shown === "train" ? <TrainTab layer={layer} /> : <LayerTab layer={layer} />}
       </div>

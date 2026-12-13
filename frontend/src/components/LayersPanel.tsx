@@ -136,7 +136,8 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
 }
 
 function Row({ layer, index }: { layer: Layer; index: number }) {
-  const selected = useApp((s) => s.selectedId === layer.id);
+  const selected = useApp((s) => s.selectedIds.includes(layer.id));
+  const main = useApp((s) => s.selectedId === layer.id);
   const sendCmd = useApp((s) => s.sendCmd);
   const select = useApp((s) => s.select);
   const setTool = useApp((s) => s.setTool);
@@ -152,6 +153,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
     <li
       className="layer-row"
       data-selected={selected || undefined}
+      data-main={main || undefined}
       data-hidden={!layer.visible || undefined}
       data-target={layer.target || undefined}
       data-clip={layer.clip || undefined}
@@ -162,12 +164,15 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       }}
       onContextMenu={(e) => {
         e.preventDefault();
-        select(layer.id);
+        if (!selected) select(layer.id);
         setMenu({ x: e.clientX, y: e.clientY });
       }}
       data-drop={dropTarget || undefined}
       draggable={!renaming}
-      onPointerDown={() => select(layer.id)}
+      onPointerDown={(e) => {
+        // Shift-click selects a run of layers, Ctrl-click adds or removes one; what is then changed applies to all of them
+        if (e.button === 0) select(layer.id, e.shiftKey ? "range" : e.ctrlKey || e.metaKey ? "toggle" : "only");
+      }}
       onDragStart={(e) => {
         if (sweep) return e.preventDefault(); // sweeping the eye or target column, not moving the layer
         e.dataTransfer.setData("text/layer", layer.id);
