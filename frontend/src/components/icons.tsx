@@ -79,6 +79,12 @@ export const DiceIcon = () => (
     <circle cx="5.700" cy="10.300" r="0.600" />
   </Icon>
 );
+export const LockIcon = ({ open }: { open?: boolean }) => (
+  <Icon>
+    <rect x="3.500" y="7.500" width="9" height="6" rx="1" />
+    <path d={open ? "M5.500 7.500V5a2.500 2.500 0 0 1 4.800-1" : "M5.500 7.500V5a2.500 2.500 0 0 1 5 0v2.500"} />
+  </Icon>
+);
 export const FitIcon = () => (
   <Icon>
     <path d="M2.500 6v-3.500H6M10 2.500h3.500V6M13.500 10v3.500H10M6 13.500H2.500V10" />

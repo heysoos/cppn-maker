@@ -2,7 +2,7 @@
 import { chooseImage } from "../net/socket";
 import type { Command, Layer } from "../protocol";
 import { useApp } from "../state/store";
-import { Button, NumberField, Section, Select, Slider, Toggle } from "./controls";
+import { Button, NumberField, Section, Segmented, Slider, Toggle } from "./controls";
 
 type LayerProps = Extract<Command, { op: "set_layer" }>["props"];
 type MaskProps = Extract<Command, { op: "set_mask_props" }>["props"];
@@ -36,10 +36,10 @@ export function LayerTab({ layer }: { layer: Layer }) {
         }
       >
         <div className="grid-2">
-          <NumberField label="X" value={t.tx} digits={3} onCommit={(tx) => set({ transform: { tx } })} />
-          <NumberField label="Y" value={t.ty} digits={3} onCommit={(ty) => set({ transform: { ty } })} />
-          <NumberField label="Rotation" value={t.rotation * DEG} digits={1} suffix="°" onCommit={(d) => set({ transform: { rotation: d / DEG } })} />
-          <NumberField label="Scale" value={t.scale * 100} digits={1} suffix="%" onCommit={(s) => set({ transform: { scale: s / 100 } })} />
+          <NumberField label="X" value={t.tx} digits={3} resetTo={0} onCommit={(tx) => set({ transform: { tx } })} />
+          <NumberField label="Y" value={t.ty} digits={3} resetTo={0} onCommit={(ty) => set({ transform: { ty } })} />
+          <NumberField label="Rotation" value={t.rotation * DEG} digits={1} suffix="°" resetTo={0} onCommit={(d) => set({ transform: { rotation: d / DEG } })} />
+          <NumberField label="Scale" value={t.scale * 100} digits={1} suffix="%" resetTo={100} onCommit={(s) => set({ transform: { scale: s / 100 } })} />
         </div>
         <p className="hint">Drag on the canvas with the move, rotate and scale tools. The canvas is 2 units tall, centred on 0.</p>
       </Section>
@@ -54,11 +54,11 @@ export function LayerTab({ layer }: { layer: Layer }) {
           )
         }
       >
-        <Slider label="Exposure" value={a.exposure} min={-3} max={3} suffix=" st" onChange={(exposure, g) => set({ adjust: { exposure } }, g)} />
-        <Slider label="Contrast" value={a.contrast} min={-1} max={1} onChange={(contrast, g) => set({ adjust: { contrast } }, g)} />
-        <Slider label="Saturation" value={a.saturation} min={-1} max={1} onChange={(saturation, g) => set({ adjust: { saturation } }, g)} />
-        <Slider label="Hue" value={a.hue} min={-180} max={180} digits={0} suffix="°" onChange={(hue, g) => set({ adjust: { hue } }, g)} />
-        <Toggle label="Invert" checked={a.invert} onChange={(invert) => set({ adjust: { invert } })} />
+        <Slider label="Exposure" resetTo={0} value={a.exposure} min={-3} max={3} suffix=" st" onChange={(exposure, g) => set({ adjust: { exposure } }, g)} />
+        <Slider label="Contrast" resetTo={0} value={a.contrast} min={-1} max={1} onChange={(contrast, g) => set({ adjust: { contrast } }, g)} />
+        <Slider label="Saturation" resetTo={0} value={a.saturation} min={-1} max={1} onChange={(saturation, g) => set({ adjust: { saturation } }, g)} />
+        <Slider label="Hue" resetTo={0} value={a.hue} min={-180} max={180} digits={0} suffix="°" onChange={(hue, g) => set({ adjust: { hue } }, g)} />
+        <Toggle label="Invert" resetTo={false} checked={a.invert} onChange={(invert) => set({ adjust: { invert } })} />
       </Section>
 
       <Section
@@ -73,7 +73,7 @@ export function LayerTab({ layer }: { layer: Layer }) {
       >
         {layer.mask ? (
           <>
-            <Select
+            <Segmented
               label="Read from"
               value={layer.mask.channel}
               options={[

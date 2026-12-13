@@ -320,7 +320,7 @@ function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { obj
       <div className="objective-body">
         {o.asset && (o.kind !== "spectral" || o.spectrum === "image") && <Placement objective={o} onReplace={replace} />}
         <div className="objective-fields">
-          <Slider label="Weight" value={o.weight} min={0.001} max={1000} log digits={3} onChange={(weight, g) => onChange({ weight }, g)} />
+          <Slider label="Weight" resetTo={1} value={o.weight} min={0.001} max={1000} log digits={3} onChange={(weight, g) => onChange({ weight }, g)} />
           {o.kind === "image" && (
             <>
               <Segmented
@@ -356,7 +356,7 @@ function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { obj
                   } else onChange({ spectrum });
                 }}
               />
-              {o.spectrum === "slope" && <Slider label="Falloff β" value={o.beta} min={0} max={4} onChange={(beta, g) => onChange({ beta }, g)} />}
+              {o.spectrum === "slope" && <Slider label="Falloff β" resetTo={2} value={o.beta} min={0} max={4} onChange={(beta, g) => onChange({ beta }, g)} />}
             </>
           )}
           {o.kind === "style" &&
@@ -367,6 +367,7 @@ function ObjectiveCard({ objective: o, index, value, onChange, onRemove }: { obj
                 value={o.style_weights[i]}
                 min={0}
                 max={4}
+                resetTo={1}
                 onChange={(v, g) => onChange({ style_weights: o.style_weights.map((w, j) => (j === i ? v : w)) }, g)}
               />
             ))}
@@ -472,7 +473,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section title="Learning">
-        <Slider label="Learning rate" value={spec.lr} min={1e-6} max={1e-1} log digits={6} onChange={(lr, g) => set({ lr }, g)} />
+        <Slider label="Learning rate" resetTo={DEFAULT_TRAIN.lr} value={spec.lr} min={1e-6} max={1e-1} log digits={6} onChange={(lr, g) => set({ lr }, g)} />
         <Segmented
           label="Optimiser"
           value={spec.optimizer}
@@ -482,19 +483,19 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
           ]}
           onChange={(optimizer) => set({ optimizer })}
         />
-        <Slider label="Decay" value={spec.lr_decay} min={0.1} max={1} onChange={(lr_decay, g) => set({ lr_decay }, g)} />
-        <NumberField label="Decay every" value={spec.decay_every} digits={0} suffix=" steps" onCommit={(v) => set({ decay_every: Math.max(1, Math.round(v)) })} />
+        <Slider label="Decay" resetTo={1} value={spec.lr_decay} min={0.1} max={1} onChange={(lr_decay, g) => set({ lr_decay }, g)} />
+        <NumberField label="Decay every" resetTo={DEFAULT_TRAIN.decay_every} value={spec.decay_every} digits={0} suffix=" steps" onCommit={(v) => set({ decay_every: Math.max(1, Math.round(v)) })} />
         <Toggle label="Normalise gradients" checked={spec.grad_norm} onChange={(grad_norm) => set({ grad_norm })} />
         <Toggle label="Keep the colour layer fixed" checked={spec.trainable === "freeze_readout"} onChange={(on) => set({ trainable: on ? "freeze_readout" : "all" })} />
       </Section>
 
       <Section title="Sampling">
-        <Segmented label="Resolution" value={spec.resolution} options={[64, 128, 256, 384, 512].map((v) => ({ value: v, label: String(v) }))} onChange={(resolution) => set({ resolution })} />
-        <Slider label="Latent noise" value={spec.z_noise} min={0} max={1} onChange={(z_noise, g) => set({ z_noise }, g)} />
-        <Slider label="Position noise" value={spec.coord_noise} min={0} max={2} suffix=" px" onChange={(coord_noise, g) => set({ coord_noise }, g)} />
+        <Segmented label="Resolution" resetTo={DEFAULT_TRAIN.resolution} value={spec.resolution} options={[64, 128, 256, 384, 512].map((v) => ({ value: v, label: String(v) }))} onChange={(resolution) => set({ resolution })} />
+        <Slider label="Latent noise" resetTo={0} value={spec.z_noise} min={0} max={1} onChange={(z_noise, g) => set({ z_noise }, g)} />
+        <Slider label="Position noise" resetTo={0} value={spec.coord_noise} min={0} max={2} suffix=" px" onChange={(coord_noise, g) => set({ coord_noise }, g)} />
         <Toggle label="Only count pixels the mask shows" checked={spec.mask_aware} onChange={(mask_aware) => set({ mask_aware })} />
-        <NumberField label="Stop after" value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
-        <NumberField label="Repaint every" value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
+        <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
+        <NumberField label="Repaint every" resetTo={DEFAULT_TRAIN.preview_every} value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
         <p className="hint">"Stop after 0" trains until you stop it. A higher resolution learns finer detail and takes longer per step.</p>
       </Section>
     </>

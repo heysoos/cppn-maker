@@ -31,6 +31,9 @@ export type AppState = {
   training: TrainStatus | null;
   trainHistory: HistoryRow[];
   trainCaps: { style: boolean; text: boolean };
+  /** Values Randomize must leave alone, keyed "<layer id>/<setting>". Not part of the document. */
+  locks: Record<string, true>;
+  toggleLock: (key: string) => void;
 
   selectedId: string | null;
   viewport: Viewport;
@@ -103,6 +106,14 @@ export const useApp = create<AppState>()((set, get) => ({
   training: null,
   trainHistory: [],
   trainCaps: { style: false, text: false },
+  locks: {},
+  toggleLock: (key) =>
+    set((state) => {
+      const locks = { ...state.locks };
+      if (locks[key]) delete locks[key];
+      else locks[key] = true;
+      return { locks };
+    }),
 
   selectedId: null,
   viewport: { cx: 0, cy: 0, zoom: 200 },

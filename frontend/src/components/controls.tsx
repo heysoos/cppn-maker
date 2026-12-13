@@ -1,6 +1,7 @@
 // Small unstyled-by-default controls. All look comes from tokens in src/themes via styles/app.css.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { newGestureId } from "../state/store";
+import { newGestureId, useApp } from "../state/store";
+import { LockIcon } from "./icons";
 
 const SEND_EVERY_MS = 50;
 
@@ -16,19 +17,44 @@ type SliderProps = {
   suffix?: string;
   log?: boolean;
   onChange: (value: number, gesture: string) => void;
+  /** Right-click puts the value back to this. */
+  resetTo?: number;
+  /** Alt-click locks the value against Randomize, under this key. */
+  lockKey?: string;
+  /** Show the value while dragging but only send it on release (for edits that rebuild a network). */
+  commitOnRelease?: boolean;
 };
 
-/** A labelled slider with an editable number. One drag is one undo step, sent at most every 50 ms. */
-export function Slider({ label, value, min, max, step, displayScale = 1, digits = 2, suffix = "", log = false, onChange }: SliderProps) {
+const ROW_PX = 240; // sideways travel for the whole range
+const FINE = 0.12; // with Shift held
+const SLOP = 4;
+
+/**
+ * A one-line "meter": name on the left, value on the right, and a faint fill behind the row
+ * showing where the value sits in its range. Drag anywhere on the row to change it (Shift for
+ * fine), click the number to type, right-click to reset, Alt-click to lock. One drag is one
+ * undo step, sent at most every 50 ms.
+ */
+export function Slider({ label, value, min, max, step, displayScale = 1, digits = 2, suffix = "", log = false, onChange, resetTo, lockKey, commitOnRelease }: SliderProps) {
   const gesture = useRef("");
   const pending = useRef<number | null>(null);
   const timer = useRef(0);
   const lastSent = useRef(0);
+  const drag = useRef<{ id: number; x0: number; p0: number; active: boolean } | null>(null);
+  const moved = useRef(false);
   const [local, setLocal] = useState<number | null>(null);
+  const [typing, setTyping] = useState<string | null>(null);
+  const locked = useApp((s) => (lockKey ? !!s.locks[lockKey] : false));
 
-  const toPos = (v: number) => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min));
+  const clampV = (v: number) => Math.min(max, Math.max(min, v));
+  const toPos = (v: number) => (log ? Math.log(clampV(v) / min) / Math.log(max / min) : (clampV(v) - min) / (max - min));
   const fromPos = (p: number) => (log ? min * Math.pow(max / min, p) : min + p * (max - min));
   const snap = (v: number) => (step ? Math.round(v / step) * step : v);
+  const format = (v: number) => {
+    const shown = v * displayScale;
+    if (shown !== 0 && Math.abs(shown) < 10 ** -digits) return shown.toExponential(1);
+    return String(Number(shown.toFixed(digits)));
+  };
 
   const flush = () => {
     window.clearTimeout(timer.current);
@@ -38,54 +64,119 @@ export function Slider({ label, value, min, max, step, displayScale = 1, digits 
     onChange(pending.current, gesture.current);
     pending.current = null;
   };
-
   const queue = (v: number) => {
     setLocal(v);
     pending.current = v;
+    if (commitOnRelease) return;
     const wait = SEND_EVERY_MS - (Date.now() - lastSent.current);
     if (wait <= 0) flush();
     else if (!timer.current) timer.current = window.setTimeout(flush, wait);
   };
-
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
   const shown = local ?? value;
+  const commitTyped = () => {
+    if (typing === null) return;
+    const v = Number(typing.replace(/[^\d.eE+-]/g, ""));
+    setTyping(null);
+    if (typing.trim() !== "" && Number.isFinite(v)) onChange(clampV(v / displayScale), newGestureId());
+  };
 
   return (
-    <label className="field slider">
-      <span className="field-label">{label}</span>
-      <input
-        type="range"
-        min={0}
-        max={1}
-        step="any"
-        value={Math.min(1, Math.max(0, toPos(shown)))}
-        onPointerDown={() => {
+    <div
+      className="meter-row"
+      role="slider"
+      tabIndex={0}
+      aria-label={label}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={shown}
+      data-locked={locked || undefined}
+      data-dragging={local !== null || undefined}
+      style={{ "--f": toPos(shown).toFixed(4) } as React.CSSProperties}
+      title={`Drag to change (Shift for fine). Click the number to type.${resetTo !== undefined ? " Right-click to reset." : ""}${lockKey ? " Alt-click to lock." : ""}`}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || e.altKey || (e.target as HTMLElement).tagName === "INPUT") return;
+        drag.current = { id: e.pointerId, x0: e.clientX, p0: toPos(value), active: false };
+        moved.current = false;
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d || d.id !== e.pointerId) return;
+        const dx = e.clientX - d.x0;
+        if (!d.active) {
+          if (Math.abs(dx) < SLOP) return;
+          d.active = true;
+          moved.current = true;
           gesture.current = newGestureId();
-        }}
-        onChange={(e) => queue(Math.min(max, Math.max(min, snap(fromPos(Number(e.target.value))))))}
-        onPointerUp={() => {
-          flush();
-          setLocal(null);
-        }}
-        onBlur={() => {
-          flush();
-          setLocal(null);
-        }}
-      />
-      <NumberField
-        value={shown * displayScale}
-        digits={digits}
-        suffix={suffix}
-        onCommit={(v) => onChange(Math.min(max, Math.max(min, v / displayScale)), newGestureId())}
-      />
-    </label>
+        }
+        queue(clampV(snap(fromPos(Math.min(1, Math.max(0, d.p0 + (dx / ROW_PX) * (e.shiftKey ? FINE : 1)))))));
+      }}
+      onPointerUp={(e) => {
+        if (drag.current?.id !== e.pointerId) return;
+        drag.current = null;
+        flush();
+        setLocal(null);
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        flush();
+        setLocal(null);
+      }}
+      onClick={(e) => {
+        if (moved.current) {
+          moved.current = false;
+          return;
+        }
+        if (e.altKey && lockKey) return useApp.getState().toggleLock(lockKey);
+        if (e.ctrlKey || e.metaKey || (e.target as HTMLElement).closest(".meter-value")) setTyping(format(value));
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (resetTo !== undefined && resetTo !== value) onChange(resetTo, newGestureId());
+      }}
+      onKeyDown={(e) => {
+        if (typing !== null) return;
+        const dir = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
+        if (dir) {
+          e.preventDefault();
+          onChange(clampV(snap(fromPos(Math.min(1, Math.max(0, toPos(value) + dir * (e.shiftKey ? 0.002 : 0.02)))))), `key-${label}`);
+        } else if (e.key === "Enter") setTyping(format(value));
+      }}
+    >
+      <span className="meter-name">
+        {locked && <i className="lock-pip" aria-label="Locked" />}
+        {label}
+      </span>
+      {typing !== null ? (
+        <input
+          className="meter-edit"
+          autoFocus
+          value={typing}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setTyping(e.target.value)}
+          onBlur={commitTyped}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commitTyped();
+            if (e.key === "Escape") setTyping(null);
+            e.stopPropagation();
+          }}
+        />
+      ) : (
+        <span className="meter-value">
+          {format(shown)}
+          {suffix}
+        </span>
+      )}
+    </div>
   );
 }
 
-type NumberFieldProps = { value: number; digits?: number; suffix?: string; label?: string; onCommit: (value: number) => void };
+type NumberFieldProps = { value: number; digits?: number; suffix?: string; label?: string; onCommit: (value: number) => void; resetTo?: number };
 
 /** A number you type; committed on Enter or when focus leaves, reverted on Escape or bad input. */
-export function NumberField({ value, digits = 2, suffix = "", label, onCommit }: NumberFieldProps) {
+export function NumberField({ value, digits = 2, suffix = "", label, onCommit, resetTo }: NumberFieldProps) {
   const format = (v: number) => String(Number(v.toFixed(digits)));
   const [text, setText] = useState<string | null>(null);
   const commit = () => {
@@ -95,7 +186,15 @@ export function NumberField({ value, digits = 2, suffix = "", label, onCommit }:
     if (text.trim() !== "" && Number.isFinite(v) && format(v) !== format(value)) onCommit(v);
   };
   const input = (
-    <span className="number">
+    <span
+      className="number"
+      title={resetTo !== undefined ? "Right-click to reset" : undefined}
+      onContextMenu={(e) => {
+        if (resetTo === undefined) return;
+        e.preventDefault();
+        if (resetTo !== value) onCommit(resetTo);
+      }}
+    >
       <input
         type="text"
         inputMode="decimal"
@@ -188,12 +287,20 @@ export function pretty(name: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-type SegmentedProps<T extends string | number> = { label?: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void };
+type SegmentedProps<T extends string | number> = { label?: string; value: T; options: readonly { value: T; label: string }[]; onChange: (value: T) => void; resetTo?: T };
 
 /** A row of mutually exclusive choices, all visible at once. */
-export function Segmented<T extends string | number>({ label, value, options, onChange }: SegmentedProps<T>) {
+export function Segmented<T extends string | number>({ label, value, options, onChange, resetTo }: SegmentedProps<T>) {
   const control = (
-    <div className="segmented" role="tablist">
+    <div
+      className="segmented"
+      role="tablist"
+      onContextMenu={(e) => {
+        if (resetTo === undefined) return;
+        e.preventDefault();
+        if (resetTo !== value) onChange(resetTo);
+      }}
+    >
       {options.map((o) => (
         <button type="button" role="tab" key={String(o.value)} aria-selected={o.value === value} onClick={() => onChange(o.value)}>
           {o.label}
@@ -210,9 +317,16 @@ export function Segmented<T extends string | number>({ label, value, options, on
   );
 }
 
-export function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+export function Toggle({ label, checked, onChange, resetTo }: { label: string; checked: boolean; onChange: (checked: boolean) => void; resetTo?: boolean }) {
   return (
-    <label className="toggle">
+    <label
+      className="toggle"
+      onContextMenu={(e) => {
+        if (resetTo === undefined) return;
+        e.preventDefault();
+        if (resetTo !== checked) onChange(resetTo);
+      }}
+    >
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       <span>{label}</span>
     </label>
@@ -233,6 +347,24 @@ export function IconButton({ children, onClick, title, active, disabled }: { chi
   return (
     <button type="button" className="icon-button" data-active={active || undefined} onClick={onClick} title={title} aria-label={title} disabled={disabled}>
       {children}
+    </button>
+  );
+}
+
+/** A padlock that keeps one setting as it is when Randomize runs. */
+export function LockButton({ lockKey, what }: { lockKey: string; what: string }) {
+  const locked = useApp((s) => !!s.locks[lockKey]);
+  const toggle = useApp((s) => s.toggleLock);
+  return (
+    <button
+      type="button"
+      className="icon-button lock-button"
+      data-active={locked || undefined}
+      title={locked ? `${what} is locked: Randomize leaves it alone` : `Lock ${what.toLowerCase()} so Randomize leaves it alone`}
+      aria-pressed={locked}
+      onClick={() => toggle(lockKey)}
+    >
+      <LockIcon open={!locked} />
     </button>
   );
 }

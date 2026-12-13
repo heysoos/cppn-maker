@@ -281,8 +281,84 @@ kbd {
   min-height: var(--row);
 }
 
-.field.slider {
-  grid-template-columns: 84px minmax(0, 1fr) 58px;
+/* A value as a one-line meter: the fill behind the row shows where it sits in its range. */
+.meter-row {
+  --f: 0;
+  --meter: color-mix(in srgb, var(--c-accent) 10%, transparent);
+  --edge: color-mix(in srgb, var(--c-accent) 50%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  min-height: var(--row);
+  padding: 0 var(--s-2);
+  border-radius: var(--r-1);
+  color: var(--c-ink-dim);
+  cursor: ew-resize;
+  touch-action: none;
+  outline-offset: -1px;
+  background:
+    linear-gradient(90deg, transparent calc(var(--f) * 100% - 1px), var(--edge) calc(var(--f) * 100% - 1px), var(--edge) calc(var(--f) * 100%), transparent calc(var(--f) * 100%)),
+    linear-gradient(90deg, var(--meter) calc(var(--f) * 100%), transparent 0);
+}
+
+.meter-row:hover {
+  --meter: color-mix(in srgb, var(--c-accent) 16%, transparent);
+  color: var(--c-ink);
+}
+
+.meter-row[data-dragging] {
+  --meter: color-mix(in srgb, var(--c-accent) 24%, transparent);
+  --edge: var(--c-accent);
+  color: var(--c-ink);
+}
+
+.meter-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-stretch: calc(var(--width-label) * 1%);
+}
+
+.meter-value {
+  flex: none;
+  color: var(--c-ink-dim);
+  font-variant-numeric: tabular-nums;
+  cursor: text;
+}
+
+.meter-row:hover .meter-value,
+.meter-row[data-dragging] .meter-value {
+  color: var(--c-accent);
+}
+
+.meter-row[data-locked] .meter-name {
+  color: var(--c-accent);
+}
+
+.lock-pip {
+  display: inline-block;
+  width: 7px;
+  height: 9px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--c-accent);
+}
+
+.meter-edit {
+  width: 72px;
+  height: 20px;
+  padding: 0 4px;
+  background: var(--c-field);
+  border: 1px solid var(--c-accent);
+  border-radius: var(--r-1);
+  text-align: right;
+  outline: none;
+  user-select: text;
 }
 
 .field-label {
@@ -770,9 +846,7 @@ input[type="range"]::-moz-range-thumb {
   flex-direction: column;
 }
 
-.z-grid .field.slider {
-  grid-template-columns: 28px minmax(0, 1fr) 58px;
-}
+
 
 .variations {
   display: flex;
@@ -1074,13 +1148,8 @@ input[type="range"]::-moz-range-thumb {
   min-width: 0;
 }
 
-.objective .field,
-.objective .field.slider {
+.objective .field {
   grid-template-columns: 62px minmax(0, 1fr);
-}
-
-.objective .field.slider {
-  grid-template-columns: 62px minmax(0, 1fr) 52px;
 }
 
 .target-thumb {
@@ -1105,4 +1174,207 @@ input[type="range"]::-moz-range-thumb {
 .add-row {
   flex-wrap: wrap;
   margin-top: var(--s-1);
+}
+
+/* ------------------------------------------------- inputs, shape, folds */
+
+.button svg {
+  vertical-align: -3px;
+  margin-right: 2px;
+}
+
+.lock-button {
+  width: 22px;
+  height: 22px;
+  color: var(--c-ink-faint);
+}
+
+.inputs-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.inputs-head {
+  justify-content: space-between;
+}
+
+.input-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-1);
+}
+
+.input-thumb {
+  flex: none;
+  margin-top: 1px;
+  border: 1px solid var(--c-line);
+  border-radius: 2px;
+  image-rendering: pixelated;
+}
+
+.input-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.input-text {
+  height: 24px;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: var(--fs-small);
+}
+
+.input-row[data-bad] .input-text {
+  border-color: var(--c-danger);
+}
+
+.input-error {
+  color: var(--c-danger);
+  font-size: var(--fs-small);
+}
+
+.expr-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: var(--s-1);
+}
+
+.expr-chip {
+  height: 18px;
+  padding: 0 5px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid var(--c-line);
+  border-radius: 2px 2px 0 0;
+  color: var(--c-ink-dim);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.expr-chip:hover {
+  background: var(--c-raised);
+  color: var(--c-ink);
+}
+
+.fold {
+  margin-top: var(--s-1);
+}
+
+.fold summary {
+  min-height: var(--row);
+  display: flex;
+  align-items: center;
+  color: var(--c-ink-dim);
+  cursor: pointer;
+  list-style: none;
+}
+
+.fold summary::before {
+  content: "›";
+  display: inline-block;
+  width: 12px;
+  color: var(--c-ink-faint);
+}
+
+.fold[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.fold summary:hover {
+  color: var(--c-ink);
+}
+
+.shape {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--s-1) 0;
+}
+
+.shape-io,
+.shape-layer {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--row);
+}
+
+.shape-io {
+  padding-right: var(--s-2);
+  background: var(--c-bench-2);
+  border-radius: var(--r-1);
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+}
+
+.shape-ix {
+  width: 26px;
+  flex: none;
+  text-align: center;
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.shape-layer .meter-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.shape-strip {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.shape-strip .input-thumb {
+  margin: 0;
+}
+
+.shape-note {
+  margin-left: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shape-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.shape-foot button {
+  height: 22px;
+  padding: 0 var(--s-2);
+  background: none;
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-1);
+  color: var(--c-ink-dim);
+  cursor: pointer;
+}
+
+.shape-foot button:hover:not(:disabled) {
+  border-color: var(--c-accent);
+  color: var(--c-ink);
+}
+
+.shape-foot button:disabled {
+  opacity: 0.35;
+}
+
+.shape-count {
+  margin-left: auto;
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.section-head .row {
+  min-height: 0;
+  gap: var(--s-1);
 }

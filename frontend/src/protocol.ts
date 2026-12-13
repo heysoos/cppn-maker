@@ -3,7 +3,6 @@
 export type Transform = { tx: number; ty: number; rotation: number; scale: number };
 export type ColorAdjust = { exposure: number; contrast: number; saturation: number; hue: number; invert: boolean };
 export type Mask = { asset: string; transform: Transform; invert: boolean; linked: boolean; channel: "alpha" | "luma" };
-export type Warp = { source: "x" | "y" | "r"; fn: "abs" | "sin" | "cos"; frequency: number };
 export type ImageInput = { asset: string; gain: number };
 export type GradientStop = [number, string];
 
@@ -15,10 +14,9 @@ export type NetworkSpec = {
   fourier: boolean;
   fourier_dim: number;
   fourier_scale: number;
-  use_x: boolean;
-  use_y: boolean;
-  use_r: boolean;
-  warps: Warp[];
+  /** 1 to 8 expressions over x, y, r, a (see src/expr). */
+  inputs: string[];
+  normalize_inputs: boolean;
   image_inputs: ImageInput[];
   coord_scale: number;
   z_dim: number;
@@ -27,6 +25,17 @@ export type NetworkSpec = {
   gradient: GradientStop[];
   seed: number;
 };
+
+/** The engine's defaults for a new network: what right-click reset goes back to. */
+export const DEFAULT_NET = {
+  first_omega0: 30,
+  hidden_omega0: 30,
+  fourier_dim: 128,
+  fourier_scale: 3,
+  coord_scale: 2,
+  z_dim: 16,
+  z_scale: 1,
+} as const;
 
 type LayerBase = {
   id: string;
