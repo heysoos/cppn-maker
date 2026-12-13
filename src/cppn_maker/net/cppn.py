@@ -1,0 +1,182 @@
+"""The one network implementation. Preview, training and export all evaluate this.
+
+The maths follows the notebooks (cppn_exploration/cppn.py and training_siren.ipynb):
+
+tanh:  U = inp(inputs) + zin(z_scale * z); U = tanh(hidden_i(U)) ...; out = sigmoid(readout(U))
+       (no activation between the input sum and the first hidden layer)
+tanh + Fourier features: inputs go through proj, then amp * cos/sin(p * freq + phase), then inp
+sine:  SIREN over cat[inputs, z_scale * z], sigmoid output
+
+All initial values are drawn on the CPU from torch.Generator(spec.seed) in a fixed order, so a
+seed gives the same image on any device.
+"""
+
+from __future__ import annotations
+
+import math
+
+import torch
+from torch import nn
+
+from ..document.model import CPPNLayer, NetworkSpec
+
+_OUT_CHANNELS = {"rgb": 3, "hsv": 3, "mono": 1, "rgba": 4}
+
+
+def n_inputs(spec: NetworkSpec) -> int:
+    return int(spec.use_x) + int(spec.use_y) + int(spec.use_r) + len(spec.warps) + len(spec.image_inputs)
+
+
+def out_channels(spec: NetworkSpec) -> int:
+    return _OUT_CHANNELS[spec.output]
+
+
+def seeded_z(seed: int, z_dim: int) -> list[float]:
+    g = torch.Generator().manual_seed(seed + 1)
+    return torch.randn(z_dim, generator=g).tolist()
+
+
+def shape_signature(spec: NetworkSpec) -> tuple:
+    """Every field that changes parameter shapes or their initial values."""
+    return (
+        tuple(spec.widths),
+        spec.activation,
+        spec.first_omega0,
+        spec.hidden_omega0,
+        spec.fourier,
+        spec.fourier_dim,
+        spec.fourier_scale,
+        n_inputs(spec),
+        spec.z_dim,
+        out_channels(spec),
+        spec.seed,
+    )
+
+
+class CPPNNet(nn.Module):
+    def __init__(self, spec: NetworkSpec):
+        super().__init__()
+        self.spec = spec  # read at forward time for z_scale; NetRegistry keeps it current
+        self.sine = spec.activation == "sine"
+        self.fourier = spec.fourier and not self.sine
+        self.first_omega0 = spec.first_omega0
+        self.hidden_omega0 = spec.hidden_omega0
+        n_in, c, w = n_inputs(spec), out_channels(spec), list(spec.widths)
+
+        if self.sine:
+            self.first = nn.Linear(n_in + spec.z_dim, w[0])
+        else:
+            if self.fourier:
+                p = spec.fourier_dim
+                self.proj = nn.Linear(n_in, p)
+                self.amp = nn.Parameter(torch.empty(2, p))
+                self.freq = nn.Parameter(torch.empty(2, p))
+                self.phase = nn.Parameter(torch.empty(2, p))
+                self.inp = nn.Linear(2 * p, w[0], bias=False)
+            else:
+                self.inp = nn.Linear(n_in, w[0], bias=False)
+            self.zin = nn.Linear(spec.z_dim, w[0], bias=False)
+        self.hidden = nn.ModuleList(nn.Linear(w[i], w[i + 1]) for i in range(len(w) - 1))
+        self.readout = nn.Linear(w[-1], c, bias=self.sine)
+
+    def forward(self, inputs: torch.Tensor, z: torch.Tensor) -> torch.Tensor:
+        """inputs (N, n_inputs), z (z_dim,) -> (N, out_channels) in (0, 1)."""
+        zs = self.spec.z_scale * z
+        if self.sine:
+            h = torch.cat([inputs, zs.expand(inputs.shape[0], -1)], dim=1)
+            h = torch.sin(self.first_omega0 * self.first(h))
+            for lin in self.hidden:
+                h = torch.sin(self.hidden_omega0 * lin(h))
+            return torch.sigmoid(self.readout(h))
+
+        if self.fourier:
+            p = self.proj(inputs)
+            feats = torch.cat(
+                [
+                    self.amp[0] * torch.cos(p * self.freq[0] + self.phase[0]),
+                    self.amp[1] * torch.sin(p * self.freq[1] + self.phase[1]),
+                ],
+                dim=-1,
+            )
+            u = self.inp(feats)
+        else:
+            u = self.inp(inputs)
+        u = u + self.zin(zs)
+        for lin in self.hidden:
+            u = torch.tanh(lin(u))
+        return torch.sigmoid(self.readout(u))
+
+
+def _uniform(t: torch.Tensor, bound: float, g: torch.Generator) -> None:
+    t.copy_((torch.rand(t.shape, generator=g) * 2 - 1) * bound)
+
+
+def _normal(t: torch.Tensor, std: float, g: torch.Generator) -> None:
+    t.copy_(torch.randn(t.shape, generator=g) * std)
+
+
+@torch.no_grad()
+def _init(net: CPPNNet, spec: NetworkSpec) -> None:
+    g = torch.Generator().manual_seed(spec.seed)
+    if net.sine:
+        bound = 1.0 / net.first.in_features
+        _uniform(net.first.weight, bound, g)
+        _uniform(net.first.bias, bound, g)
+        for lin in net.hidden:
+            bound = math.sqrt(6.0 / lin.in_features) / spec.hidden_omega0
+            _uniform(lin.weight, bound, g)
+            _uniform(lin.bias, bound, g)
+        bound = 1.0 / math.sqrt(net.readout.in_features)  # PyTorch's default Linear init
+        _uniform(net.readout.weight, bound, g)
+        _uniform(net.readout.bias, bound, g)
+        return
+
+    if net.fourier:
+        s = spec.fourier_scale
+        _normal(net.proj.weight, s, g)
+        _normal(net.proj.bias, s, g)
+        _normal(net.amp, s, g)
+        _normal(net.freq, s, g)
+        _normal(net.phase, 1.0, g)
+        _uniform(net.inp.weight, 1.0 / math.sqrt(net.inp.in_features), g)
+    else:
+        _uniform(net.inp.weight, 1.0, g)  # each coordinate had its own Linear(1, w0) in the notebooks
+    _uniform(net.zin.weight, 1.0 / math.sqrt(spec.z_dim), g)
+    for lin in net.hidden:
+        _normal(lin.weight, 1.0, g)
+        _uniform(lin.bias, 1.0 / math.sqrt(lin.in_features), g)
+    _normal(net.readout.weight, 1.0, g)
+
+
+def build_network(spec: NetworkSpec, device) -> CPPNNet:
+    net = CPPNNet(spec)
+    _init(net, spec)
+    return net.to(device)
+
+
+class NetRegistry:
+    """Owns the live network (and so the weights) of every CPPN layer, keyed by layer id."""
+
+    def __init__(self, device):
+        self.device = device
+        self._nets: dict[str, tuple[tuple, CPPNNet]] = {}
+
+    def get(self, layer: CPPNLayer) -> CPPNNet:
+        sig = shape_signature(layer.net)
+        entry = self._nets.get(layer.id)
+        if entry is None or entry[0] != sig:
+            entry = (sig, build_network(layer.net, self.device))
+            self._nets[layer.id] = entry
+        entry[1].spec = layer.net
+        return entry[1]
+
+    def state(self, layer_id: str) -> dict[str, torch.Tensor]:
+        return self._nets[layer_id][1].state_dict()
+
+    def load_state(self, layer: CPPNLayer, state: dict[str, torch.Tensor]) -> None:
+        net = CPPNNet(layer.net)
+        net.load_state_dict(state)
+        self._nets[layer.id] = (shape_signature(layer.net), net.to(self.device))
+
+    def drop(self, layer_id: str) -> None:
+        self._nets.pop(layer_id, None)
