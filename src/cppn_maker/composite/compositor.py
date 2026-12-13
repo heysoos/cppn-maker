@@ -1,0 +1,75 @@
+"""Composite the document's layers over a region, in PyTorch.
+
+Used for export and (later) for training through the composite. The WebGL compositor in the UI
+must produce the same result. For each visible layer, bottom first, with backdrop (Cb, ab):
+
+    Cm = (1 - ab) * Cs + ab * B(Cb, Cs)
+    ao = as + ab * (1 - as)
+    Co = (as * Cm + (1 - as) * ab * Cb) / ao        (Co = 0 where ao = 0)
+
+where Cs is the layer colour after its colour adjustments and as = layer alpha * mask * opacity.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import torch
+
+from ..color import parse_hex
+from ..document.model import Canvas, Document, Layer
+from ..net.coords import Region
+from ..render.layer import RenderContext, render_layer, render_mask
+from .adjust import apply_adjust
+from .blend import BLEND_FUNCS
+
+__all__ = ["composite_region", "flatten", "layer_rgba", "parse_hex"]
+
+
+def layer_rgba(
+    layer: Layer,
+    canvas: Canvas,
+    region: Region,
+    ctx: RenderContext,
+    bake_opacity: bool = True,
+    should_cancel: Callable[[], bool] | None = None,
+) -> torch.Tensor:
+    """(H, W, 4): colour after adjustments; alpha = layer alpha * mask (* opacity when bake_opacity)."""
+    rgba = render_layer(layer, canvas, region, ctx, should_cancel)
+    rgb = apply_adjust(rgba[..., :3], layer.adjust)
+    alpha = rgba[..., 3]
+    mask = render_mask(layer, canvas, region, ctx)
+    if mask is not None:
+        alpha = alpha * mask
+    if bake_opacity and layer.opacity != 1.0:
+        alpha = alpha * layer.opacity
+    return torch.cat([rgb, alpha.unsqueeze(-1)], dim=-1)
+
+
+def composite_region(
+    doc: Document,
+    region: Region,
+    ctx: RenderContext,
+    should_cancel: Callable[[], bool] | None = None,
+) -> torch.Tensor:
+    """(H, W, 4) straight-alpha composite of the visible layers; transparent where nothing shows."""
+    cb = torch.zeros(region.height, region.width, 3, dtype=torch.float32, device=ctx.device)
+    ab = torch.zeros(region.height, region.width, 1, dtype=torch.float32, device=ctx.device)
+    for layer in doc.layers:
+        if not layer.visible or layer.opacity <= 0.0:
+            continue
+        src = layer_rgba(layer, doc.canvas, region, ctx, should_cancel=should_cancel)
+        cs, a_s = src[..., :3], src[..., 3:4]
+        cm = (1.0 - ab) * cs + ab * BLEND_FUNCS[layer.blend](cb, cs)
+        ao = a_s + ab * (1.0 - a_s)
+        co = (a_s * cm + (1.0 - a_s) * ab * cb) / ao.clamp_min(1e-8)
+        cb = torch.where(ao > 0, co, torch.zeros_like(co))
+        ab = ao
+    return torch.cat([cb, ab], dim=-1)
+
+
+def flatten(rgba: torch.Tensor, background: str | None) -> torch.Tensor:
+    """(H, W, 4) -> (H, W, 3) over the background colour; None means white."""
+    bg = torch.tensor(parse_hex(background) if background else (1.0, 1.0, 1.0), dtype=rgba.dtype, device=rgba.device)
+    alpha = rgba[..., 3:4]
+    return rgba[..., :3] * alpha + bg * (1.0 - alpha)
