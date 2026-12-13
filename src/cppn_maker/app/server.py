@@ -1,0 +1,379 @@
+"""The engine as a local web service: one WebSocket for edits and rasters, plus a few HTTP routes.
+
+Messages are described in docs/superpowers/plans/2026-12-13-app.md (Protocol). Every engine
+operation runs on the single Worker thread; the event loop only receives messages, sets flags
+and forwards results.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import secrets
+import struct
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import torch
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from ..composite.compositor import composite_region
+from ..document.model import CPPNLayer
+from ..document.serialize import DocumentError
+from ..export.export import export_document, export_layers
+from ..export.options import ExportCancelled, ExportOptions
+from ..net.coords import Region, canvas_region
+from ..net.cppn import NetRegistry, seeded_z
+from ..project.file import ProjectError
+from ..render.bench import DEFAULT_MADS_PER_SEC, app_home, load_calibration, px_per_sec
+from ..render.layer import RenderCancelled, RenderContext, render_layer, render_mask
+from ..render.progressive import render_progressive
+from . import dialogs
+from .session import CommandError, Session, mask_key
+from .worker import Worker
+
+USER_ERRORS = (CommandError, ProjectError, DocumentError, ValueError, OSError)
+Z_JITTER = 0.35
+
+
+def encode_frame(header: dict, pixels: bytes) -> bytes:
+    head = json.dumps(header).encode("utf-8")
+    return struct.pack("<I", len(head)) + head + pixels
+
+
+def decode_frame(data: bytes) -> tuple[dict, bytes]:
+    (n,) = struct.unpack_from("<I", data)
+    return json.loads(data[4 : 4 + n].decode("utf-8")), data[4 + n :]
+
+
+def _to_bytes(t: torch.Tensor) -> bytes:
+    return torch.round(t.clamp(0.0, 1.0) * 255.0).to(torch.uint8).cpu().numpy().tobytes()
+
+
+class Connection:
+    """Thread-safe sends to one WebSocket client."""
+
+    def __init__(self, ws: WebSocket, loop: asyncio.AbstractEventLoop):
+        self.ws, self.loop = ws, loop
+        self._lock = asyncio.Lock()
+        self.closed = False
+
+    async def _send(self, payload) -> None:
+        if self.closed:
+            return
+        async with self._lock:
+            try:
+                if isinstance(payload, bytes):
+                    await self.ws.send_bytes(payload)
+                else:
+                    await self.ws.send_text(json.dumps(payload))
+            except Exception:
+                self.closed = True
+
+    def send(self, payload) -> None:
+        """Send from any thread; returns once the message has been handed to the socket."""
+        if self.closed:
+            return
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is self.loop:
+            self.loop.create_task(self._send(payload))
+        else:
+            try:
+                asyncio.run_coroutine_threadsafe(self._send(payload), self.loop).result(timeout=30)
+            except Exception:
+                self.closed = True
+
+
+class Engine:
+    """Turns protocol messages into jobs on the worker."""
+
+    def __init__(self, session: Session, worker: Worker, picker, mads_per_sec: float):
+        self.session, self.worker, self.picker, self.mads_per_sec = session, worker, picker, mads_per_sec
+        self.latest: dict[tuple[str, str], int] = {}
+        self.export_cancel = threading.Event()
+        self.last_render_ms = 0.0
+        self._dialogs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cppn-dialog")
+
+    # --------------------------------------------------------------- helpers
+
+    def _state(self, ack=None, **extra) -> dict:
+        state = {"type": "state", **self.session.state(), **extra}
+        if ack is not None:
+            state["ack"] = ack
+        return state
+
+    def _layer(self, layer_id):
+        for layer in self.session.doc.layers:
+            if layer.id == layer_id:
+                return layer
+        return None
+
+    def _run(self, conn: Connection, fn, ack=None, command: bool = True) -> None:
+        """Queue `fn` on the worker; afterwards send the state, preceded by an error if it failed."""
+
+        def job():
+            extra = {}
+            try:
+                result = fn()
+                if isinstance(result, dict):
+                    extra = result
+            except USER_ERRORS as e:
+                error = {"type": "error", "message": str(e)}
+                if ack is not None:
+                    error["ack"] = ack
+                conn.send(error)
+            conn.send(self._state(ack, **extra))
+
+        self.worker.submit(job, command=command)
+
+    # -------------------------------------------------------------- messages
+
+    def handle(self, conn: Connection, msg: dict) -> None:
+        """Called on the event loop for every message; must not block."""
+        kind = msg.get("type")
+        s = self.session
+        if kind == "hello":
+            conn.send(self._state())
+        elif kind == "cmd":
+
+            def run_cmd():
+                created = s.apply(msg["cmd"], msg.get("gesture"))
+                return {"created": created} if created else None
+
+            self._run(conn, run_cmd, ack=msg.get("seq"))
+        elif kind == "undo":
+            self._run(conn, s.undo)
+        elif kind == "redo":
+            self._run(conn, s.redo)
+        elif kind == "new":
+            self._run(conn, lambda: s.new(msg["width"], msg["height"], msg["dpi"], msg.get("background")))
+        elif kind == "open":
+            self._run(conn, lambda: s.open(Path(msg["path"])))
+        elif kind == "save":
+            self._run(conn, lambda: s.save(Path(msg["path"]) if msg.get("path") else None) and None)
+        elif kind == "recover":
+            self._run(conn, lambda: s.recover(bool(msg.get("accept"))))
+        elif kind == "render":
+            self._render(conn, msg)
+        elif kind == "variations":
+            self._variations(conn, msg)
+        elif kind == "export":
+            self.export_cancel.clear()
+            self._export(conn, msg)
+        elif kind == "cancel_export":
+            self.export_cancel.set()
+        elif kind == "pick":
+            self._pick(conn, msg)
+        else:
+            conn.send({"type": "error", "message": f"unknown message type {kind!r}"})
+
+    def _pick(self, conn: Connection, msg: dict) -> None:
+        def run():
+            try:
+                path = self.picker(msg["purpose"], msg.get("hint"))
+            except Exception as e:
+                conn.send({"type": "error", "message": f"could not open a file dialog: {e}"})
+                path = None
+            conn.send({"type": "picked", "purpose": msg["purpose"], "path": path})
+
+        self._dialogs.submit(run)
+
+    def _render(self, conn: Connection, msg: dict) -> None:
+        layer_id, kind, req = msg["layer"], msg["kind"], msg["req"]
+        slot = (layer_id, kind)
+        self.latest[slot] = req
+
+        def superseded() -> bool:
+            return self.latest.get(slot) != req
+
+        def should_cancel() -> bool:
+            return superseded() or self.worker.commands_pending > 0
+
+        def job():
+            layer = self._layer(layer_id)
+            if superseded() or layer is None:
+                return
+            s = self.session
+            region = Region(**msg["region"])
+            header = {"kind": kind, "layer": layer_id, "req": req, "region": msg["region"]}
+            try:
+                if kind == "mask":
+                    mask = render_mask(layer, s.doc.canvas, region, s.ctx)
+                    if mask is not None:
+                        head = {**header, "key": mask_key(layer), "width": region.width, "height": region.height, "final": True}
+                        conn.send(encode_frame(head, _to_bytes(mask)))
+                    return
+                key = s.state_key(layer)
+                if kind == "thumb":
+                    passes = iter([render_layer(layer, s.doc.canvas, region, s.ctx, should_cancel)])
+                else:
+                    speed = px_per_sec(layer.net, self.mads_per_sec) if isinstance(layer, CPPNLayer) else float("inf")
+                    passes = render_progressive(layer, s.doc.canvas, region, s.ctx, speed, should_cancel)
+                start = time.perf_counter()
+                for rgba in passes:
+                    h, w = rgba.shape[:2]
+                    final = (w, h) == (region.width, region.height)
+                    conn.send(encode_frame({**header, "key": key, "width": w, "height": h, "final": final}, _to_bytes(rgba)))
+                if kind == "layer":
+                    self.last_render_ms = (time.perf_counter() - start) * 1000.0
+            except RenderCancelled:
+                if not superseded():
+                    self.worker.submit(job)  # an edit jumped the queue: run again right behind it
+            except Exception as e:
+                conn.send({"type": "error", "message": f"render failed: {e}"})
+
+        self.worker.submit(job)
+
+    def _variations(self, conn: Connection, msg: dict) -> None:
+        layer_id, mode, req = msg["layer"], msg["mode"], msg["req"]
+        count, size = int(msg.get("count", 9)), int(msg.get("size", 96))
+        slot = (layer_id, "variations")
+        self.latest[slot] = req
+
+        def job():
+            layer = self._layer(layer_id)
+            if self.latest.get(slot) != req or not isinstance(layer, CPPNLayer):
+                return
+            s = self.session
+            canvas = s.doc.canvas
+            scale = size / max(canvas.width_px, canvas.height_px)
+            region = canvas_region(canvas, max(1, round(canvas.width_px * scale)), max(1, round(canvas.height_px * scale)))
+            candidates = []
+            for _ in range(count):
+                candidate = copy.deepcopy(layer)
+                if mode == "seed":
+                    candidate.id = f"variation-{secrets.token_hex(4)}"
+                    candidate.net.seed = secrets.randbelow(1_000_000)
+                    candidate.z = seeded_z(candidate.net.seed, candidate.net.z_dim)
+                else:
+                    noise = torch.randn(candidate.net.z_dim) * Z_JITTER
+                    candidate.z = [float(a + b) for a, b in zip(layer.z, noise.tolist())]
+                candidates.append(candidate)
+            conn.send(
+                {
+                    "type": "variations",
+                    "layer": layer_id,
+                    "mode": mode,
+                    "req": req,
+                    "items": [{"seed": c.net.seed, "z": c.z} for c in candidates],
+                }
+            )
+            # seed candidates need their own throwaway weights; z candidates reuse the layer's
+            scratch = RenderContext(s.ctx.device, s.ctx.assets, NetRegistry(s.ctx.device), s.ctx.chunk_px)
+            try:
+                for index, candidate in enumerate(candidates):
+                    ctx = scratch if mode == "seed" else s.ctx
+                    rgba = render_layer(candidate, canvas, region, ctx, lambda: self.latest.get(slot) != req)
+                    head = {"kind": "variation", "layer": layer_id, "req": req, "index": index, "width": region.width, "height": region.height, "final": True}
+                    conn.send(encode_frame(head, _to_bytes(rgba)))
+            except RenderCancelled:
+                pass
+            finally:
+                s.ctx.nets.get(layer)  # point the shared network back at the real layer's settings
+
+        self.worker.submit(job)
+
+    def _export(self, conn: Connection, msg: dict) -> None:
+        def job():
+            s = self.session
+            try:
+                opts = ExportOptions(**msg["options"])
+
+                def progress(stage):
+                    return lambda done, total: conn.send({"type": "export_progress", "stage": stage, "done": done, "total": total})
+
+                export_document(s.doc, s.ctx, Path(msg["path"]), opts, progress("image"), self.export_cancel.is_set)
+                if msg.get("layersDir"):
+                    export_layers(s.doc, s.ctx, Path(msg["layersDir"]), opts, progress("layers"), self.export_cancel.is_set)
+                conn.send({"type": "export_done", "path": msg["path"]})
+            except ExportCancelled:
+                conn.send({"type": "export_cancelled"})
+            except (TypeError, *USER_ERRORS) as e:
+                conn.send({"type": "error", "message": str(e)})
+
+        self.worker.submit(job)
+
+
+def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_sec: float | None = None) -> FastAPI:
+    worker = Worker()
+    if mads_per_sec is None:
+        mads_per_sec = load_calibration(app_home()) or DEFAULT_MADS_PER_SEC
+    engine = Engine(session, worker, picker or dialogs.pick, mads_per_sec)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+        worker.stop()
+
+    app = FastAPI(title="CPPN Maker", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.worker = worker
+    app.state.engine = engine
+    app.state.session = session
+
+    @app.websocket("/ws")
+    async def socket(ws: WebSocket):
+        await ws.accept()
+        conn = Connection(ws, asyncio.get_running_loop())
+        try:
+            while True:
+                try:
+                    msg = json.loads(await ws.receive_text())
+                except ValueError:
+                    conn.send({"type": "error", "message": "messages must be JSON"})
+                    continue
+                try:
+                    engine.handle(conn, msg)
+                except (KeyError, TypeError) as e:
+                    conn.send({"type": "error", "message": f"malformed {msg.get('type')!r} message: {e}"})
+        except WebSocketDisconnect:
+            pass
+        finally:
+            conn.closed = True
+
+    @app.post("/api/assets")
+    async def upload(request: Request, name: str = "image.png"):
+        data = await request.body()
+        try:
+            return await asyncio.wrap_future(worker.submit(lambda: session.import_asset(data, name), command=True))
+        except CommandError as e:
+            return JSONResponse({"message": str(e)}, status_code=400)
+
+    @app.get("/api/status")
+    async def status():
+        cuda = session.device.type == "cuda"
+        free, total = torch.cuda.mem_get_info() if cuda else (0, 0)
+        return {
+            "device": session.device.type,
+            "gpuName": torch.cuda.get_device_name(0) if cuda else "CPU",
+            "vramUsed": total - free,
+            "vramTotal": total,
+            "lastRenderMs": engine.last_render_ms,
+        }
+
+    @app.get("/api/debug/composite")
+    async def debug_composite(x0: float, y0: float, x1: float, y1: float, width: int, height: int):
+        region = Region(x0, y0, x1, y1, width, height)
+        data = await asyncio.wrap_future(worker.submit(lambda: _to_bytes(composite_region(session.doc, region, session.ctx))))
+        return Response(data, media_type="application/octet-stream")
+
+    if static_dir is not None and (Path(static_dir) / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")
+    else:
+
+        @app.get("/")
+        async def missing_ui():
+            return HTMLResponse(
+                "<p>The CPPN Maker interface has not been built yet. Run <code>npm install</code> and "
+                "<code>npm run build</code> in the <code>frontend</code> folder, then restart.</p>"
+            )
+
+    return app

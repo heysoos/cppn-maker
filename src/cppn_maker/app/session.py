@@ -138,6 +138,10 @@ class Session:
             state["recovery"] = {"name": self._recovery["name"], "savedAt": self._recovery["savedAt"]}
         return state
 
+    def state_key(self, layer: Layer) -> str:
+        """The layer's current render key, as reported in state()."""
+        return render_key(layer, self._weights_version.get(layer.id, 0))
+
     def new_history(self) -> None:
         """Forget undo/redo and mark the document clean."""
         self._undo.clear()

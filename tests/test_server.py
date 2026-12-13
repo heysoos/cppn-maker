@@ -1,0 +1,300 @@
+import io
+import json
+import threading
+import time
+
+import numpy as np
+import pytest
+import tifffile
+from fastapi.testclient import TestClient
+from PIL import Image
+
+import cppn_maker.app.server as server_module
+from cppn_maker.app.server import create_app, decode_frame, encode_frame
+from cppn_maker.app.session import Session
+from cppn_maker.composite.compositor import composite_region
+from cppn_maker.net.coords import Region, canvas_region
+from cppn_maker.render.layer import RenderCancelled, render_layer
+
+REGION = {"x0": -1.5, "y0": -1.0, "x1": 1.5, "y1": 1.0, "width": 60, "height": 40}
+
+
+def _session(device, tmp_path):
+    s = Session(device, tmp_path / "work", tmp_path / "home", seed=4)
+    s.apply({"op": "set_net", "id": s.doc.layers[0].id, "props": {"widths": [32, 16, 8], "z_dim": 4}})
+    s.new_history()
+    return s
+
+
+@pytest.fixture
+def served(device, tmp_path):
+    session = _session(device, tmp_path)
+    app = create_app(session, None, picker=lambda purpose, hint=None: str(tmp_path / f"picked-{purpose}"), mads_per_sec=1e15)
+    with TestClient(app) as client:
+        yield client, session, app
+
+
+def recv(ws):
+    """Next message as ("json", obj) or ("frame", header, pixels)."""
+    msg = ws.receive()
+    if msg.get("text") is not None:
+        return ("json", json.loads(msg["text"]))
+    return ("frame", *decode_frame(msg["bytes"]))
+
+
+def recv_json(ws, wanted):
+    while True:
+        msg = recv(ws)
+        if msg[0] == "json" and msg[1]["type"] == wanted:
+            return msg[1]
+
+
+def test_frame_codec_round_trip():
+    header, pixels = decode_frame(encode_frame({"kind": "layer", "req": 3}, b"\x01\x02\x03\x04"))
+    assert header == {"kind": "layer", "req": 3} and pixels == b"\x01\x02\x03\x04"
+
+
+def test_hello_returns_state(served):
+    client, session, _ = served
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello"})
+        state = recv_json(ws, "state")
+        assert state["doc"]["layers"][0]["id"] == session.doc.layers[0].id
+        assert set(state) >= {"doc", "renderKeys", "maskKeys", "undo", "project"}
+
+
+def test_command_is_acknowledged_and_undoable(served):
+    client, session, _ = served
+    layer_id = session.doc.layers[0].id
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "cmd", "seq": 7, "cmd": {"op": "set_layer", "id": layer_id, "props": {"opacity": 0.4}}})
+        state = recv_json(ws, "state")
+        assert state["ack"] == 7 and state["doc"]["layers"][0]["opacity"] == 0.4 and state["undo"]["canUndo"]
+        ws.send_json({"type": "undo"})
+        assert recv_json(ws, "state")["doc"]["layers"][0]["opacity"] == 1.0
+        ws.send_json({"type": "redo"})
+        assert recv_json(ws, "state")["doc"]["layers"][0]["opacity"] == 0.4
+        ws.send_json({"type": "cmd", "seq": 8, "cmd": {"op": "add_cppn", "seed": 3, "preset": "tiny"}})
+        state = recv_json(ws, "state")
+        assert state["created"] == state["doc"]["layers"][1]["id"]
+
+
+def test_invalid_command_reports_an_error_and_the_unchanged_state(served):
+    client, session, _ = served
+    before = session.state()
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_net", "id": session.doc.layers[0].id, "props": {"widths": []}}})
+        error = recv_json(ws, "error")
+        assert error["ack"] == 1 and "widths" in error["message"]
+        state = recv_json(ws, "state")
+        assert state["ack"] == 1 and state["doc"] == before["doc"]
+        ws.send_json({"type": "nonsense"})
+        assert "nonsense" in recv_json(ws, "error")["message"]
+
+
+def test_render_returns_the_layer_pixels(served):
+    client, session, _ = served
+    layer = session.doc.layers[0]
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "render", "layer": layer.id, "kind": "layer", "region": REGION, "req": 1})
+        kind, header, pixels = recv(ws)
+    assert kind == "frame" and header["final"] and header["req"] == 1 and header["kind"] == "layer"
+    assert (header["width"], header["height"]) == (60, 40) and header["region"] == REGION
+    assert header["key"] == session.state()["renderKeys"][layer.id]
+    got = np.frombuffer(pixels, np.uint8).reshape(40, 60, 4)
+    want = render_layer(layer, session.doc.canvas, Region(**REGION), session.ctx).cpu().numpy() * 255
+    assert np.abs(got.astype(np.float64) - want).max() <= 1.0
+
+
+def test_slow_networks_get_a_quick_small_pass_first(device, tmp_path):
+    session = _session(device, tmp_path)
+    app = create_app(session, None, mads_per_sec=1.0)  # pretend the GPU is extremely slow
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "render", "layer": session.doc.layers[0].id, "kind": "layer", "region": REGION, "req": 1})
+        _, first, _ = recv(ws)
+        _, second, pixels = recv(ws)
+    assert not first["final"] and (first["width"], first["height"]) == (8, 5)
+    assert second["final"] and (second["width"], second["height"]) == (60, 40) and len(pixels) == 60 * 40 * 4
+
+
+def test_a_newer_render_request_supersedes_an_older_one(served):
+    client, session, app = served
+    gate = threading.Event()
+    app.state.worker.submit(gate.wait)  # hold the worker so both requests are queued
+    layer_id = session.doc.layers[0].id
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "layer", "region": REGION, "req": 1})
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "layer", "region": REGION, "req": 2})
+        ws.send_json({"type": "hello"})
+        recv_json(ws, "state")  # both render messages have been received by now
+        gate.set()
+        _, header, _ = recv(ws)
+        assert header["req"] == 2 and header["final"]
+        ws.send_json({"type": "hello"})
+        assert recv(ws)[0] == "json"  # nothing for req 1 was queued behind it
+
+
+def test_a_command_is_not_held_up_by_a_slow_render_which_still_finishes(served, monkeypatch):
+    client, session, _ = served
+    real = server_module.render_progressive
+    calls = {"n": 0}
+
+    def slow(layer, canvas, region, ctx, pixels_per_sec, should_cancel=None):
+        calls["n"] += 1
+        first = calls["n"] == 1
+        passes = real(layer, canvas, region, ctx, 1.0, should_cancel)
+        yield next(passes)
+        if first:
+            while not should_cancel():
+                time.sleep(0.005)
+            raise RenderCancelled()
+        yield from passes
+
+    monkeypatch.setattr(server_module, "render_progressive", slow)
+    layer_id = session.doc.layers[0].id
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "layer", "region": REGION, "req": 1})
+        _, header, _ = recv(ws)
+        assert not header["final"]
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_layer", "id": layer_id, "props": {"opacity": 0.5}}})
+        seen = []
+        while True:
+            msg = recv(ws)
+            seen.append("state" if msg[0] == "json" else ("final" if msg[1]["final"] else "partial"))
+            if seen[-1] == "final":
+                break
+    assert seen[0] == "state" and seen[-1] == "final" and calls["n"] == 2
+
+
+def test_mask_and_thumb_renders(served, tmp_path):
+    client, session, _ = served
+    layer_id = session.doc.layers[0].id
+    buf = io.BytesIO()
+    Image.new("L", (8, 8), 128).save(buf, format="PNG")
+    asset = client.post("/api/assets?name=mask.png", content=buf.getvalue()).json()
+    assert asset["width"] == 8 and len(asset["id"]) == 16
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_mask", "id": layer_id, "mask": {"asset": asset["id"]}}})
+        state = recv_json(ws, "state")
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "mask", "region": REGION, "req": 5})
+        _, header, pixels = recv(ws)
+        assert header["kind"] == "mask" and header["key"] == state["maskKeys"][layer_id] and len(pixels) == 60 * 40
+        assert abs(pixels[len(pixels) // 2 + 30] - 128) <= 2
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "thumb", "region": {**REGION, "width": 24, "height": 16}, "req": 6})
+        _, header, pixels = recv(ws)
+        assert header["kind"] == "thumb" and header["final"] and len(pixels) == 24 * 16 * 4
+
+
+def test_upload_then_add_image(served):
+    client, session, _ = served
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (200, 30, 30)).save(buf, format="PNG")
+    asset = client.post("/api/assets?name=photo.png", content=buf.getvalue()).json()
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "add_image", "asset": asset["id"]}})
+        state = recv_json(ws, "state")
+    assert state["doc"]["layers"][1]["kind"] == "image" and state["doc"]["layers"][1]["asset"] == asset["id"]
+    bad = client.post("/api/assets?name=notes.png", content=b"not an image")
+    assert bad.status_code == 400 and "notes.png" in bad.json()["message"]
+
+
+def test_variations(served):
+    client, session, _ = served
+    layer_id = session.doc.layers[0].id
+    with client.websocket_connect("/ws") as ws:
+        for mode in ("seed", "z"):
+            ws.send_json({"type": "variations", "layer": layer_id, "mode": mode, "count": 4, "size": 32, "req": 1})
+            info = recv_json(ws, "variations")
+            assert info["mode"] == mode and len(info["items"]) == 4
+            frames = [recv(ws) for _ in range(4)]
+            assert [f[1]["index"] for f in frames] == [0, 1, 2, 3]
+            assert all(f[1]["kind"] == "variation" and len(f[2]) == f[1]["width"] * f[1]["height"] * 4 for f in frames)
+            assert max(frames[0][1]["width"], frames[0][1]["height"]) == 32
+            assert frames[0][2] != frames[1][2]
+            if mode == "seed":
+                assert len({item["seed"] for item in info["items"]}) == 4
+            else:
+                assert all(item["seed"] == session.doc.layers[0].net.seed for item in info["items"])
+                assert all(len(item["z"]) == 4 for item in info["items"])
+
+
+def test_files_new_save_open_and_pick(served, tmp_path):
+    client, session, _ = served
+    target = tmp_path / "p.cppn"
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "pick", "purpose": "save"})
+        assert recv_json(ws, "picked") == {"type": "picked", "purpose": "save", "path": str(tmp_path / "picked-save")}
+        ws.send_json({"type": "save"})
+        assert "saved" in recv_json(ws, "error")["message"]
+        recv_json(ws, "state")
+        ws.send_json({"type": "save", "path": str(target)})
+        assert recv_json(ws, "state")["project"] == {"path": str(target), "name": "p.cppn", "dirty": False}
+        ws.send_json({"type": "new", "width": 1200, "height": 800, "dpi": 150, "background": None})
+        assert recv_json(ws, "state")["doc"]["canvas"]["width_px"] == 1200
+        ws.send_json({"type": "open", "path": str(target)})
+        assert recv_json(ws, "state")["doc"]["canvas"]["width_px"] == 3000
+        ws.send_json({"type": "open", "path": str(tmp_path / "missing.cppn")})
+        assert "missing.cppn" in recv_json(ws, "error")["message"]
+
+
+def test_export_reports_progress_and_writes_the_file(served, tmp_path):
+    client, session, _ = served
+    out = tmp_path / "out.tif"
+    options = {"width": 300, "height": 200, "dpi": 300, "format": "tiff16", "supersample": 1, "alpha": False, "tile": 64}
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "export", "path": str(out), "options": options, "layersDir": str(tmp_path / "layers")})
+        progress = []
+        while True:
+            msg = recv(ws)[1]
+            if msg["type"] == "export_progress":
+                progress.append((msg["done"], msg["total"]))
+            elif msg["type"] == "export_done":
+                break
+        assert msg["path"] == str(out)
+    assert progress[-1][0] == progress[-1][1] and len(progress) >= 20
+    assert tifffile.imread(out).shape == (200, 300, 3)
+    assert (tmp_path / "layers" / "manifest.json").is_file()
+
+
+def test_export_errors_and_cancellation(served, tmp_path):
+    client, session, app = served
+    options = {"width": 300, "height": 200, "dpi": 300, "format": "tiff16", "supersample": 1, "alpha": False, "tile": 64}
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "export", "path": str(tmp_path / "bad.tif"), "options": {**options, "height": 300}})
+        assert "aspect" in recv_json(ws, "error")["message"]
+        gate = threading.Event()
+        app.state.worker.submit(gate.wait)
+        ws.send_json({"type": "export", "path": str(tmp_path / "out.tif"), "options": options})
+        ws.send_json({"type": "cancel_export"})
+        ws.send_json({"type": "hello"})
+        gate.set()
+        assert recv_json(ws, "export_cancelled")["type"] == "export_cancelled"
+    assert not (tmp_path / "out.tif").exists() and not (tmp_path / "bad.tif").exists()
+
+
+def test_debug_composite_matches_the_engine(served):
+    client, session, _ = served
+    data = client.get("/api/debug/composite", params=REGION).content
+    got = np.frombuffer(data, np.uint8).reshape(40, 60, 4)
+    want = composite_region(session.doc, Region(**REGION), session.ctx).cpu().numpy() * 255
+    assert np.abs(got.astype(np.float64) - want).max() <= 1.0
+
+
+def test_status_and_missing_ui(served):
+    client, _, _ = served
+    status = client.get("/api/status").json()
+    assert set(status) >= {"device", "gpuName", "vramUsed", "vramTotal", "lastRenderMs"}
+    assert "not been built" in client.get("/").text
+
+
+def test_recovery_prompt_is_answered_over_the_socket(device, tmp_path):
+    crashed = _session(device, tmp_path)
+    crashed.apply({"op": "set_layer", "id": crashed.doc.layers[0].id, "props": {"opacity": 0.25}})
+    crashed.autosave()
+    fresh = Session(device, tmp_path / "work2", tmp_path / "home", seed=1)
+    with TestClient(create_app(fresh, None)) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello"})
+        assert recv_json(ws, "state")["recovery"]["name"] == "Untitled"
+        ws.send_json({"type": "recover", "accept": True})
+        state = recv_json(ws, "state")
+        assert "recovery" not in state and state["doc"]["layers"][0]["opacity"] == 0.25 and state["project"]["dirty"]
