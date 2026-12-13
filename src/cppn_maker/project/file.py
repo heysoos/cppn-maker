@@ -1,0 +1,99 @@
+"""The .cppn project file: a zip holding the document, per-layer weights and imported images.
+
+    document.json                    versioned document (deflated)
+    weights/<layer_id>.safetensors   one per CPPN layer (stored)
+    assets/<id>.<ext>                only the assets the document references (stored)
+    thumb.png                        optional preview
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import safetensors.torch
+from PIL import Image
+
+from ..assets.store import AssetStore
+from ..document.model import CPPNLayer, Document
+from ..document.serialize import doc_from_json, doc_to_json, referenced_assets, validate
+from ..net.cppn import NetRegistry
+
+
+class ProjectError(Exception):
+    pass
+
+
+def save_project(
+    path: Path, doc: Document, nets: NetRegistry, assets: AssetStore, thumb: np.ndarray | None = None
+) -> None:
+    """Write the project atomically: an existing file at `path` survives any failure untouched."""
+    path = Path(path)
+    validate(doc)
+    known = set(assets.ids())
+    needed = sorted(referenced_assets(doc))
+    for asset_id in needed:
+        if asset_id not in known:
+            raise ProjectError(f"the document references image {asset_id}, which is not in the asset store")
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with zipfile.ZipFile(tmp, "w") as z:
+            z.writestr("document.json", doc_to_json(doc), compress_type=zipfile.ZIP_DEFLATED)
+            for layer in doc.layers:
+                if isinstance(layer, CPPNLayer):
+                    state = {k: v.detach().cpu().contiguous() for k, v in nets.get(layer).state_dict().items()}
+                    z.writestr(f"weights/{layer.id}.safetensors", safetensors.torch.save(state))
+            for asset_id in needed:
+                src = assets.path(asset_id)
+                z.write(src, f"assets/{asset_id}{src.suffix}")
+            if thumb is not None:
+                buf = io.BytesIO()
+                Image.fromarray(thumb).save(buf, format="PNG")
+                z.writestr("thumb.png", buf.getvalue())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def load_project(path: Path, device, workdir: Path) -> tuple[Document, NetRegistry, AssetStore]:
+    """Open a project; its images are extracted into `workdir`."""
+    path = Path(path)
+    if not path.is_file():
+        raise ProjectError(f"project file not found: {path}")
+    try:
+        archive = zipfile.ZipFile(path)
+    except zipfile.BadZipFile as e:
+        raise ProjectError(f"{path.name} is not a CPPN Maker project file") from e
+
+    with archive as z:
+        names = set(z.namelist())
+        if "document.json" not in names:
+            raise ProjectError(f"{path.name} is not a CPPN Maker project file (no document.json)")
+        doc = doc_from_json(z.read("document.json").decode("utf-8"))
+        validate(doc)
+
+        assets = AssetStore(workdir)
+        for name in names:
+            if name.startswith("assets/") and not name.endswith("/"):
+                assets.add_bytes(z.read(name), Path(name).suffix)
+        known = set(assets.ids())
+        for asset_id in sorted(referenced_assets(doc)):
+            if asset_id not in known:
+                raise ProjectError(f"{path.name} is missing image {asset_id}, which the document uses")
+
+        nets = NetRegistry(device)
+        for layer in doc.layers:
+            name = f"weights/{layer.id}.safetensors"
+            if isinstance(layer, CPPNLayer) and name in names:
+                try:
+                    nets.load_state(layer, safetensors.torch.load(z.read(name)))
+                except Exception as e:
+                    raise ProjectError(f"weights for layer {layer.name!r} do not match its network settings: {e}") from e
+            # a CPPN layer without saved weights is rebuilt from its seed on first use
+    return doc, nets, assets
