@@ -34,6 +34,8 @@ export type AppState = {
   /** Values Randomize must leave alone, keyed "<layer id>/<setting>". Not part of the document. */
   locks: Record<string, true>;
   toggleLock: (key: string) => void;
+  /** Unlock everything of one layer. */
+  clearLocks: (layerId: string) => void;
 
   selectedId: string | null;
   viewport: Viewport;
@@ -107,6 +109,7 @@ export const useApp = create<AppState>()((set, get) => ({
   trainHistory: [],
   trainCaps: { style: false, text: false },
   locks: {},
+  clearLocks: (layerId) => set((state) => ({ locks: Object.fromEntries(Object.entries(state.locks).filter(([key]) => !key.startsWith(`${layerId}/`))) })),
   toggleLock: (key) =>
     set((state) => {
       const locks = { ...state.locks };

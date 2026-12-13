@@ -1387,8 +1387,52 @@ input[type="range"]::-moz-range-thumb {
 
 .preset-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 4px;
+  max-height: 252px; /* three rows and the top of a fourth, so it reads as scrollable */
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-right: 2px;
+}
+
+.preset-locks {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 3px var(--s-2);
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-1);
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+}
+
+.preset-locks svg {
+  flex: none;
+  color: var(--c-accent);
+}
+
+.preset-locks span {
+  flex: 1;
+  min-width: 0;
+}
+
+.shape-act {
+  flex: none;
+  width: 54px;
+  height: 20px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-1);
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.shape-act:hover,
+.shape-act[data-changed] {
+  border-color: var(--c-accent);
+  color: var(--c-ink);
 }
 
 .preset {

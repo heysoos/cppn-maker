@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { ask } from "../actions";
 import { chooseImage } from "../net/socket";
+import type { PresetRecipe } from "../presets";
 import { DEFAULT_NET, type Command, type CPPNLayer, type GradientStop } from "../protocol";
 import { randomLatent, randomWidths } from "../randomize";
 import { newGestureId, useApp } from "../state/store";
@@ -31,6 +32,10 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
     (await ask("Start this layer again?", `It has been trained for ${layer.trained_steps} steps. This change starts its network again from the seed. You can undo it.`, "Start again"));
   const restart = async (props: NetProps) => {
     if (await mayRestart()) set(props);
+  };
+  /** A preset is the whole recipe (already merged with what is locked), its latent and its weights: one undo step. */
+  const applyPreset = async (recipe: PresetRecipe) => {
+    if (await mayRestart()) sendCmd({ op: "apply_preset", id, name: recipe.name, props: recipe.props, z: recipe.z });
   };
   const reseed = async (seed: number) => {
     if (await mayRestart()) sendCmd({ op: "reseed", id, seed });
@@ -70,6 +75,10 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
 
   return (
     <>
+      <Section title="Presets">
+        <PresetGrid layer={layer} onApply={(recipe) => void applyPreset(recipe)} />
+      </Section>
+
       <Section
         title="Picture"
         actions={
@@ -92,7 +101,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
           <LockButton lockKey={`${id}/seed`} what="Seed" />
         </div>
         <Slider label="Zoom" value={net.coord_scale} min={0.05} max={40} log suffix="×" resetTo={DEFAULT_NET.coord_scale} lockKey={`${id}/zoom`} onChange={(coord_scale, g) => set({ coord_scale }, g)} />
-        <p className="hint">Drag a row to change it, right-click to reset it, Alt-click to lock it. Randomize leaves locked settings alone.</p>
+        <p className="hint">Drag a row to change it, right-click to reset it, Alt-click to lock it. Randomize and presets leave locked settings alone.</p>
       </Section>
 
       <Section
@@ -126,8 +135,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
           </div>
         }
       >
-        <PresetGrid layer={layer} onApply={(props) => void restart(props)} />
-        <ShapeRows layer={layer} onWidths={(widths) => void restart({ widths })} />
+        <ShapeRows layer={layer} onWidths={(widths) => void restart({ widths })} onActivations={(activations) => set({ activations })} />
         <Segmented
           label="Activation"
           value={net.activation}
@@ -157,7 +165,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         <p className="hint">Changing the shape, the activation or the number of inputs starts the layer again from its seed.</p>
       </Section>
 
-      <Section title="Output">
+      <Section title="Output" actions={<LockButton lockKey={`${id}/output`} what="Colour output" />}>
         <Segmented
           label="Colour"
           value={net.output}

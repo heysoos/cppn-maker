@@ -6,13 +6,20 @@ import { useApp } from "../state/store";
 import { Slider } from "./controls";
 import { InputThumb } from "./InputsEditor";
 
+// each layer's activation, the first being the sum of the inputs; "none" is what the notebooks' networks use there
+const ACTS = ["tanh", "sin", "cos", "abs", "sigmoid", "none"] as const;
+const ACT_LABEL: Record<string, string> = { none: "linear" };
+const defaultAct = (i: number) => (i === 0 ? "none" : "tanh");
+
 const OUTPUT_TEXT = { rgb: "red, green, blue", hsv: "hue, saturation, value", mono: "one value through a gradient", rgba: "colour and transparency" } as const;
 
-export function ShapeRows({ layer, onWidths }: { layer: CPPNLayer; onWidths: (widths: number[]) => void }) {
+export function ShapeRows({ layer, onWidths, onActivations }: { layer: CPPNLayer; onWidths: (widths: number[]) => void; onActivations: (activations: string[]) => void }) {
   const canvas = useApp((s) => s.doc!.canvas);
   const net = layer.net;
   const widths = net.widths;
   const nIn = net.inputs.length + net.image_inputs.length;
+  const act = (i: number) => net.activations?.[i] ?? defaultAct(i);
+  const setAct = (i: number, value: string) => onActivations(widths.map((_, j) => (j === i ? value : act(j))));
   const count = paramCount(widths, nIn, net.z_dim, net.output === "mono" ? 1 : net.output === "rgba" ? 4 : 3);
   return (
     <div className="shape">
@@ -42,6 +49,21 @@ export function ShapeRows({ layer, onWidths }: { layer: CPPNLayer; onWidths: (wi
             lockKey={`${layer.id}/w${i}`}
             onChange={(v) => onWidths(widths.map((w, j) => (j === i ? Math.max(1, Math.round(v)) : w)))}
           />
+          {net.activation === "tanh" && (
+            <button
+              type="button"
+              className="shape-act"
+              data-changed={act(i) !== defaultAct(i) || undefined}
+              title={`Layer ${i + 1} activation: ${ACT_LABEL[act(i)] ?? act(i)}. Click for the next one, right-click to reset. The weights stay.`}
+              onClick={() => setAct(i, ACTS[(ACTS.indexOf(act(i) as (typeof ACTS)[number]) + 1) % ACTS.length])}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setAct(i, defaultAct(i));
+              }}
+            >
+              {ACT_LABEL[act(i)] ?? act(i)}
+            </button>
+          )}
         </div>
       ))}
       <div className="shape-io">

@@ -25,7 +25,7 @@ export function Variations({ layer, mayRestart }: { layer: CPPNLayer; mayRestart
   useEffect(() => {
     const req = ++variationReq;
     const offMessage = onMessage((message) => {
-      if (message.type === "variations" && message.req === req) setItems(message.items);
+      if (message.type === "variations" && message.req === req) setItems(message.items.filter((item) => item !== null));
     });
     const offFrame = onFrame("variation", (frame) => {
       const canvas = canvases.current[frame.header.index ?? -1];

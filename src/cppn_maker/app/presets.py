@@ -1,18 +1,41 @@
-"""Network presets: the built-in shapes plus the ones the user saved (home/presets.json)."""
+"""Network presets: the website's (with weights), the built-in shapes, and the user's (home/presets.json)."""
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 from pathlib import Path
 
+import torch
+
 from ..document.model import NetworkSpec
+from ..net.cppn import CPPNNet
 from ..net.presets import PRESETS
+
+WEBSITE_FILE = Path(__file__).parent.parent / "net" / "website_presets.json"  # frontend/scripts/make-website-presets.ts
+
+
+@functools.lru_cache(maxsize=1)
+def _website() -> dict[str, dict]:
+    try:
+        return {p["name"]: p for p in json.loads(WEBSITE_FILE.read_text(encoding="utf-8"))}
+    except (OSError, ValueError):
+        return {}
+
+
+@functools.lru_cache(maxsize=64)
+def _website_weights(name: str) -> dict[str, torch.Tensor] | None:
+    preset = _website().get(name)
+    if preset is None:
+        return None
+    shapes = CPPNNet(NetworkSpec(**preset["net"])).state_dict()
+    return {key: torch.tensor(flat, dtype=torch.float32).reshape(shapes[key].shape) for key, flat in preset["weights"].items()}
 
 # What a preset remembers. Not the seed (a preset is a recipe, not a picture) and not image
 # inputs (they point at images of one project).
 PRESET_FIELDS = (
-    "widths", "activation", "first_omega0", "hidden_omega0", "fourier", "fourier_dim", "fourier_scale",
+    "widths", "activation", "activations", "first_omega0", "hidden_omega0", "fourier", "fourier_dim", "fourier_scale",
     "inputs", "normalize_inputs", "coord_scale", "z_dim", "z_scale", "output", "gradient",
 )  # fmt: skip
 MAX_USER_PRESETS = 60
@@ -34,8 +57,13 @@ class PresetStore:
         return [p for p in data if isinstance(p, dict) and isinstance(p.get("name"), str) and isinstance(p.get("net"), dict)]
 
     def list(self) -> list[dict]:
+        website = [{"name": p["name"], "builtin": True, "net": p["net"], "z": p["z"], "weights": True} for p in _website().values()]
         builtin = [{"name": name, "builtin": True, "net": {"widths": widths}} for name, widths in PRESETS.items()]
-        return builtin + [{"name": p["name"], "builtin": False, "net": p["net"]} for p in self._user()]
+        return website + builtin + [{"name": p["name"], "builtin": False, "net": p["net"]} for p in self._user()]
+
+    def weights(self, name: str) -> dict[str, torch.Tensor] | None:
+        """The weights a preset carries (CPU tensors by state-dict key), or None when it is only a recipe."""
+        return _website_weights(name)
 
     def _write(self, presets: list[dict]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -47,7 +75,7 @@ class PresetStore:
         name = " ".join(str(name).split())[:40]
         if not name:
             raise PresetError("give the preset a name")
-        if name in PRESETS:
+        if name in PRESETS or name in _website():
             raise PresetError(f"“{name}” is a built-in preset; choose another name")
         full = dataclasses.asdict(spec)
         net = {k: full[k] for k in PRESET_FIELDS}

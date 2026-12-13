@@ -28,19 +28,19 @@ from fastapi.staticfiles import StaticFiles
 
 from ..composite.compositor import composite_region
 from ..document.model import BLEND_MODE_NAMES, CPPNLayer
-from ..document.serialize import DocumentError
+from ..document.serialize import DocumentError, validate_net
 from ..export.export import export_document, export_layers
 from ..export.options import ExportCancelled, ExportOptions
 from ..net.coords import Region, canvas_region, compose_affine, local_affine
-from ..net.cppn import NetRegistry, seeded_z
+from ..net.cppn import NetRegistry, load_matching, seeded_z
 from ..net.presets import PRESETS
 from ..project.file import ProjectError
 from ..render.bench import DEFAULT_MADS_PER_SEC, app_home, load_calibration, px_per_sec
 from ..render.layer import RenderCancelled, RenderContext, render_layer, render_mask
 from ..render.progressive import render_progressive
 from . import dialogs
-from .presets import PRESET_FIELDS, PresetError, PresetStore
-from .session import CommandError, Session, mask_key
+from .presets import PRESET_FIELDS, PresetError
+from .session import CommandError, Session, apply_net_props, mask_key
 from ..train.losses import vgg_weights_present
 from .worker import BACKGROUND, FAST, RENDER, Worker
 
@@ -49,6 +49,7 @@ TRAIN_STATUS_EVERY_S = 0.2
 
 USER_ERRORS = (CommandError, ProjectError, DocumentError, ValueError, OSError)
 Z_JITTER = 0.35
+MAX_PRESET_TILES = 120
 
 
 def encode_frame(header: dict, pixels: bytes) -> bytes:
@@ -112,7 +113,7 @@ class Engine:
         self.export_cancel = threading.Event()
         self.last_render_ms = 0.0
         self._dialogs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cppn-dialog")
-        self.presets = PresetStore(session.home)
+        self.presets = session.presets
         self.train_conn: Connection | None = None
         self._train_ticking = False
         self._train_sent = 0  # history rows already sent to train_conn
@@ -377,16 +378,22 @@ class Engine:
             scale = size / max(canvas.width_px, canvas.height_px)
             region = canvas_region(canvas, max(1, round(canvas.width_px * scale)), max(1, round(canvas.height_px * scale)))
             candidates = []
-            names = [p["name"] for p in self.presets.list()] if mode == "preset" else []
-            for preset in self.presets.list() if mode == "preset" else []:
-                # this layer's seed and latent, in each preset's network
+            # preset mode: the recipes to draw come from the UI, which has merged in what the user
+            # locked ({name, net, z?}); without them, every preset as it is stored
+            items = msg.get("items") if mode == "preset" else []
+            if items is None:
+                items = [{"name": p["name"], "net": p["net"], "z": p.get("z")} for p in self.presets.list()]
+            items = items[:MAX_PRESET_TILES]
+            names = [str(item.get("name", "")) for item in items]
+            for item in items:
+                # this layer's seed (and latent, unless the preset has its own), in the preset's network
                 candidate = copy.deepcopy(layer)
                 candidate.id = f"variation-{secrets.token_hex(4)}"
-                for key, value in preset["net"].items():
-                    if key in PRESET_FIELDS:
-                        setattr(candidate.net, key, [tuple(stop) for stop in value] if key == "gradient" else value)
-                if len(candidate.z) != candidate.net.z_dim:
-                    candidate.z = seeded_z(candidate.net.seed, candidate.net.z_dim)
+                try:
+                    apply_net_props(candidate, {k: v for k, v in item["net"].items() if k in PRESET_FIELDS}, item.get("z"))
+                    validate_net(candidate.net, candidate.z)
+                except Exception:
+                    candidate = None  # a recipe this version cannot build: its tile stays empty
                 candidates.append(candidate)
             for _ in range(0 if mode == "preset" else count):
                 candidate = copy.deepcopy(layer)
@@ -404,7 +411,7 @@ class Engine:
                     "layer": layer_id,
                     "mode": mode,
                     "req": req,
-                    "items": [{"seed": c.net.seed, "z": c.z} for c in candidates],
+                    "items": [{"seed": c.net.seed, "z": c.z} if c is not None else None for c in candidates],
                     "names": names,
                 }
             )
@@ -412,8 +419,13 @@ class Engine:
             scratch = RenderContext(s.ctx.device, s.ctx.assets, NetRegistry(s.ctx.device), s.ctx.chunk_px)
             try:
                 for index, candidate in enumerate(candidates):
+                    if candidate is None:
+                        continue
                     ctx = s.ctx if mode == "z" else scratch
                     try:
+                        weights = self.presets.weights(names[index]) if mode == "preset" else None
+                        if weights:
+                            load_matching(scratch.nets.get(candidate), weights)
                         rgba = render_layer(candidate, canvas, region, ctx, lambda: self.latest.get(slot) != req)
                     except RenderCancelled:
                         raise

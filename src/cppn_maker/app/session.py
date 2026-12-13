@@ -34,16 +34,17 @@ from ..document.model import (
 )
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
 from ..factory import new_cppn_layer, new_image_layer
-from ..net.cppn import NetRegistry, seeded_z, shape_signature
+from ..net.cppn import NetRegistry, load_matching, seeded_z, shape_signature
 from ..train.trainer import Trainer
 from ..net.presets import PRESETS
+from .presets import PresetStore
 from ..project.file import load_project, save_project
 from ..render.layer import RenderContext
 
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
 _TRAIN_FIELDS = {f.name for f in dataclasses.fields(TrainSpec)}
-_RESTARTS_WEIGHTS = {"set_net", "reseed", "remove_layer"}
+_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "remove_layer"}
 _LAYER_LABELS = {
     "name": "Rename layer",
     "visible": "Show or hide layer",
@@ -102,6 +103,28 @@ def _merge(obj, props: dict) -> None:
         setattr(obj, key, value)
 
 
+def apply_net_props(layer: CPPNLayer, props: dict, z=None) -> None:
+    """Set network settings (and optionally the latent) on a layer, as the set_net command does."""
+    for key, value in props.items():
+        if key not in _NET_FIELDS:
+            raise CommandError(f"unknown network setting {key!r}")
+        if key == "widths":
+            value = [int(w) for w in value]
+        elif key in ("z_dim", "fourier_dim"):
+            value = int(value)
+        elif key in ("inputs", "activations"):
+            value = [str(s) for s in value]
+        elif key == "image_inputs":
+            value = [ImageInputSpec(**i) for i in value]
+        elif key == "gradient":
+            value = [(float(pos), str(colour)) for pos, colour in value]
+        setattr(layer.net, key, value)
+    if z is not None:
+        layer.z = [float(v) for v in z]
+    if len(layer.z) != layer.net.z_dim and layer.net.z_dim >= 1:
+        layer.z = seeded_z(layer.net.seed, layer.net.z_dim)
+
+
 class Session:
     def __init__(self, device, workdir: Path, home: Path, seed: int | None = None):
         self.device = torch.device(device)
@@ -109,6 +132,7 @@ class Session:
         self.home = Path(home)
         self._projects_opened = 0
         self.ctx = RenderContext(self.device, AssetStore(self.workdir / "assets"), NetRegistry(self.device))
+        self.presets = PresetStore(self.home)
         self.doc = Document(Canvas(3000, 2000, 300.0), [new_cppn_layer("Layer 1", self._seed(seed))])
         self.path: Path | None = None
         self.dirty = False
@@ -193,11 +217,14 @@ class Session:
     def _commit(self, new_doc: Document, before: str, label: str, gesture: str | None, copy_from: dict) -> None:
         old = {l.id: l for l in self.doc.layers if isinstance(l, CPPNLayer)}
         new = {l.id: l for l in new_doc.layers if isinstance(l, CPPNLayer)}
+        # a copy_from value is the id of a layer to copy weights from, or the weights themselves
+        loads = {i: src for i, src in copy_from.items() if isinstance(src, dict) and i in new}
+        copy_from = {i: src for i, src in copy_from.items() if not isinstance(src, dict)}
         changed = {
             i
             for i in old.keys() | new.keys()
             if i not in old or i not in new or shape_signature(old[i].net) != shape_signature(new[i].net)
-        }
+        } | loads.keys()
         for i in changed:
             if i in old and i in new:
                 new[i].trained_steps = 0  # these weights start again from the seed
@@ -211,6 +238,8 @@ class Session:
                 self.ctx.nets.drop(i)  # rebuilt from the seed on first use unless loaded below
             for new_id_, state in copies.items():
                 self.ctx.nets.load_state(new[new_id_], state)
+            for i, state in loads.items():
+                load_matching(self.ctx.nets.get(new[i]), state)  # what no longer fits stays as seeded
             after_weights = {i: self._clone_state(new[i]) for i in changed if i in new}
         except Exception as e:  # e.g. out of memory: leave everything exactly as it was
             self.doc = old_doc
@@ -344,23 +373,18 @@ class Session:
         layer = _find(doc, cmd["id"])
         if not isinstance(layer, CPPNLayer):
             raise CommandError("only CPPN layers have a network")
-        for key, value in cmd["props"].items():
-            if key not in _NET_FIELDS:
-                raise CommandError(f"unknown network setting {key!r}")
-            if key == "widths":
-                value = [int(w) for w in value]
-            elif key in ("z_dim", "fourier_dim"):
-                value = int(value)
-            elif key == "inputs":
-                value = [str(s) for s in value]
-            elif key == "image_inputs":
-                value = [ImageInputSpec(**i) for i in value]
-            elif key == "gradient":
-                value = [(float(pos), str(colour)) for pos, colour in value]
-            setattr(layer.net, key, value)
-        if len(layer.z) != layer.net.z_dim and layer.net.z_dim >= 1:
-            layer.z = seeded_z(layer.net.seed, layer.net.z_dim)
+        apply_net_props(layer, cmd["props"])
         return "Edit network", None, {}
+
+    def _op_apply_preset(self, doc, cmd):
+        """A preset's whole recipe (as the UI merged it with what is locked), its latent and its weights."""
+        layer = _find(doc, cmd["id"])
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("only CPPN layers have a network")
+        name = str(cmd["name"])
+        apply_net_props(layer, cmd.get("props", {}), cmd.get("z"))
+        weights = self.presets.weights(name)
+        return f"Preset: {name}", None, ({layer.id: weights} if weights else {})
 
     def _op_set_train(self, doc, cmd):
         layer = _find(doc, cmd["id"])

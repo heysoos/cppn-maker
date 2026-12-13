@@ -360,7 +360,7 @@ export function LockButton({ lockKey, what }: { lockKey: string; what: string })
       type="button"
       className="icon-button lock-button"
       data-active={locked || undefined}
-      title={locked ? `${what} is locked: Randomize leaves it alone` : `Lock ${what.toLowerCase()} so Randomize leaves it alone`}
+      title={locked ? `${what} is locked: Randomize and presets leave it alone` : `Lock ${what.toLowerCase()} so Randomize and presets leave it alone`}
       aria-pressed={locked}
       onClick={() => toggle(lockKey)}
     >

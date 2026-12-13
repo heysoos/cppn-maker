@@ -1,28 +1,41 @@
-// Network presets as pictures: each tile is this layer's own seed and latent run through that
-// preset's network, so you can see what you would get before choosing. Your saved presets sit
-// after the built-in ones.
-import { useEffect, useRef, useState } from "react";
+// Network presets as pictures: each tile is what choosing that preset gives. A preset resets the
+// whole recipe (inputs, zoom, colour output, shape …) except what is locked, and the tiles are
+// drawn with the locked settings merged in, so they always show the picture a click would make.
+// The website's presets come first (they bring their weights and latent), then the plain shapes,
+// then the ones you saved.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { onFrame, onMessage, send } from "../net/socket";
-import type { Command, CPPNLayer, Preset } from "../protocol";
+import { lockedNames, presetRecipe, recipeMatches, type PresetRecipe } from "../presets";
+import type { CPPNLayer } from "../protocol";
 import { useApp } from "../state/store";
 import { Button, pretty } from "./controls";
+import { LockIcon } from "./icons";
 
 const SIZE = 72;
+const SETTLE_MS = 120; // a dragged slider asks for new tiles once, when it comes to rest
 let presetReq = 3_000_000;
 
-type NetProps = Extract<Command, { op: "set_net" }>["props"];
-
-function matches(preset: Preset, layer: CPPNLayer): boolean {
-  return Object.entries(preset.net).every(([key, value]) => JSON.stringify(value) === JSON.stringify((layer.net as Record<string, unknown>)[key]));
+function lockLabel(name: string): string {
+  const slot = /^(input|w)(\d+)$/.exec(name);
+  if (slot) return `${slot[1] === "w" ? "layer" : "input"} ${+slot[2] + 1}`;
+  return ({ inputs: "all inputs", shape: "the shape", output: "colour output" } as Record<string, string>)[name] ?? name;
 }
 
-export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (props: NetProps) => void }) {
+export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (recipe: PresetRecipe) => void }) {
   const presets = useApp((s) => s.presets);
+  const locks = useApp((s) => s.locks);
+  const clearLocks = useApp((s) => s.clearLocks);
+  const canvas = useApp((s) => s.doc!.canvas);
   const canvases = useRef(new Map<string, HTMLCanvasElement>());
   const [naming, setNaming] = useState<string | null>(null);
-  const names = presets.map((p) => p.name).join("\n");
+  const locked = lockedNames(layer.id, locks);
+  const lockKey = locked.join("|");
+  const recipes = useMemo(() => presets.map((preset) => presetRecipe(preset, layer, (name) => locked.includes(name))), [presets, layer.net, lockKey]);
+  // Everything a tile depends on: the recipes as they would be applied, and what the layer adds to
+  // them (seed, latent, image inputs, canvas shape). Any change redraws the tiles.
+  const payload = JSON.stringify(recipes.map((r) => ({ name: r.name, net: r.props, z: r.z })));
+  const own = JSON.stringify([layer.net.seed, layer.z, layer.net.image_inputs, canvas.width_px, canvas.height_px]);
 
-  // Redrawn when the seed or the list changes, not on every edit: the tiles show what choosing one gives.
   useEffect(() => {
     const req = ++presetReq;
     let order: string[] = [];
@@ -36,12 +49,13 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (pro
       canvas.height = frame.header.height;
       canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(frame.pixels), frame.header.width, frame.header.height), 0, 0);
     });
-    send({ type: "variations", layer: layer.id, mode: "preset", size: SIZE, req });
+    const timer = setTimeout(() => send({ type: "variations", layer: layer.id, mode: "preset", size: SIZE, req, items: JSON.parse(payload) }), SETTLE_MS);
     return () => {
+      clearTimeout(timer);
       offMessage();
       offFrame();
     };
-  }, [layer.id, layer.net.seed, names]);
+  }, [layer.id, own, payload]);
 
   const save = () => {
     const name = (naming ?? "").trim();
@@ -51,17 +65,37 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (pro
 
   return (
     <div className="presets">
+      {locked.length > 0 && (
+        <div className="preset-locks">
+          <LockIcon open={false} />
+          <span title="Presets and Randomize leave locked settings as they are. The pictures below already include them.">
+            Locked, so presets keep {locked.length === 1 ? "it" : "them"}: {locked.map(lockLabel).join(", ")}
+          </span>
+          <Button onClick={() => clearLocks(layer.id)} title="Unlock every setting of this layer">
+            Unlock all
+          </Button>
+        </div>
+      )}
       <div className="preset-grid">
-        {presets.map((preset) => (
-          <div className="preset" key={preset.name} data-current={matches(preset, layer) || undefined}>
-            <button type="button" className="preset-tile" onClick={() => onApply(preset.net as NetProps)} title={preset.builtin ? `Use the ${pretty(preset.name)} shape` : `Use “${preset.name}”: its shape, inputs, zoom and colour output`}>
+        {presets.map((preset, i) => (
+          <div className="preset" key={preset.name} data-current={recipeMatches(recipes[i], layer) || undefined}>
+            <button
+              type="button"
+              className="preset-tile"
+              onClick={() => onApply(recipes[i])}
+              title={
+                preset.weights
+                  ? `${preset.name}: its network, weights, latent, inputs and zoom. Everything else goes back to the defaults.`
+                  : `${preset.builtin ? pretty(preset.name) : preset.name}: ${preset.builtin ? "this shape, with everything else back at the defaults" : "its shape, inputs, zoom and colour output"}. Weights come from the seed.`
+              }
+            >
               <canvas
                 ref={(el) => {
                   if (el) canvases.current.set(preset.name, el);
                   else canvases.current.delete(preset.name);
                 }}
               />
-              <span>{preset.builtin ? pretty(preset.name) : preset.name}</span>
+              <span>{preset.builtin && !preset.weights ? pretty(preset.name) : preset.name}</span>
             </button>
             {!preset.builtin && (
               <button type="button" className="preset-delete" title={`Delete “${preset.name}”`} aria-label={`Delete ${preset.name}`} onClick={() => send({ type: "preset", action: "delete", name: preset.name })}>

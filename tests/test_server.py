@@ -461,7 +461,7 @@ def test_presets_are_saved_listed_drawn_and_deleted(served):
         assert "built-in" in recv_json(ws, "error")["message"]
         ws.send_json({"type": "variations", "layer": layer_id, "mode": "preset", "size": 16, "req": 4})
         names = recv_json(ws, "variations")["names"]
-        assert names[0] == "default" and names[-1] == "my stripes"
+        assert names[0] == "Soft Colors" and "default" in names and names[-1] == "my stripes"
         seen = set()
         while len(seen) < len(names):
             msg = recv(ws)
@@ -471,3 +471,37 @@ def test_presets_are_saved_listed_drawn_and_deleted(served):
         assert recv_json(ws, "state")["doc"]["layers"][0]["net"]["inputs"] == ["x", "sin(4*y)"]
         ws.send_json({"type": "preset", "action": "delete", "name": "my stripes"})
         assert all(p["builtin"] for p in recv_json(ws, "meta")["presets"])
+
+
+def test_preset_thumbnails_are_drawn_from_the_recipes_the_ui_sends(served):
+    client, session, _ = served
+    layer_id = session.doc.layers[0].id
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello"})
+        moire = next(p for p in recv_json(ws, "meta")["presets"] if p["name"] == "Acid Moire")
+        assert moire["weights"] is True and "weights" not in moire["net"]
+        items = [
+            {"name": "Acid Moire", "net": moire["net"], "z": moire["z"]},
+            {"name": "Acid Moire", "net": {**moire["net"], "coord_scale": 9.0}, "z": moire["z"]},  # zoom locked elsewhere
+            {"name": "broken", "net": {"widths": []}},
+            {"name": "tiny", "net": {"widths": [16, 3]}},
+        ]
+        ws.send_json({"type": "variations", "layer": layer_id, "mode": "preset", "size": 16, "req": 9, "items": items})
+        assert recv_json(ws, "variations")["names"] == ["Acid Moire", "Acid Moire", "broken", "tiny"]
+        frames = {}
+        while 3 not in frames:
+            msg = recv(ws)
+            if msg[0] == "frame" and msg[1]["kind"] == "variation":
+                frames[msg[1]["index"]] = msg[2]
+        assert sorted(frames) == [0, 1, 3] and frames[0] != frames[1]
+
+        # the first tile is the picture the preset gives when applied
+        session.apply({"op": "apply_preset", "id": layer_id, "name": "Acid Moire", "props": moire["net"], "z": moire["z"]})
+        ws.send_json({"type": "variations", "layer": layer_id, "mode": "preset", "size": 16, "req": 10, "items": items[:1]})
+        ws.send_json({"type": "variations", "layer": layer_id, "mode": "z", "count": 1, "scale": 0, "size": 16, "req": 11})
+        tile = same = None
+        while same is None:
+            msg = recv(ws)
+            if msg[0] == "frame" and msg[1]["kind"] == "variation":
+                tile, same = (msg[2], None) if msg[1]["req"] == 10 else (tile, msg[2])
+        assert tile == same

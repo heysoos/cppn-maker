@@ -27,6 +27,7 @@ function cppn(id: string, extra: Partial<CPPNLayer> = {}): CPPNLayer {
     z: [0, 0, 0, 0],
     net: {
       widths: [32, 16],
+      activations: [],
       activation: "tanh",
       first_omega0: 30,
       hidden_omega0: 30,

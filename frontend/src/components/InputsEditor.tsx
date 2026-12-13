@@ -125,6 +125,8 @@ function InputRow({ layer, index, aspect, onCommit, onRemove, onFocus }: { layer
   );
 }
 
+const DEFAULT_INPUTS = ["x", "y", "r"] as const;
+
 export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; setNet: (props: { inputs?: string[]; normalize_inputs?: boolean }, gesture?: string) => void; mayRestart: () => Promise<boolean> }) {
   const canvas = useApp((s) => s.doc!.canvas);
   const locks = useApp((s) => s.locks);
@@ -153,6 +155,12 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
     el.setSelectionRange(caret, caret);
   };
 
+  const isDefault = inputs.join("\n") === DEFAULT_INPUTS.join("\n") && !layer.net.normalize_inputs;
+  /** Back to x, y, r. A different number of inputs rebuilds the network, so that asks first. */
+  const reset = async () => {
+    if (inputs.length === DEFAULT_INPUTS.length || (await mayRestart())) setNet({ inputs: [...DEFAULT_INPUTS], normalize_inputs: false });
+  };
+
   const groups: Exclude<ExprGroup, "typed">[] = ["smooth", "discrete"];
   return (
     <div className="inputs-editor">
@@ -163,6 +171,9 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
         <Toggle label="Normalise" checked={layer.net.normalize_inputs} onChange={(normalize_inputs) => setNet({ normalize_inputs })} resetTo={false} />
         <Button onClick={() => setNet({ inputs: rollInputs(inputs, isLocked, layer.net.normalize_inputs) })} title="New formulas for every input that is not locked">
           <DiceIcon /> Roll
+        </Button>
+        <Button onClick={() => void reset()} disabled={isDefault} title="Back to the default inputs: x, y and r, not normalised">
+          Reset
         </Button>
       </div>
       {inputs.map((_, i) => (

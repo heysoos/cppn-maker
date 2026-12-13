@@ -4,6 +4,8 @@ The maths follows the notebooks (cppn_exploration/cppn.py and training_siren.ipy
 
 tanh:  U = inp(inputs) + zin(z_scale * z); U = tanh(hidden_i(U)) ...; out = sigmoid(readout(U))
        (no activation between the input sum and the first hidden layer)
+       spec.activations can name another activation per layer, the input sum being layer 0; the
+       presets from the website use that (theirs is U = act0(input sum); U = act_i(hidden_i(U)))
 tanh + Fourier features: inputs go through proj, then amp * cos/sin(p * freq + phase), then inp
 sine:  SIREN over cat[inputs, z_scale * z], sigmoid output
 
@@ -21,6 +23,16 @@ from torch import nn
 from ..document.model import CPPNLayer, NetworkSpec
 
 _OUT_CHANNELS = {"rgb": 3, "hsv": 3, "mono": 1, "rgba": 4}
+
+
+_ACTS = {"none": lambda u: u, "tanh": torch.tanh, "sin": torch.sin, "cos": torch.cos, "abs": torch.abs, "sigmoid": torch.sigmoid}
+
+
+def layer_activation(spec: NetworkSpec, index: int) -> str:
+    """The activation of layer `index` (0 is the input sum) of a tanh network."""
+    if index < len(spec.activations):
+        return spec.activations[index]
+    return "none" if index == 0 else "tanh"
 
 
 def n_inputs(spec: NetworkSpec) -> int:
@@ -56,7 +68,7 @@ def shape_signature(spec: NetworkSpec) -> tuple:
 class CPPNNet(nn.Module):
     def __init__(self, spec: NetworkSpec):
         super().__init__()
-        self.spec = spec  # read at forward time for z_scale; NetRegistry keeps it current
+        self.spec = spec  # read at forward time for z_scale and activations; NetRegistry keeps it current
         self.sine = spec.activation == "sine"
         self.fourier = spec.fourier and not self.sine
         self.first_omega0 = spec.first_omega0
@@ -101,9 +113,9 @@ class CPPNNet(nn.Module):
             u = self.inp(feats)
         else:
             u = self.inp(inputs)
-        u = u + self.zin(zs)
-        for lin in self.hidden:
-            u = torch.tanh(lin(u))
+        u = _ACTS[layer_activation(self.spec, 0)](u + self.zin(zs))
+        for i, lin in enumerate(self.hidden):
+            u = _ACTS[layer_activation(self.spec, i + 1)](lin(u))
         return torch.sigmoid(self.readout(u))
 
 
@@ -146,6 +158,21 @@ def _init(net: CPPNNet, spec: NetworkSpec) -> None:
         _normal(lin.weight, 1.0, g)
         _uniform(lin.bias, 1.0 / math.sqrt(lin.in_features), g)
     _normal(net.readout.weight, 1.0, g)
+
+
+@torch.no_grad()
+def load_matching(net: CPPNNet, state: dict[str, torch.Tensor]) -> int:
+    """Copy every tensor of `state` that this network has in the same shape; the rest stay as they are.
+
+    Returns how many were copied. A preset applied to a network whose inputs or shape were kept
+    from before (locked) still gets the weights that fit.
+    """
+    own, copied = net.state_dict(), 0
+    for key, value in state.items():
+        if key in own and own[key].shape == value.shape:
+            own[key].copy_(value)
+            copied += 1
+    return copied
 
 
 def build_network(spec: NetworkSpec, device) -> CPPNNet:

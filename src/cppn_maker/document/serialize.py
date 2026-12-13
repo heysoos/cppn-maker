@@ -29,6 +29,7 @@ from .model import (
 SCHEMA_VERSION = 3
 
 ACTIVATIONS = ("tanh", "sine")
+LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
 MASK_CHANNELS = ("alpha", "luma")
 OBJECTIVE_KINDS = ("image", "style", "spectral", "text")
@@ -78,6 +79,7 @@ def _net(d: dict) -> NetworkSpec:
         **{
             **d,
             "inputs": [str(s) for s in d["inputs"]],
+            "activations": [str(a) for a in d.get("activations", [])],
             "image_inputs": [ImageInputSpec(**i) for i in d["image_inputs"]],
             "gradient": [(float(pos), str(colour)) for pos, colour in d["gradient"]],
         }
@@ -173,6 +175,10 @@ def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
         fail("omega values must be numbers greater than 0")
     if any(not _finite(i.gain) for i in spec.image_inputs):
         fail("image input gains must be finite numbers")
+    if not isinstance(spec.activations, list) or any(a not in LAYER_ACTIVATIONS for a in spec.activations):
+        fail(f"each layer's activation must be one of {LAYER_ACTIVATIONS}")
+    if len(spec.activations) > MAX_DEPTH:
+        fail(f"at most {MAX_DEPTH} layer activations")
     if not isinstance(spec.inputs, list) or not all(isinstance(s, str) for s in spec.inputs):
         fail("inputs must be a list of expressions")
     if not spec.inputs and not spec.image_inputs:
@@ -256,6 +262,15 @@ def _validate_train(spec: TrainSpec, fail) -> None:
             bad("the text objective needs a prompt")
         if o.kind == "text" and (not _whole(o.z_batch, 1) or o.z_batch > 16 or not _finite(o.novelty) or o.novelty < 0):
             bad("text needs 1 to 16 latent samples and a novelty of at least 0")
+
+
+def validate_net(spec: NetworkSpec, z: list[float]) -> None:
+    """Raise DocumentError when a network recipe cannot be built (thumbnails of recipes outside a document)."""
+
+    def fail(message: str) -> None:
+        raise DocumentError(message)
+
+    _validate_net(spec, z, fail)
 
 
 def validate(doc: Document) -> None:

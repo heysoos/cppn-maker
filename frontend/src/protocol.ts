@@ -9,6 +9,8 @@ export type GradientStop = [number, string];
 export type NetworkSpec = {
   widths: number[];
   activation: "tanh" | "sine";
+  /** tanh networks: each layer's activation, the input sum first. Layers it does not reach: none, then tanh. */
+  activations: string[];
   first_omega0: number;
   hidden_omega0: number;
   fourier: boolean;
@@ -151,6 +153,7 @@ export type Command =
   | { op: "set_train"; id: string; props: Partial<TrainSpec> }
   | { op: "reseed"; id: string; seed: number }
   | { op: "set_z"; id: string; z: number[] }
+  | { op: "apply_preset"; id: string; name: string; props: Partial<Omit<NetworkSpec, "seed">>; z?: number[] }
   | { op: "set_mask"; id: string; mask: (Partial<Mask> & { asset: string }) | null }
   | { op: "set_mask_props"; id: string; props: Partial<Omit<Mask, "transform">> & { transform?: Partial<Transform> } }
   | { op: "add_cppn"; seed?: number; preset?: string }
@@ -160,8 +163,9 @@ export type Command =
   | { op: "move_layer"; id: string; index: number }
   | { op: "set_canvas"; props: Partial<Canvas> };
 
-/** A saved network recipe: everything but the seed. Built-in ones only set the shape. */
-export type Preset = { name: string; builtin: boolean; net: Partial<Omit<NetworkSpec, "seed" | "image_inputs">> };
+/** A network recipe: everything but the seed. What it leaves out is at its default (see presets.ts).
+ *  The website's presets also carry a latent, and weights the engine keeps (`weights: true`). */
+export type Preset = { name: string; builtin: boolean; net: Partial<Omit<NetworkSpec, "seed" | "image_inputs">>; z?: number[]; weights?: boolean };
 
 export type UndoInfo = { canUndo: boolean; canRedo: boolean; undoLabel: string | null; redoLabel: string | null };
 export type ProjectInfo = { path: string | null; name: string; dirty: boolean };
@@ -186,7 +190,7 @@ export type ServerMessage =
   | { type: "error"; message: string; ack?: number }
   | { type: "picked"; purpose: string; req: number | null; path: string | null }
   | { type: "render_none"; layer: string; kind: "layer" | "mask" | "thumb"; req: number }
-  | { type: "variations"; layer: string; mode: "seed" | "z" | "preset"; req: number; items: { seed: number; z: number[] }[]; names?: string[] }
+  | { type: "variations"; layer: string; mode: "seed" | "z" | "preset"; req: number; items: ({ seed: number; z: number[] } | null)[]; names?: string[] }
   | { type: "export_progress"; stage: "image" | "layers"; done: number; total: number }
   | { type: "export_done"; path: string }
   | { type: "export_cancelled" };
