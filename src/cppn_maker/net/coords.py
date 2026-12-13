@@ -88,6 +88,23 @@ def to_layer_space(xy: torch.Tensor, t: Transform) -> torch.Tensor:
     return torch.stack([c * x - s * y, s * x + c * y], dim=-1)
 
 
+def compose(outer: Transform, inner: Transform) -> Transform:
+    """The placement that applies `inner` first, then `outer`."""
+    c, s = math.cos(outer.rotation), math.sin(outer.rotation)
+    return Transform(
+        tx=outer.tx + outer.scale * (c * inner.tx - s * inner.ty),
+        ty=outer.ty + outer.scale * (s * inner.tx + c * inner.ty),
+        rotation=outer.rotation + inner.rotation,
+        scale=outer.scale * inner.scale,
+    )
+
+
+def inverse(t: Transform) -> Transform:
+    """The placement that undoes `t`."""
+    c, s = math.cos(-t.rotation), math.sin(-t.rotation)
+    return Transform(tx=-(c * t.tx - s * t.ty) / t.scale, ty=-(s * t.tx + c * t.ty) / t.scale, rotation=-t.rotation, scale=1.0 / t.scale)
+
+
 def local_affine(t: Transform) -> list[float]:
     """The same mapping as to_layer_space, as [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f."""
     c, s = math.cos(-t.rotation) / t.scale, math.sin(-t.rotation) / t.scale

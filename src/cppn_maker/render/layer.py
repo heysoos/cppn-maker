@@ -152,4 +152,6 @@ def render_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext
         value = sampled[..., 3] if ctx.assets.has_alpha(mask.asset) else grey
     else:
         value = grey * sampled[..., 3]
+    if mask.fill and not ctx.assets.has_alpha(mask.asset):
+        value = value + mask.fill * (1.0 - sampled[..., 3])  # past the image's edge (a mask that moved with its layer)
     return 1.0 - value if mask.invert and apply_invert else value

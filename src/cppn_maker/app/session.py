@@ -44,9 +44,9 @@ from ..train.trainer import Trainer
 from ..net.presets import PRESETS
 from .presets import PresetStore
 from ..project.file import load_project, save_project
-from ..net.coords import canvas_region, pixel_size, region_grid, to_layer_space
+from ..net.coords import canvas_region, compose, inverse, pixel_size, region_grid, to_layer_space
 from ..paint import brush
-from ..render.layer import RenderContext, build_inputs, render_mask, to_rgba
+from ..render.layer import RenderContext, build_inputs, render_layer, render_mask, to_rgba
 
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
@@ -476,8 +476,14 @@ class Session:
         if layer.mask is None:
             raise CommandError("this layer has no mask")
         props = dict(cmd["props"])
+        was_linked, moved = layer.mask.linked, "transform" in props
         _merge(layer.mask.transform, props.pop("transform", {}))
         _merge(layer.mask, props)
+        if layer.mask.linked != was_linked and not moved:
+            # Linking (or letting go) must not move the mask: from here on it follows the layer, or
+            # stops, starting from exactly where it is now.
+            m, l = layer.mask.transform, layer.transform
+            layer.mask.transform = compose(inverse(l), m) if layer.mask.linked else compose(l, m)
         return "Edit mask", None, {}
 
     def _op_add_paint(self, doc, cmd):
@@ -485,6 +491,7 @@ class Session:
         width, height = brush.blank_size(doc.canvas.width_px / doc.canvas.height_px)
         asset = self.ctx.assets.add_array(np.zeros((height, width, 4), np.uint8))
         layer = new_image_layer(f"Paint {len(doc.layers) + 1}", asset)
+        layer.paint = True
         index = doc.layers.index(_find(doc, cmd["above"])) + 1 if cmd.get("above") else len(doc.layers)
         doc.layers.insert(index, layer)
         return "Add paint layer", layer.id, {}
@@ -516,28 +523,50 @@ class Session:
             if rgba.dtype != np.uint8:  # painting works in 8 bits
                 rgba = (rgba.astype(np.float32) / np.iinfo(rgba.dtype).max * 255.0).round().astype(np.uint8)
             pixels, radius = to_pixels(points, layer.asset, layer.transform)
+            w, h = assets.size(layer.asset)
+            if layer.paint and not all(radius <= x <= w - radius and radius <= y <= h - radius for x, y in pixels) and (layer.transform != Transform() or (w, h) != brush.blank_size(aspect)):
+                # A paint layer that was moved, or made for another canvas shape, does not reach the
+                # stroke: redraw it, as it looks now, on a raster that covers the canvas.
+                width, height = brush.blank_size(aspect)
+                with torch.no_grad():
+                    shown = render_layer(layer, doc.canvas, canvas_region(doc.canvas, width, height), self.ctx)
+                rgba = (shown.clamp(0, 1) * 255.0).round().to(torch.uint8).cpu().numpy()
+                if layer.mask is not None and layer.mask.linked:
+                    layer.mask.transform = compose(layer.transform, layer.mask.transform)  # the mask stays where it is
+                layer.transform = Transform()
+                layer.asset = assets.add_array(rgba)
+                pixels, radius = to_pixels(points, layer.asset, layer.transform)
             colour = parse_hex(cmd.get("colour") or "#ffffff")
             layer.asset = assets.add_array(brush.paint_rgba(rgba, pixels, radius, feather, opacity, colour, erase, self.device))
             return ("Erase" if erase else "Paint"), None, {}
 
         mask = layer.mask
-        plain = Transform()
-        paintable = mask is not None and not mask.invert and not mask.linked and mask.transform == plain and mask.channel == "luma" and not assets.has_alpha(mask.asset)
-        if paintable:
-            grey = assets.image(mask.asset)[..., 0]
-            if grey.dtype != np.uint8:
-                grey = (grey.astype(np.float32) / np.iinfo(grey.dtype).max * 255.0).round().astype(np.uint8)
-        else:  # no mask yet (everything shows), or an imported one: redraw it as a canvas-sized raster first
+        own = lambda m: (layer.transform, m.transform) if m.linked else (m.transform,)  # noqa: E731
+        usable = mask is not None and not mask.invert and not assets.has_alpha(mask.asset)
+        if usable:
+            pixels, radius = to_pixels(points, mask.asset, *own(mask))
+            w, h = assets.size(mask.asset)
+            world = compose(layer.transform, mask.transform) if mask.linked else mask.transform
+            on_canvas = abs(world.tx) + abs(world.ty) + abs(world.rotation) + abs(world.scale - 1.0) < 1e-6
+            reaches = all(radius <= x <= w - radius and radius <= y <= h - radius for x, y in pixels)
+            usable = on_canvas or reaches  # a mask that moved away with its layer may not reach where the brush is
+        if not usable:
+            # No mask yet (everything shows), one that cannot be painted as it is, or one that does
+            # not reach the stroke: redraw it, as it looks now, on a raster covering the canvas.
             width, height = brush.blank_size(aspect)
             if mask is None:
-                grey = np.full((height, width), 255, np.uint8)
+                grey, linked, fill = np.full((height, width), 255, np.uint8), False, 1.0
             else:
                 with torch.no_grad():
                     shown = render_mask(layer, doc.canvas, canvas_region(doc.canvas, width, height), self.ctx)
-                grey = (shown.clamp(0, 1) * 255.0).round().to(torch.uint8).cpu().numpy()
-            layer.mask = mask = Mask(asset="", channel="luma")
-            mask.asset = assets.add_array(grey)  # sized, so the stroke can be placed
-        pixels, radius = to_pixels(points, mask.asset)
+                grey, linked, fill = (shown.clamp(0, 1) * 255.0).round().to(torch.uint8).cpu().numpy(), mask.linked, mask.fill
+            placed = inverse(layer.transform) if linked else Transform()  # on the canvas now, whatever the layer's placement
+            layer.mask = mask = Mask(asset=assets.add_array(grey), transform=placed, channel="luma", linked=linked, fill=fill)
+            pixels, radius = to_pixels(points, mask.asset, *own(mask))
+        else:
+            grey = assets.image(mask.asset)[..., 0]
+            if grey.dtype != np.uint8:
+                grey = (grey.astype(np.float32) / np.iinfo(grey.dtype).max * 255.0).round().astype(np.uint8)
         mask.asset = assets.add_array(brush.paint_grey(grey, pixels, radius, feather, opacity, 0.0 if erase else 1.0, self.device))
         return "Paint mask", None, {}
 
@@ -574,11 +603,45 @@ class Session:
         return "Reorder layers", None, {}
 
     def _op_set_canvas(self, doc, cmd):
+        """Change the canvas. `layers` says what happens to what is on it when its size changes:
+        "fit" (default) scales the whole arrangement to fit the new canvas, "keep" leaves every
+        layer the size in pixels it was, about the centre."""
+        old = (doc.canvas.width_px, doc.canvas.height_px)
+        mode = cmd.get("layers", "fit")
+        if mode not in ("fit", "keep"):
+            raise CommandError(f"layers must be fit or keep, got {mode!r}")
         for key, value in cmd["props"].items():
             if key not in ("width_px", "height_px", "dpi", "background"):
                 raise CommandError(f"unknown canvas property {key!r}")
             setattr(doc.canvas, key, int(value) if key in ("width_px", "height_px") else value)
+        new = (doc.canvas.width_px, doc.canvas.height_px)
+        if new != old and min(new) >= 1:
+            self._replace_layers(doc, old, new, min(new[0] / old[0], new[1] / old[1]) if mode == "fit" else 1.0)
         return "Change canvas", None, {}
+
+    def _replace_layers(self, doc, old: tuple[int, int], new: tuple[int, int], zoom: float) -> None:
+        """Re-place every layer and mask for a canvas that went from `old` to `new` pixels, so the
+        arrangement is the old one magnified `zoom` times about the centre.
+
+        Placements are in units of half the canvas height, and an image is fitted to the canvas
+        before its own scale applies, so both have to be corrected or everything would shift."""
+        k = zoom * old[1] / new[1]  # an old document unit in new document units
+        a0, a1 = old[0] / old[1], new[0] / new[1]
+
+        def refit(asset: str) -> float:  # how much smaller the canvas fit now draws this image
+            w, h = self.ctx.assets.size(asset)
+            return image_extent(w, h, a0)[0] / image_extent(w, h, a1)[0]
+
+        for layer in doc.layers:
+            e = refit(layer.asset) if isinstance(layer, ImageLayer) else 1.0
+            t = layer.transform
+            t.tx, t.ty, t.scale = t.tx * k, t.ty * k, t.scale * k * e
+            if layer.mask is not None:
+                m, em = layer.mask.transform, refit(layer.mask.asset)
+                if layer.mask.linked:  # placed inside the layer, whose own units changed by 1 / e
+                    m.tx, m.ty, m.scale = m.tx / e, m.ty / e, m.scale * em / e
+                else:
+                    m.tx, m.ty, m.scale = m.tx * k, m.ty * k, m.scale * k * em
 
     # ------------------------------------------------------------------ files
 

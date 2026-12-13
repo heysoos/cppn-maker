@@ -310,6 +310,8 @@ def validate(doc: Document) -> None:
             fail("colour adjustments must be finite numbers")
         if layer.mask is not None:
             _validate_transform(layer.mask.transform, "mask transform", fail)
+            if not _finite(layer.mask.fill) or not 0.0 <= layer.mask.fill <= 1.0:
+                fail("mask fill must be between 0 and 1")
             if layer.mask.channel not in MASK_CHANNELS:
                 fail(f"mask channel must be one of {MASK_CHANNELS}, got {layer.mask.channel!r}")
         if isinstance(layer, CPPNLayer):

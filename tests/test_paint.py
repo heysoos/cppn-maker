@@ -177,3 +177,107 @@ def test_changing_the_canvas_shape_redraws_images_and_masks(session):
     assert after["renderKeys"][paint] != before["renderKeys"][paint]
     layer_id = session.doc.layers[0].id
     assert after["maskKeys"][layer_id] != before["maskKeys"][layer_id]
+
+
+def _moved(session, layer_id):
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 0.5, "ty": -0.2, "rotation": 0.4, "scale": 0.8}}})
+
+
+def test_linking_a_mask_to_its_layer_leaves_it_where_it_is(session):
+    layer_id = session.doc.layers[0].id
+    _moved(session, layer_id)  # the layer was moved long before the mask was drawn
+    _stroke(session, layer_id, [[-0.6, 0.1], [0.4, 0.3]])
+    drawn = _alpha(session)
+    session.apply({"op": "set_mask_props", "id": layer_id, "props": {"linked": True}})
+    assert session.doc.layers[0].mask.linked and torch.allclose(_alpha(session), drawn, atol=0.03)  # no jump
+
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 0.9}}})  # from now on it follows the layer
+    shifted = _alpha(session)
+    assert not torch.allclose(shifted, drawn, atol=0.03)
+    session.apply({"op": "set_mask_props", "id": layer_id, "props": {"linked": False}})  # and letting go leaves it where it has got to
+    assert not session.doc.layers[0].mask.linked and torch.allclose(_alpha(session), shifted, atol=0.03)
+
+
+def test_a_painted_mask_that_moves_with_its_layer_does_not_crop_it(session):
+    layer_id = session.doc.layers[0].id
+    _stroke(session, layer_id, [[0.0, 0.0]], size=0.2)
+    session.apply({"op": "set_mask_props", "id": layer_id, "props": {"linked": True}})
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 1.0}}})
+    alpha = _alpha(session)
+    assert float(alpha[H // 2, 3]) > 0.98  # the left of the canvas is past the mask's own edge now: still showing
+    assert float(alpha[H // 2, W // 2 + 20]) < 0.05  # the dab went with the layer (1.0 of 1.5 to the right)
+
+
+def test_painting_a_linked_mask_keeps_it_linked_and_lands_under_the_cursor(session):
+    layer_id = session.doc.layers[0].id
+    _stroke(session, layer_id, [[0.0, 0.0]], size=0.2)
+    session.apply({"op": "set_mask_props", "id": layer_id, "props": {"linked": True}})
+    _moved(session, layer_id)
+    raster = session.ctx.assets.size(session.doc.layers[0].mask.asset)
+    _stroke(session, layer_id, [[0.5, -0.2]], size=0.2)  # where the mask's middle has moved to: painted straight onto it
+    assert session.ctx.assets.size(session.doc.layers[0].mask.asset) == raster and session.doc.layers[0].mask.transform.tx == 0
+    assert float(_alpha(session)[round((-0.2 + 1) / 2 * H), round((0.5 / 1.5 + 1) / 2 * W)]) < 0.05
+    _stroke(session, layer_id, [[-1.0, 0.6]], size=0.3)
+    mask = session.doc.layers[0].mask
+    assert mask.linked
+    alpha = _alpha(session)
+    assert float(alpha[round((0.6 + 1) / 2 * H), round((-1.0 / 1.5 + 1) / 2 * W)]) < 0.05
+
+    _stroke(session, layer_id, [[-1.45, -0.95]], size=0.2)  # a corner the moved mask no longer reaches: it is redrawn to cover it
+    after = _alpha(session)
+    assert session.doc.layers[0].mask.linked and float(after[1, 1]) < 0.05
+    assert float(after[round((0.6 + 1) / 2 * H), round((-1.0 / 1.5 + 1) / 2 * W)]) < 0.05  # and nothing drawn before is lost
+
+
+def _arranged(session):
+    """A document with every kind of placement: a moved pattern with a linked mask, a moved photo, a paint layer."""
+    cppn = session.doc.layers[0].id
+    session.apply({"op": "set_layer", "id": cppn, "props": {"transform": {"tx": -0.3, "ty": 0.2, "scale": 0.7, "rotation": 0.3}}})
+    _stroke(session, cppn, [[-0.9, -0.5], [0.2, 0.4]], size=0.4)
+    session.apply({"op": "set_mask_props", "id": cppn, "props": {"linked": True}})
+    y, x = np.mgrid[0:40, 0:80] / 40
+    buf = io.BytesIO()
+    Image.fromarray((np.stack([x / 2, y, 1 - y], -1) * 255).astype(np.uint8)).save(buf, format="PNG")
+    photo = session.apply({"op": "add_image", "asset": session.import_asset(buf.getvalue(), "wide.png")["id"]})
+    session.apply({"op": "set_layer", "id": photo, "props": {"opacity": 0.7, "transform": {"tx": 0.6, "ty": -0.4, "scale": 0.5}}})
+    _stroke(session, photo, [[0.6, -0.4]], size=0.3)  # an unlinked mask on the photo
+    paint = session.apply({"op": "add_paint"})
+    session.apply({"op": "paint", "id": paint, "on": "layer", "points": [[-1.0, 0.7], [1.0, 0.6]], "size": 0.2, "feather": 0.5, "opacity": 1, "erase": False, "colour": "#20c0ff"})
+
+
+def _native(session, scale=1.0):
+    c = session.doc.canvas
+    return composite_region(session.doc, canvas_region(c, round(c.width_px * scale), round(c.height_px * scale)), session.ctx)
+
+
+def test_a_bigger_canvas_keeps_every_layer_where_and_as_big_as_it_was(session):
+    _arranged(session)
+    before = _native(session)  # 300 x 200
+    session.apply({"op": "set_canvas", "props": {"width_px": 500, "height_px": 400}, "layers": "keep"})
+    after = _native(session)[100:300, 100:400]  # the same 300 x 200 pixels, now in the middle
+    assert float((after - before).abs().mean()) < 0.01
+    session.undo()
+    assert float((_native(session) - before).abs().mean()) < 1e-6
+
+
+def test_a_new_canvas_shape_scales_the_arrangement_to_fit(session):
+    _arranged(session)
+    before = _native(session)  # 300 x 200
+    session.apply({"op": "set_canvas", "props": {"width_px": 600, "height_px": 900}})  # portrait, twice as wide: everything doubles
+    after = _native(session, 0.5)  # 300 x 450
+    assert after.shape[:2] == (450, 300)
+    assert float((after[125:325] - before).abs().mean()) < 0.01  # the old picture, whole, across the middle
+    session.apply({"op": "set_canvas", "props": {"width_px": 1200, "height_px": 1800}})  # only more pixels: nothing moves
+    assert float((_native(session, 0.25)[125:325] - before).abs().mean()) < 0.01
+
+
+def test_a_paint_layer_can_be_painted_anywhere_after_the_canvas_changed(session):
+    paint = session.apply({"op": "add_paint"})
+    stroke = {"op": "paint", "id": paint, "on": "layer", "size": 0.3, "feather": 0, "opacity": 1, "erase": False, "colour": "#ffffff"}
+    session.apply({**stroke, "points": [[0.0, 0.0]]})
+    session.apply({"op": "set_canvas", "props": {"width_px": 200, "height_px": 300}})  # the layer's raster is now a band across the middle
+    session.apply({**stroke, "points": [[0.0, -0.85]]})  # above that band
+    c = session.doc.canvas
+    out = composite_region(type(session.doc)(c, [session.doc.layers[-1]]), canvas_region(c, 40, 60), session.ctx)[..., 3]
+    assert float(out[round((1 - 0.85) / 2 * 60), 20]) > 0.9 and float(out[30, 20]) > 0.9  # the new dab, and the old one still there
+    assert float(out[45, 20]) == 0

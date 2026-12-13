@@ -68,6 +68,7 @@ class Mask:
     invert: bool = False
     linked: bool = False  # True: follows the layer's transform; False: fixed in document space
     channel: str = "alpha"  # "alpha" | "luma"
+    fill: float = 0.0  # the mask past the edge of its image: 0 hides (imported masks), 1 shows (painted ones)
 
 
 @dataclass
@@ -177,6 +178,7 @@ class ImageLayer:
     mask: Mask | None = None
     adjust: ColorAdjust = field(default_factory=ColorAdjust)
     target: bool = False  # part of the training target, not of the picture
+    paint: bool = False  # made in the app to draw on: its raster is redrawn to cover the canvas when a stroke needs room
     clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
 
 

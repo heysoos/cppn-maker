@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useUi } from "../actions";
 import { pick, send } from "../net/socket";
 import { useApp } from "../state/store";
-import { Button, Dialog, NumberField, Select, Toggle } from "./controls";
+import { Button, Dialog, NumberField, Segmented, Select, Toggle } from "./controls";
 
 const SIZES: { label: string; inches?: [number, number]; pixels?: [number, number] }[] = [
   { label: "24 × 36 in poster", inches: [24, 36] },
@@ -30,11 +30,12 @@ export function CanvasSizeDialog() {
   const [width, setWidth] = useState(canvas.width_px);
   const [height, setHeight] = useState(canvas.height_px);
   const [dpi, setDpi] = useState(canvas.dpi);
+  const [layers, setLayers] = useState<"fit" | "keep">("fit");
   const px = (v: number) => Math.max(1, Math.round(unit === "in" ? v * dpi : v));
   const changed = px(width) !== canvas.width_px || px(height) !== canvas.height_px || dpi !== canvas.dpi;
 
   const apply = () => {
-    sendCmd({ op: "set_canvas", props: { width_px: px(width), height_px: px(height), dpi } });
+    sendCmd({ op: "set_canvas", props: { width_px: px(width), height_px: px(height), dpi }, layers });
     close();
   };
 
@@ -100,7 +101,21 @@ export function CanvasSizeDialog() {
       <p className="hint">
         Now {canvas.width_px} × {canvas.height_px} px. It becomes {px(width)} × {px(height)} px, {(px(width) / dpi).toFixed(1)} × {(px(height) / dpi).toFixed(1)} in at {dpi} dpi.
       </p>
-      <p className="hint">CPPN layers simply redraw to fill the new shape, at full sharpness. Images, paint layers and painted masks keep their own shape and stay centred. You can undo this.</p>
+      <Segmented
+        label="Layers"
+        value={layers}
+        options={[
+          { value: "fit", label: "Scale to fit" },
+          { value: "keep", label: "Keep their size" },
+        ]}
+        onChange={setLayers}
+      />
+      <p className="hint">
+        {layers === "fit"
+          ? "Your arrangement stays exactly as it is and is scaled, as one piece, to fit inside the new canvas. Nothing is cropped; a different shape leaves room above and below, or at the sides."
+          : "Every layer stays the size in pixels it is now, around the centre: a bigger canvas adds room around the arrangement, a smaller one crops it."}{" "}
+        CPPN layers fill any new room. You can undo this.
+      </p>
     </Dialog>
   );
 }

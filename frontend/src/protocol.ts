@@ -2,7 +2,8 @@
 
 export type Transform = { tx: number; ty: number; rotation: number; scale: number };
 export type ColorAdjust = { exposure: number; contrast: number; saturation: number; hue: number; invert: boolean };
-export type Mask = { asset: string; transform: Transform; invert: boolean; linked: boolean; channel: "alpha" | "luma" };
+/** `fill` is the mask past the edge of its image: 0 hides (imported masks), 1 shows (painted ones). */
+export type Mask = { asset: string; transform: Transform; invert: boolean; linked: boolean; channel: "alpha" | "luma"; fill?: number };
 export type ImageInput = { asset: string; gain: number };
 export type GradientStop = [number, string];
 
@@ -174,7 +175,7 @@ export type Command =
   | { op: "remove_layer"; id: string }
   | { op: "duplicate_layer"; id: string }
   | { op: "move_layer"; id: string; index: number }
-  | { op: "set_canvas"; props: Partial<Canvas> };
+  | { op: "set_canvas"; props: Partial<Canvas>; layers?: "fit" | "keep" };
 
 /** A network recipe: everything but the seed. What it leaves out is at its default (see presets.ts).
  *  The website's presets also carry a latent, and weights the engine keeps (`weights: true`). */
