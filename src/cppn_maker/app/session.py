@@ -251,7 +251,7 @@ class Session:
         handler = getattr(self, f"_op_{cmd['op']}", None)
         if handler is None:
             raise CommandError(f"unknown command {cmd['op']!r}")
-        if self.trainer is not None and cmd["op"] in _RESTARTS_WEIGHTS and cmd.get("id") == self.trainer.layer_id:
+        if self.trainer is not None and cmd["op"] in _RESTARTS_WEIGHTS and cmd.get("id") == self.trainer.layer_id and self._rebuilds(cmd):
             self.train_stop()  # the run ends, as its own undo step, before its network is replaced
         before = doc_to_json(self.doc)
         new_doc = doc_from_json(before)
@@ -276,6 +276,20 @@ class Session:
             if layer.id in self._trainings:  # and carries on its training, not a fresh start
                 self.ctx.nets.set_training(layer, copy.deepcopy(self._trainings[layer.id]))
         return created
+
+    def _rebuilds(self, cmd: dict) -> bool:
+        """Whether a command to the layer being trained replaces its network. A setting the network
+        reads as it goes (the latent and input scales, the activations, the output's colours) does
+        not: the run carries on with it, as it does with a changed training setting."""
+        layer = self._layer_by_id(cmd.get("id"))
+        if cmd["op"] != "set_net" or not isinstance(layer, CPPNLayer):
+            return True
+        probe = copy.deepcopy(layer)
+        try:
+            apply_net_props(probe, cmd.get("props") or {})
+        except Exception:  # a bad command: it will be refused, and nothing is lost by ending the run
+            return True
+        return shape_signature(probe.net) != shape_signature(layer.net)
 
     def apply_all(self, commands: list[dict]) -> list[str | None]:
         """Apply several commands as one undo step and return what each created. If one fails, the

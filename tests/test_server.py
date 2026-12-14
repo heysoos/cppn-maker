@@ -471,6 +471,31 @@ def test_a_setting_changed_during_a_run_is_reported_with_its_step(served):
     assert event["step"] == 4 and event["kind"] == "train" and event["text"] == "Learning rate 0.001 → 0.002"
 
 
+@pytest.mark.parametrize("ending", [{"type": "undo"}, {"type": "cmd", "seq": 1, "cmd": {"op": "reseed", "id": "LAYER", "seed": 5}}, {"type": "cmd", "seq": 1, "cmd": {"op": "set_net", "id": "LAYER", "props": {"widths": [8, 8]}}}])
+def test_the_window_is_told_when_an_edit_ends_the_run(served, ending):
+    client, session, _ = served
+    layer = session.doc.layers[0]
+    session.apply({"op": "set_train", "id": layer.id, "props": {"resolution": 64, "objectives": [{"id": "v", "kind": "image", "source": "vignette"}]}})
+    seen = []
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello"})
+        ws.send_json({"type": "train", "action": "start", "layer": layer.id})
+        while recv_json(ws, "train_status")["status"] != "running":
+            pass
+        if "cmd" in ending:
+            ending = {**ending, "cmd": {**ending["cmd"], "id": layer.id}}
+        ws.send_json(ending)  # each of these ends the run
+
+        def listen():
+            while not seen or seen[-1] == "running":
+                seen.append(recv_json(ws, "train_status")["status"])
+
+        waiting = threading.Thread(target=listen, daemon=True)
+        waiting.start()
+        waiting.join(10)
+        assert seen and seen[-1] == "stopped", "the window still believes the layer is training"
+
+
 def test_requests_from_other_sites_are_refused(served):
     """A web page open in the user's browser must not be able to drive the engine."""
     client, _, _ = served

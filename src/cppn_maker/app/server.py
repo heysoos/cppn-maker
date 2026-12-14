@@ -119,6 +119,7 @@ class Engine:
         self._train_sent = 0  # history rows already sent to train_conn
         self._train_reported = 0.0
         self._events_sent = -1  # session.events_version last sent to train_conn
+        self._train_told = None  # (layer, status) last sent to train_conn
 
     # --------------------------------------------------------------- helpers
 
@@ -152,6 +153,7 @@ class Engine:
                 if ack is not None:
                     error["ack"] = ack
                 conn.send(error)
+            self._train_changed()  # an edit, an undo or opening a project may have ended the run
             conn.send(self._state(conn, **extra))
 
         self.worker.submit(job, command=command)
@@ -268,6 +270,14 @@ class Engine:
         worker.run_waiting()
         return worker.commands_run != before or worker.commands_pending > 0  # a render may have let an edit through
 
+    def _train_changed(self) -> None:
+        """Report the run's status if it is no longer what the window was last told: a run that
+        an edit ended must not go on being shown as training."""
+        trainer = self.session.trainer
+        now = (trainer.layer_id, trainer.status) if trainer is not None else None
+        if self.train_conn is not None and self._train_told is not None and now != self._train_told:
+            self._train_status()
+
     def _train_tick(self) -> None:
         """One slice of training on the worker; queues the next while the run goes on."""
         s, conn = self.session, self.train_conn
@@ -293,6 +303,7 @@ class Engine:
         conn, trainer = self.train_conn, self.session.trainer
         if conn is None:
             return
+        self._train_told = (trainer.layer_id, trainer.status) if trainer is not None else None
         if trainer is None:
             conn.send({"type": "train_status", "layer": None, "status": "idle", "reset": True, "history": [], "events": []})
             return

@@ -116,6 +116,20 @@ def test_settings_changed_mid_run_apply_on_the_next_slice(session):
     assert labels == ["New seed", "Train layer", "Train layer", "Training settings"]
 
 
+def test_a_network_setting_that_keeps_the_weights_does_not_end_the_run(session):
+    layer = session.doc.layers[0].id
+    session.train_start(layer)
+    session.train_run(0.02)
+    step = session.trainer.step
+    session.apply({"op": "set_net", "id": layer, "props": {"z_scale": 2.0, "coord_scale": 3.0}})
+    assert session.trainer.status == "running"  # the latent and input scales are read as it goes
+    session.train_run(60.0, until_step=step + 2)
+    assert session.trainer.step == step + 2 and session.trainer.message is None
+    assert session.doc.layers[0].net.z_scale == 2.0
+    session.apply({"op": "set_net", "id": layer, "props": {"widths": [8, 8]}})  # a new network: the run ends first
+    assert session.trainer.status == "stopped"
+
+
 def test_training_needs_an_objective_and_stops_itself_on_trouble(session):
     layer = session.doc.layers[0].id
     session.apply({"op": "set_train", "id": layer, "props": {"max_steps": 3}})
