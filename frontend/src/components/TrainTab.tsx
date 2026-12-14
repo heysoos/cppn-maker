@@ -5,16 +5,16 @@ import type { ReactNode } from "react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainSpec } from "../protocol";
-import { toggleChannel, trainedChannels } from "../channels";
+import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
-import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
+import { Button, IconButton, NumberField, Section, Segmented, Select, Toggle } from "./controls";
 import { TrashIcon } from "./icons";
 import { useWidth } from "../kit/useWidth";
 import { lrPlan } from "../kit/lr";
 import { coarseSize, trainingGrid } from "../kit/coarse";
 import { mapChannels, wireWidth, type MapChannel } from "../kit/objMap";
 import { Thumb } from "./LayersPanel";
-import { AnchorIcon, Card, CategoryLegend, CheckedPicture, FadeProfile, helpAttrs, Setting } from "../kit";
+import { AnchorIcon, Bars, Block, Card, CategoryLegend, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
 import { TRAIN } from "../settings/train";
 import { ADD_ITEMS, CATEGORIES, describeObjective, OBJECTIVE, weightBar, type AddItem, type Category } from "../settings/objectives";
 
@@ -339,34 +339,21 @@ function Placement({ objective: o, onReplace }: { objective: Objective; onReplac
   );
 }
 
-const CHANNELS: [string, string, string][] = [
-  ["r", "R", "Red"],
-  ["g", "G", "Green"],
-  ["b", "B", "Blue"],
-  ["a", "A", "Transparency"],
-];
-
-/** Which of the layer's outputs this objective trains. Two objectives with different outputs can aim at different things. */
+/** Which of the layer's outputs this objective trains, each chip in its output's colour. Two
+ * objectives with different outputs can aim at different things. Right-click: all of them. */
 function ChannelChips({ channels, hasAlpha, onChange }: { channels: string; hasAlpha: boolean; onChange: (channels: string) => void }) {
-  const on = trainedChannels(channels, hasAlpha);
+  const help = "The outputs of this layer that this goal trains. Give two goals different outputs to aim them at different things: colour at one picture, transparency at another. Right-click: all of them.";
   return (
-    <div className="field" title="The outputs of this layer that this objective trains. Give two objectives different outputs to aim them at different things: colour at one picture, transparency at another.">
-      <span className="field-label">Trains</span>
-      <div className="segmented chips" onContextMenu={(e) => (e.preventDefault(), channels && onChange(""))}>
-        {CHANNELS.map(([key, letter, name]) => (
-          <button
-            type="button"
-            key={key}
-            aria-pressed={on.includes(key)}
-            disabled={key === "a" && !hasAlpha}
-            title={key === "a" && !hasAlpha ? "This layer has no transparency. Set its output to RGBA in the Network tab (that starts its network again)." : name}
-            onClick={() => onChange(toggleChannel(channels, key, hasAlpha))}
-          >
-            {letter}
-          </button>
-        ))}
-      </div>
-    </div>
+    <Block label="Trains" help={help}>
+      <Choice
+        options={channelChoices(hasAlpha)}
+        value={[...trainedChannels(channels, hasAlpha)]}
+        label="Trains"
+        help={help}
+        onPick={(c) => (c !== "a" || hasAlpha) && onChange(toggleChannel(channels, c, hasAlpha))}
+        onReset={() => channels && onChange("")}
+      />
+    </Block>
   );
 }
 
@@ -713,13 +700,20 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
             </>
           )}
           {o.kind === "style" && (
-            <details className="fold">
-              <summary>Which sizes of texture count</summary>
-              <p className="hint">A look is compared at five sizes of detail, from the finest grain up to the biggest shapes. They all count the same unless you change them here; 0 leaves a size out. Most of the time there is no need to touch these.</p>
-              {["Finest grain", "Fine texture", "Medium patterns", "Large shapes", "Largest shapes"].map((name, i) => (
-                <Slider key={i} label={name} value={o.style_weights[i]} min={0} max={4} resetTo={1} onChange={(v, g) => onChange({ style_weights: o.style_weights.map((w, j) => (j === i ? v : w)) }, g)} />
-              ))}
-            </details>
+            <Block label="Texture sizes" help="A look is compared at five sizes of detail, from the finest grain to the largest shapes. Drag a bar up to make that size count more; 0 leaves it out. Right-click a bar: back to 1.">
+              <Bars
+                values={o.style_weights}
+                min={0}
+                max={4}
+                base={0}
+                resetTo={1}
+                height={36}
+                label="Texture size"
+                help="How much this size of texture counts. Drag up or down; right-click: back to 1."
+                labels={["Finest", "Fine", "Medium", "Large", "Largest"]}
+                onChange={(i, v, g) => onChange({ style_weights: o.style_weights.map((w, j) => (j === i ? v : w)) }, g)}
+              />
+            </Block>
           )}
           {fromFile && (o.kind === "image" || o.kind === "style" || o.spectrum === "image") && <Setting spec={OBJECTIVE.fit} value={o.fit} onChange={(fit) => onChange({ fit })} />}
         </div>

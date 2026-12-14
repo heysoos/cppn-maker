@@ -21,8 +21,8 @@ loss chart) are kept.
 - [x] **Detail** with a thumbnail blurred as much as the setting.
 - [x] **Target card**: a large picture of the target.
 - [x] **Outside the target** as picture tiles.
-- [ ] **Texture sizes** as five drag bars (Finest to Largest), open, not sliders in a fold.
-- [ ] **Trains** chips carry the channel colours; right-click selects all.
+- [x] **Texture sizes** as five drag bars (Finest to Largest), open, not sliders in a fold.
+- [x] **Trains** chips carry the channel colours; right-click selects all.
 
 ## Network
 

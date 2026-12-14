@@ -22,3 +22,15 @@ export function toggleChannel(channels: string, channel: string, hasAlpha: boole
   if (!next) return channels;
   return next === has ? "" : next;
 }
+
+/** The Trains chips: each output in its own colour; transparency dimmed on a layer without it. */
+export function channelChoices(hasAlpha: boolean): { value: string; label: string; swatch: string; help: string; dim?: boolean }[] {
+  const names: [string, string][] = [["r", "Red"], ["g", "Green"], ["b", "Blue"], ["a", "Transparency"]];
+  return names.map(([c, name]) => ({
+    value: c,
+    label: c.toUpperCase(),
+    swatch: `var(--c-chan-${c})`,
+    help: c === "a" && !hasAlpha ? "This layer has no transparency. Set its output to RGBA in the Network tab (that starts its network again)." : `Train the ${name.toLowerCase()} output toward this goal. Right-click: all of them.`,
+    ...(c === "a" && !hasAlpha ? { dim: true } : {}),
+  }));
+}
