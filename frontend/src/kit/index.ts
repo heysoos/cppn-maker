@@ -7,3 +7,5 @@ export { HELP_DEFAULT, helpAttrs } from "./help";
 export { HoverScope } from "./HoverScope";
 export { Setting } from "./Setting";
 export { AnchorIcon, CategoryLegend } from "./bits";
+export { Bars } from "./Bars";
+export { CheckedPicture, FadeProfile } from "./Fade";

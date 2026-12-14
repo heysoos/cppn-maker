@@ -143,6 +143,21 @@ class Trainer:
             return to_rgba(original(build_inputs(layer.net, s["flat"], ctx, s["aspect"], s["px"]), z), layer.net).reshape(height, width, 4)
         return L.fit_target(ctx.assets, o.asset, width, height, o.fit, ctx.device)
 
+    def aim(self, doc: Document, layer: CPPNLayer, o: Objective, width: int, height: int) -> torch.Tensor:
+        """(H, W, 4): what a picture objective trains `layer` toward at this size. The target's
+        colours, and in alpha what the layer's transparency is asked to be (its fade included).
+        Where the target is empty its colours are not trained: those pixels are a middle grey.
+        Uses this trainer's own slice, so call it on a trainer that is not running."""
+        canvas, device = doc.canvas, self.ctx.device
+        region = canvas_region(canvas, width, height)
+        flat = to_layer_space(region_grid(region, device), layer.transform).reshape(-1, 2)
+        px = pixel_size(region) / layer.transform.scale
+        self._slice = {"doc": doc, "layer": layer, "region": region, "flat": flat, "aspect": canvas.width_px / canvas.height_px, "px": px, "keys": {}}
+        with torch.no_grad():
+            target = self._target(o, width, height)
+        colours = torch.where(target[..., 3:4] > 0, target[..., :3], torch.full_like(target[..., :3], 0.5))
+        return torch.cat([colours, target[..., 4:5]], dim=-1)
+
     def _original_weights(self) -> dict:
         layer = self._slice["layer"]
         key = ("anchor", self.ctx.nets.anchor_version(layer))

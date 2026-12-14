@@ -9,6 +9,7 @@ import { toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
 import { TrashIcon } from "./icons";
+import { CheckedPicture, FadeProfile } from "../kit";
 
 const KIND_LABEL: Record<Objective["kind"], string> = { image: "Match an image", style: "Match a style", spectral: "Match a spectrum", text: "Match a description", anchor: "Stay near the original weights" };
 
@@ -378,6 +379,31 @@ function VignettePreview({ size, softness }: { size: number; softness: number })
   );
 }
 
+/** What an objective trains this layer toward, as the engine computes it: the target, and in its
+ * transparency the fade. Beside it, the fade's profile across the outline. */
+function AimPreview({ layerId, objective: o }: { layerId: string; objective: Objective }) {
+  const canvas = useApp((s) => s.doc!.canvas);
+  // anything that changes the aim: the objective, the canvas, the other layers, the kept original
+  const key = useApp((s) =>
+    JSON.stringify([o.source, o.asset, o.fit, o.layer, o.outside, o.feather, o.edge, o.channels, canvas.width_px, canvas.height_px, s.anchors[layerId], Object.entries(s.renderKeys).filter(([id]) => id !== layerId)]),
+  );
+  const aspect = canvas.width_px / canvas.height_px;
+  const src = `/api/layers/${layerId}/aim/${o.id}?size=240&v=${hashKey(key)}`;
+  const help = o.outside === "fade" ? "What this layer is trained toward: the target, fading out around its outline. The checks show where it is asked to be see-through; grey is where it keeps its own colours." : "What this layer is trained toward: the target, and see-through wherever the checks show.";
+  return (
+    <div className="kit-fade-row">
+      <CheckedPicture src={src} aspect={aspect} width={aspect >= 1 ? 120 : Math.round(120 * aspect)} help={help} />
+      {o.outside === "fade" && <FadeProfile feather={o.feather} edge={o.edge} />}
+    </div>
+  );
+}
+
+function hashKey(text: string): string {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
 function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; layerId: string; hasAlpha: boolean; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
   const setTargetView = useApp((s) => s.setTargetView);
   const layers = useApp((s) => s.doc!.layers);
@@ -462,14 +488,11 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, onChange
                   onChange={(outside) => onChange({ outside })}
                 />
               </span>
+              {o.outside !== "free" && <AimPreview layerId={layerId} objective={o} />}
               {o.outside === "fade" && (
                 <>
-                  <span title="Width of the fade, as a share of the canvas height. 0 is a hard edge.">
-                    <Slider label="Feather" resetTo={0.1} value={o.feather} min={0} max={0.5} displayScale={100} digits={0} suffix="%" onChange={(feather, g) => onChange({ feather }, g)} />
-                  </span>
-                  <span title="Where the fade starts, measured from the target's outline. Positive keeps an opaque margin around the target; negative starts the fade inside it.">
-                    <Slider label="Shift edge" resetTo={0} value={o.edge} min={-0.2} max={0.2} displayScale={100} digits={0} suffix="%" onChange={(edge, g) => onChange({ edge }, g)} />
-                  </span>
+                  <Slider label="Feather" link="fade:feather" help="Width of the fade, as a share of the canvas height. 0 is a hard edge." resetTo={0.1} value={o.feather} min={0} max={0.5} displayScale={100} digits={0} suffix="%" onChange={(feather, g) => onChange({ feather }, g)} />
+                  <Slider label="Shift edge" link="fade:edge" help="Where the fade starts, measured from the target's outline. Positive keeps an opaque margin around the target; negative starts the fade inside it." resetTo={0} value={o.edge} min={-0.2} max={0.2} displayScale={100} digits={0} suffix="%" onChange={(edge, g) => onChange({ edge }, g)} />
                 </>
               )}
             </>

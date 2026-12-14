@@ -445,6 +445,24 @@ class Session:
             rgba = to_rgba(original(inputs, torch.tensor(layer.z, dtype=torch.float32, device=device)), layer.net)
         return (rgba[:, :3].clamp(0, 1) * 255).round().to(torch.uint8).reshape(region.height, region.width, 3).cpu().numpy()
 
+    def objective_aim(self, layer_id: str, objective_id: str, long_side: int = 160) -> np.ndarray:
+        """(h, w, 4) uint8: what a picture objective trains the layer toward, its fade included."""
+        layer = self._layer_by_id(layer_id)
+        objectives = layer.train.objectives if isinstance(layer, CPPNLayer) else []
+        o = next((o for o in objectives if o.id == objective_id), None)
+        if o is None or o.kind != "image":
+            raise CommandError("this layer has no such picture objective")
+        if o.source == "original" and self.ctx.nets.anchor(layer) is None:
+            raise CommandError("the original is taken when training starts")
+        canvas = self.doc.canvas
+        scale = max(16, min(int(long_side), 512)) / max(canvas.width_px, canvas.height_px)
+        width, height = max(1, round(canvas.width_px * scale)), max(1, round(canvas.height_px * scale))
+        try:
+            rgba = Trainer(layer.id, self.ctx).aim(self.doc, layer, o, width, height)
+        except ValueError as e:  # nothing to aim at, a layer that is gone
+            raise CommandError(str(e)) from e
+        return (rgba.clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()
+
     def _open_segment(self) -> None:
         layer = self._layer_by_id(self.trainer.layer_id)
         self._segment = {"weights": self._clone_state(layer), "step": self.trainer.step, "training": self.ctx.nets.training(layer)}

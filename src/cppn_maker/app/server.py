@@ -589,6 +589,21 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
             return JSONResponse({"message": "this layer has no original kept"}, status_code=404)
         return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/layers/{layer_id}/aim/{objective_id}")
+    async def objective_aim(layer_id: str, objective_id: str, size: int = 160):
+        """What a picture objective trains the layer toward, its fade in the alpha."""
+
+        def make():
+            buf = io.BytesIO()
+            Image.fromarray(session.objective_aim(layer_id, objective_id, size), "RGBA").save(buf, format="PNG")
+            return buf.getvalue()
+
+        try:
+            data = await asyncio.wrap_future(worker.submit(make, priority=FAST))
+        except CommandError as e:
+            return JSONResponse({"message": str(e)}, status_code=404)
+        return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
+
     @app.get("/api/layers/{layer_id}/mask")
     async def layer_mask(layer_id: str, size: int = 64):
         """A layer's mask over the whole canvas, white where the layer shows: the thumbnail in the layer list."""

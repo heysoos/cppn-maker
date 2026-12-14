@@ -521,3 +521,85 @@ path.net-wire {
 .shape-count {
   margin-left: auto;
 }
+
+/* ------------------------------------------------------------ fades: what a fade setting does */
+.kit-checked {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  background: var(--checker);
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-1);
+}
+
+.kit-checked img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.kit-checked-next {
+  opacity: 0; /* loading; it takes over once it has arrived */
+}
+
+.kit-checked-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+}
+
+.kit-fade {
+  display: block;
+  overflow: visible;
+}
+
+.kit-fade-target {
+  fill: var(--c-accent);
+  opacity: 0.08;
+}
+
+.kit-fade-area {
+  fill: var(--c-accent);
+  opacity: 0.25;
+}
+
+.kit-fade-line {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 1.5;
+}
+
+.kit-fade-outline {
+  stroke: var(--c-ink-faint);
+  stroke-dasharray: 2 2;
+}
+
+.kit-fade-mark {
+  fill: none;
+  stroke: var(--lit, var(--c-ink-dim));
+  stroke-width: 1.2;
+}
+
+.kit-fade-dot {
+  fill: var(--lit, var(--c-ink-dim));
+}
+
+.kit-fade-label {
+  fill: var(--lit, var(--c-ink-faint));
+  font-size: 9px;
+}
+
+.kit-fade-row {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+}
+
+.kit-fade-row > svg {
+  flex: 1;
+  min-width: 0;
+}
