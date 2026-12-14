@@ -28,6 +28,8 @@ export type AmountSpec = {
   displayScale?: number;
   /** Changing it rebuilds the network: only sent when the drag ends. */
   rebuilds?: boolean;
+  /** A CSS background drawn along the bottom of the row: what each value looks like. */
+  strip?: string;
 };
 
 /** One of a few values: chips (short labels or colours) or tiles (pictures). */
@@ -55,6 +57,7 @@ export function problems(spec: SettingSpec): string[] {
     if (!(spec.min < spec.max)) out.push("its range is empty");
     if (spec.default < spec.min || spec.default > spec.max) out.push("default outside its range");
     if (spec.log && spec.min <= 0) out.push("a log scale needs a minimum above 0");
+    if (/\bstrip\b/i.test(spec.help) && !spec.strip) out.push("help promises a strip it does not have");
   } else if (spec.kind === "choice") {
     if (spec.options.length < 2) out.push("fewer than two options");
     if (!spec.options.some((o) => o.value === spec.default)) out.push("default is not one of its options");

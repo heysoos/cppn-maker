@@ -26,3 +26,10 @@ export function activationPath(name: string, x: number, y: number, w: number, h:
   }
   return d;
 }
+
+/** The glyph under hidden layer `i`: a tanh network's chosen activation (the first layer linear
+ * unless set), which a click changes; a sine network is sine on every layer, fixed. */
+export function layerGlyph(net: { activation: string; activations?: readonly string[] | null }, i: number): { name: string; cycles: boolean } {
+  if (net.activation === "sine") return { name: "sin", cycles: false };
+  return { name: net.activations?.[i] ?? (i === 0 ? "none" : "tanh"), cycles: true };
+}

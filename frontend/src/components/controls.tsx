@@ -29,6 +29,8 @@ type SliderProps = {
   help?: string;
   /** Highlights everything else with the same link while hovered. */
   link?: string;
+  /** A CSS background along the bottom of the row: what each value looks like (e.g. hue). */
+  strip?: string;
 };
 
 const ROW_PX = 240; // sideways travel for the whole range
@@ -41,7 +43,7 @@ const SLOP = 4;
  * fine), click the number to type, right-click to reset, Alt-click to lock. One drag is one
  * undo step, sent at most every 50 ms.
  */
-export function Slider({ label, value, min, max, step, displayScale = 1, digits = 2, suffix = "", log = false, onChange, resetTo, lockKey, commitOnRelease, help, link }: SliderProps) {
+export function Slider({ label, value, min, max, step, displayScale = 1, digits = 2, suffix = "", log = false, onChange, resetTo, lockKey, commitOnRelease, help, link, strip }: SliderProps) {
   const gesture = useRef("");
   const pending = useRef<number | null>(null);
   const timer = useRef(0);
@@ -152,6 +154,7 @@ export function Slider({ label, value, min, max, step, displayScale = 1, digits 
         } else if (e.key === "Enter") setTyping(format(value));
       }}
     >
+      {strip && <span className="meter-strip" style={{ background: strip }} />}
       <span className="meter-name">
         {locked && <i className="lock-pip" aria-label="Locked" />}
         {label}

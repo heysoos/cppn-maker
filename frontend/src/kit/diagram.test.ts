@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVATIONS, activationPath, activationValue } from "./glyphs";
+import { ACTIVATIONS, activationPath, activationValue, layerGlyph } from "./glyphs";
 import { netGeometry } from "./netGeometry";
 
 describe("activation glyphs", () => {
@@ -43,5 +43,16 @@ describe("network diagram", () => {
     const ys = many.pills.map((p) => p.y);
     expect(Math.min(...ys)).toBeGreaterThanOrEqual(10);
     expect(Math.max(...ys)).toBeLessThanOrEqual(186);
+  });
+});
+
+describe("layer glyphs", () => {
+  it("show a tanh network's chosen activations, and can be changed", () => {
+    expect(layerGlyph({ activation: "tanh", activations: ["none", "sin"] }, 1)).toEqual({ name: "sin", cycles: true });
+    expect(layerGlyph({ activation: "tanh", activations: null }, 0)).toEqual({ name: "none", cycles: true });
+    expect(layerGlyph({ activation: "tanh", activations: null }, 2)).toEqual({ name: "tanh", cycles: true });
+  });
+  it("show a sine network as sine on every layer, fixed", () => {
+    expect(layerGlyph({ activation: "sine", activations: ["none", "tanh"] }, 1)).toEqual({ name: "sin", cycles: false });
   });
 });

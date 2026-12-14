@@ -4,13 +4,12 @@ import type { CPPNLayer } from "../protocol";
 import { paramCount } from "../randomize";
 import { useApp } from "../state/store";
 import { helpAttrs } from "../kit/help";
-import { activationPath } from "../kit/glyphs";
+import { activationPath, layerGlyph } from "../kit/glyphs";
 import { netGeometry, OUT_X_FROM_RIGHT, PILL_W, type Bar } from "../kit/netGeometry";
 import { InputThumb } from "./InputsEditor";
 
 const W = 376;
 const H = 196;
-const defaultAct = (i: number) => (i === 0 ? "none" : "tanh");
 
 const OUT_CHANNELS = {
   rgb: [["R", "var(--c-chan-r)"], ["G", "var(--c-chan-g)"], ["B", "var(--c-chan-b)"]],
@@ -37,7 +36,6 @@ export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct
   const g = netGeometry({ inputs: net.inputs, images: net.image_inputs.length, zDim: net.z_dim, widths: net.widths, width: W, height: H });
   const first = g.layers[0];
   const last = g.layers[g.layers.length - 1];
-  const act = (i: number) => net.activations?.[i] ?? defaultAct(i);
   const ox = W - OUT_X_FROM_RIGHT;
   const chans = net.output === "mono" ? null : OUT_CHANNELS[net.output];
   const out = chans ? { top: g.mid - (chans.length * 22 - 4) / 2, h: chans.length * 22 - 4 } : { top: g.mid - 34, h: 68 };
@@ -87,7 +85,7 @@ export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct
           p.kind === "z"
             ? helpAttrs("Latent", "Extra values fed to every pixel. Changing them morphs the picture without changing its character.")
             : p.kind === "image"
-              ? helpAttrs("Image input", "An image's brightness fed in as one more input.")
+              ? helpAttrs("Image input", "An image's brightness fed in as one more input, shown here as the network sees it: grey.")
               : helpAttrs("Input", "A picture made from x, y and r that the network gets as one input. Edit it under Inputs.");
         const label = p.kind === "z" ? `latent ×${net.z_dim}` : p.kind === "image" ? `image ${p.index + 1}` : net.inputs[p.index];
         return (
@@ -98,7 +96,14 @@ export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct
                 <InputThumb source={net.inputs[p.index]} aspect={canvas.width_px / canvas.height_px} scale={net.coord_scale} normalize={net.normalize_inputs} size={16} />
               </foreignObject>
             )}
-            {p.kind === "image" && <rect x="4" y={p.y - 8} width="24" height="16" rx="2" className="net-image" />}
+            {p.kind === "image" && (
+              <>
+                <rect x="4" y={p.y - 8} width="24" height="16" rx="2" className="net-image" />
+                {net.image_inputs[p.index] && (
+                  <image className="net-image-pic" href={`/api/assets/${net.image_inputs[p.index].asset}/thumb?size=48`} x="4" y={p.y - 8} width="24" height="16" preserveAspectRatio="xMidYMid slice" />
+                )}
+              </>
+            )}
             {p.kind === "z" &&
               layer.z.slice(0, 8).map((v, k) => <rect key={k} x={4 + k * 3} y={p.y - Math.max(0, v / zMax) * 7} width="2" height={Math.max(1, (Math.abs(v) / zMax) * 7)} className="net-zbar" />)}
             <text x="32" y={p.y + 3.5}>
@@ -119,19 +124,29 @@ export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct
               {b.units}
             </text>
           </g>
-          {net.activation === "tanh" && (
-            <g
-              className="net-glyph"
-              data-link={`act:${b.index}`}
-              data-link-also={b.link}
-              role="button"
-              onClick={() => onCycleAct(b.index)}
-              {...helpAttrs("Activation", `Layer ${b.index + 1}'s activation, drawn as its curve: ${act(b.index) === "none" ? "linear" : act(b.index)}. Click for the next one. The weights stay.`)}
-            >
-              <rect x={b.x - 15} y={b.top + b.h + 5} width="30" height="18" rx="3" />
-              <path d={activationPath(act(b.index), b.x - 12, b.top + b.h + 6, 24, 16)} />
-            </g>
-          )}
+          {(() => {
+            const glyph = layerGlyph(net, b.index);
+            const name = glyph.name === "none" ? "linear" : glyph.name;
+            return (
+              <g
+                className="net-glyph"
+                data-fixed={glyph.cycles ? undefined : ""}
+                data-link={`act:${b.index}`}
+                data-link-also={b.link}
+                role={glyph.cycles ? "button" : undefined}
+                onClick={glyph.cycles ? () => onCycleAct(b.index) : undefined}
+                {...helpAttrs(
+                  "Activation",
+                  glyph.cycles
+                    ? `Layer ${b.index + 1}'s activation, drawn as its curve: ${name}. Click for the next one. The weights stay.`
+                    : `A sine network (SIREN) is sine on every layer. Pick Tanh under Activation family to choose each layer's activation.`,
+                )}
+              >
+                <rect x={b.x - 15} y={b.top + b.h + 5} width="30" height="18" rx="3" />
+                <path d={activationPath(glyph.name, b.x - 12, b.top + b.h + 6, 24, 16)} />
+              </g>
+            );
+          })()}
         </g>
       ))}
       <text className="net-count" x={W - 2} y={H - 2} textAnchor="end">

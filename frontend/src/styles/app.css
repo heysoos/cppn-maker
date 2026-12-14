@@ -302,6 +302,21 @@ kbd {
     linear-gradient(90deg, var(--meter) calc(var(--f) * 100%), transparent 0);
 }
 
+/* a picture of the values along the bottom of the row (hue, saturation) */
+.meter-row:has(.meter-strip) {
+  position: relative;
+}
+
+.meter-strip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  border-radius: 0 0 var(--r-1) var(--r-1);
+  pointer-events: none;
+}
+
 .meter-row:hover {
   --meter: color-mix(in srgb, var(--c-accent) 16%, transparent);
   color: var(--c-ink);

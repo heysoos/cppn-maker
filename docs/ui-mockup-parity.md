@@ -27,11 +27,11 @@ loss chart) are kept.
 ## Network
 
 - [x] Diagram: hover lights partners; clicking a glyph cycles its activation.
-- [ ] Diagram: activation glyphs for sine networks too.
-- [ ] Diagram: an image input's pill shows the image.
+- [x] Diagram: activation glyphs for sine networks too.
+- [x] Diagram: an image input's pill shows the image.
 - [x] Presets, input thumbnails, layer rows, activation and output tiles, latent bars.
 
 ## Layer
 
 - [x] Before and after, channel chips, curve editor, hue wheel.
-- [ ] Hue and Saturation meters carry a gradient strip along their bottom.
+- [x] Hue and Saturation meters carry a gradient strip along their bottom.

@@ -13,8 +13,8 @@ export const LAYER = {
   scale: amount({ label: "Scale", help: "Size: 100% is as made. The scale tool drags it on the canvas.", min: 0.05, max: 20, log: true, displayScale: 100, digits: 1, suffix: "%", default: 1 }),
   exposure: amount({ label: "Exposure", help: "In stops: +1 doubles the light. Same as the left orange dot on the curve.", min: -3, max: 3, suffix: " st", default: 0 }),
   contrast: amount({ label: "Contrast", help: "Steepens the curve around the middle grey. Same as the right orange dot on the curve.", min: -1, max: 1, displayScale: 100, digits: 0, default: 0 }),
-  saturation: amount({ label: "Saturation", help: "−100 is grey, 0 unchanged, +100 more vivid. Same as the distance from the wheel's centre.", min: -1, max: 1, displayScale: 100, digits: 0, default: 0 }),
-  hue: amount({ label: "Hue", help: "Turns every colour around the wheel. The strip shows what red becomes.", min: -180, max: 180, digits: 0, suffix: "°", default: 0 }),
+  saturation: amount({ label: "Saturation", help: "−100 is grey, 0 unchanged, +100 more vivid. Same as the distance from the wheel's centre.", min: -1, max: 1, displayScale: 100, digits: 0, default: 0, strip: "var(--g-sat-strip)" }),
+  hue: amount({ label: "Hue", help: "Turns every colour around the wheel. The strip shows what red becomes.", min: -180, max: 180, digits: 0, suffix: "°", default: 0, strip: "var(--g-hue-strip)" }),
   invert: flag({ label: "Invert", help: "Turns the colours over: light becomes dark.", default: false }),
   channel: choice<Channel>({
     label: "Channel",

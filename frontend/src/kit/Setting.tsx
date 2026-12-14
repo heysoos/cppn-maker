@@ -33,6 +33,7 @@ export function Setting(props: Common & { spec: SettingSpec; value: unknown; onC
         lockKey={lockKey}
         help={spec.help}
         link={link}
+        strip={spec.strip}
         onChange={(v, g) => onChange(v, g)}
       />
     );

@@ -590,6 +590,10 @@ svg [data-lit] {
   cursor: pointer;
 }
 
+.net-glyph[data-fixed] {
+  cursor: default; /* a sine network's layers are all sine: nothing to click through */
+}
+
 .net-glyph rect {
   fill: var(--c-field);
   stroke: var(--c-line-soft);
@@ -617,6 +621,10 @@ svg [data-lit] {
 
 .net-image {
   fill: var(--c-raised);
+}
+
+.net-image-pic {
+  filter: grayscale(1); /* the network gets the image's brightness */
 }
 
 .net-zbar {
