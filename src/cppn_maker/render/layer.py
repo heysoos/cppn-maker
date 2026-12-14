@@ -9,8 +9,8 @@ import torch
 
 from ..assets.sample import image_extent, sample_image
 from ..assets.store import AssetStore
-from ..color import parse_hex
-from ..document.model import Canvas, CPPNLayer, ImageLayer, Layer, NetworkSpec
+from ..color import parse_hex, parse_hex_alpha
+from ..document.model import Canvas, CPPNLayer, FillLayer, ImageLayer, Layer, NetworkSpec
 from ..net import expr
 from ..net.coords import Region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import NetRegistry
@@ -76,6 +76,26 @@ def _gradient(t: torch.Tensor, stops: list[tuple[float, str]]) -> torch.Tensor:
     return cols[i - 1] + (cols[i] - cols[i - 1]) * w.unsqueeze(1)
 
 
+def render_fill(layer: FillLayer, lxy: torch.Tensor, canvas_aspect: float) -> torch.Tensor:
+    """Layer-space coords (..., 2) -> straight-alpha RGBA (..., 4)."""
+    if layer.fill == "solid":
+        colour = torch.tensor(parse_hex_alpha(layer.color), dtype=torch.float32, device=lxy.device)
+        return colour.expand(*lxy.shape[:-1], 4).contiguous()
+    if layer.fill == "linear":
+        t = (lxy[..., 0] / canvas_aspect + 1.0) / 2.0
+    else:
+        t = torch.linalg.vector_norm(lxy, dim=-1)
+    stops = sorted(layer.stops, key=lambda stop: stop[0])
+    pos = torch.tensor([p for p, _ in stops], dtype=torch.float32, device=lxy.device)
+    cols = torch.tensor([parse_hex_alpha(c) for _, c in stops], dtype=torch.float32, device=lxy.device)
+    cols = torch.cat([cols[:, :3] * cols[:, 3:], cols[:, 3:]], dim=1)  # blended premultiplied, so fading out does not darken
+    i = torch.searchsorted(pos, t.contiguous(), right=True).clamp(1, len(stops) - 1)
+    w = ((t - pos[i - 1]) / (pos[i] - pos[i - 1]).clamp_min(1e-12)).clamp(0.0, 1.0).unsqueeze(-1)
+    mixed = cols[i - 1] + (cols[i] - cols[i - 1]) * w
+    alpha = mixed[..., 3:]
+    return torch.cat([torch.where(alpha > 0, mixed[..., :3] / alpha.clamp_min(1e-12), mixed[..., :3]), alpha], dim=-1)
+
+
 def to_rgba(raw: torch.Tensor, spec: NetworkSpec) -> torch.Tensor:
     """Network output (N, C) -> straight-alpha RGBA (N, 4)."""
     if spec.output == "rgba":
@@ -103,6 +123,8 @@ def render_layer(
 
     if isinstance(layer, ImageLayer):
         return sample_image(ctx.assets, layer.asset, lxy, aspect, px)
+    if isinstance(layer, FillLayer):
+        return render_fill(layer, lxy, aspect)
 
     assert isinstance(layer, CPPNLayer)
     spec = layer.net

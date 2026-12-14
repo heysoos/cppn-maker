@@ -24,7 +24,8 @@ Every value is a one-line meter.
 
 ## Layers
 
-- Add CPPN, image (several at once) and paint layers. Drag to reorder, double-click to rename.
+- Add CPPN, image (several at once), paint and fill layers. Drag to reorder, double-click to rename.
+- A fill layer is one colour or a gradient, set in its Layer tab. Each colour has its own opacity, so a gradient can fade out. A linear gradient runs across the canvas and a radial one spreads from the layer's centre; move, rotate and scale the layer to place it.
 - Shift- or Ctrl-click selects several; moving, scaling, rotating and layer settings apply to all of them.
 - Drag down the eye or target column to switch many layers at once.
 - Right-click a layer for masks and clipping. A clipped layer shows only where the layer below it does.

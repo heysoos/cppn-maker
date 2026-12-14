@@ -7,7 +7,7 @@ import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
 import { newGestureId, useApp } from "../state/store";
 import { IconButton, pretty, Segmented, Select } from "./controls";
-import { BrushIcon, CopyIcon, EyeIcon, ImageIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
+import { BrushIcon, CopyIcon, EyeIcon, FillIcon, ImageIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
 
 const THUMB = 40;
 let thumbReq = 1_000_000;
@@ -72,7 +72,7 @@ function SweepButton({ layer, prop, title, children }: { layer: Layer; prop: "vi
   );
 }
 
-const KIND_LABEL = { target: "Target", cppn: "CPPN", paint: "Paint", image: "Image" } as const;
+const KIND_LABEL = { target: "Target", cppn: "CPPN", paint: "Paint", image: "Image", fill: "Fill" } as const;
 
 /** The right-click menu of a layer row. */
 function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; at: { x: number; y: number }; onClose: () => void }) {
@@ -151,7 +151,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
   const [dropTarget, setDropTarget] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   // what the layer is, shown as a coloured tag and stripe: a target is told apart from the artwork at a glance
-  const kind = layer.target ? "target" : layer.kind === "cppn" ? "cppn" : layer.paint ? "paint" : "image";
+  const kind = layer.target ? "target" : layer.kind === "cppn" ? "cppn" : layer.kind === "fill" ? "fill" : layer.paint ? "paint" : "image";
 
   return (
     <li
@@ -295,6 +295,9 @@ export function LayersPanel() {
             }}
           >
             <BrushIcon />
+          </IconButton>
+          <IconButton title="Add a fill layer: one colour or a gradient" onClick={() => sendCmd({ op: "add_fill", above: selected?.id })}>
+            <FillIcon />
           </IconButton>
           <IconButton title="Duplicate layer (Ctrl+D)" disabled={!selected} onClick={() => selected && sendCmd({ op: "duplicate_layer", id: selected.id })}>
             <CopyIcon />

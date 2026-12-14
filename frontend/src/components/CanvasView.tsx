@@ -219,7 +219,7 @@ export function CanvasView() {
       const view = currentView();
       const layer = selectedLayer(state);
       const brush = state.tool === "brush" && layer ? state.brush : null;
-      const onMask = brush && layer && (layer.kind === "cppn" || brush.on === "mask");
+      const onMask = brush && layer && (layer.kind !== "image" || brush.on === "mask");
       compositor.maskOnly = state.maskView && state.doc.layers.some((l) => l.id === state.maskView) ? state.maskView : null;
       compositor.overlay = onMask && state.maskOverlay ? layer!.id : null;
       compositor.draw(compositor.maskOnly ? state.doc : shownDoc(state.doc, state.targetView), view, chrome);
@@ -337,7 +337,7 @@ export function CanvasView() {
         const [x, y] = toDoc(event);
         window.clearTimeout(strokeTimer);
         // CPPN layers have no pixels of their own to paint: the brush works on their mask
-        stroke = { ...state.brush, on: layer.kind === "cppn" ? "mask" : state.brush.on, id: layer.id, points: [[x, y]], last: [x, y], box: [Infinity, Infinity, -Infinity, -Infinity] };
+        stroke = { ...state.brush, on: layer.kind !== "image" ? "mask" : state.brush.on, id: layer.id, points: [[x, y]], last: [x, y], box: [Infinity, Infinity, -Infinity, -Infinity] };
         // waiting strokes can only be drawn over where they were made: on the same layer, in the same view
         if (pending && (pending.layer !== layer.id || pending.kind !== (stroke.on === "mask" ? "mask" : "layer") || pendingView !== JSON.stringify(currentView()))) dropPending();
         drag = { kind: "brush", startX: x, startY: y, start: null, gesture: "", id: layer.id };

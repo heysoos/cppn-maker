@@ -73,6 +73,8 @@ Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight
 | `add_cppn` | `preset?` (a shape preset), `seed?` |
 | `add_image` | `asset` |
 | `add_paint` | `above?` |
+| `add_fill` | `above?`, `props?` (as `set_fill`) |
+| `set_fill` | `id`, `props`: `fill` (`solid`, `linear` or `radial`), `color` (the solid colour), `stops` (the gradient: a list of [position 0 to 1, colour]). Colours are `#rrggbb`, or `#rrggbbaa` when partly transparent. A gradient is placed by the layer's `transform` |
 | `duplicate_layer`, `remove_layer` | `id` |
 | `move_layer` | `id`, `index` (0 is the bottom) |
 | `set_mask` | `id`, `mask`: {`asset`, `channel`: `alpha` or `luma`, `invert`, `linked`} or `null` to remove |

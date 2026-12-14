@@ -913,6 +913,23 @@ input[type="range"]::-moz-range-thumb {
   border-radius: var(--r-1);
 }
 
+/* A fill's gradient can be see-through: the checks show where. */
+.fill-bar {
+  background-image: var(--fill), repeating-conic-gradient(var(--c-check-a) 0% 25%, var(--c-check-b) 0% 50%);
+  background-size: auto, 10px 10px;
+}
+
+.fill-head span {
+  width: 64px;
+  flex: none;
+  font-size: var(--fs-small);
+  color: var(--c-ink-faint);
+}
+
+.fill-head span:first-child {
+  width: 28px;
+}
+
 .gradient .row .number {
   width: 64px;
   flex: none;
@@ -1737,6 +1754,10 @@ input[type="range"]::-moz-range-thumb {
 
 .layer-row[data-kind="paint"] {
   --kind: var(--c-series-5);
+}
+
+.layer-row[data-kind="fill"] {
+  --kind: var(--c-series-1);
 }
 
 .layer-row[data-kind="target"] {

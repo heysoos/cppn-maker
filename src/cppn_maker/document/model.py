@@ -197,7 +197,34 @@ class ImageLayer:
     clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
 
 
-Layer = CPPNLayer | ImageLayer
+FILL_STYLES = ("solid", "linear", "radial")
+
+
+@dataclass(kw_only=True)
+class FillLayer:
+    """One colour, or a gradient. Colours are "#rrggbb" or "#rrggbbaa".
+
+    A gradient lives in the layer's own space, so moving, turning and scaling the layer places it:
+    linear runs left to right across the canvas, radial from the layer's centre out to the canvas's
+    top and bottom edges."""
+
+    id: str
+    name: str
+    fill: str = "solid"  # one of FILL_STYLES
+    color: str = "#808080"  # the solid colour
+    stops: list[tuple[float, str]] = field(default_factory=lambda: [(0.0, "#000000"), (1.0, "#ffffff")])  # the gradient
+    kind: str = "fill"
+    visible: bool = True
+    opacity: float = 1.0
+    blend: str = "normal"
+    transform: Transform = field(default_factory=Transform)
+    mask: Mask | None = None
+    adjust: ColorAdjust = field(default_factory=ColorAdjust)
+    target: bool = False  # part of the training target, not of the picture
+    clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
+
+
+Layer = CPPNLayer | ImageLayer | FillLayer
 
 
 @dataclass

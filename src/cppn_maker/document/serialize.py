@@ -6,7 +6,7 @@ import dataclasses
 import json
 import math
 
-from ..color import parse_hex
+from ..color import parse_hex, parse_hex_alpha
 from ..net import expr
 from .model import (
     BLEND_MODE_NAMES,
@@ -14,6 +14,8 @@ from .model import (
     ColorAdjust,
     CPPNLayer,
     Document,
+    FILL_STYLES,
+    FillLayer,
     ImageInputSpec,
     ImageLayer,
     Layer,
@@ -109,6 +111,8 @@ def _layer(d: dict) -> Layer:
         return CPPNLayer(**{**common, "net": _net(d["net"]), "train": train_spec(d.get("train"))})
     if d["kind"] == "image":
         return ImageLayer(**common)
+    if d["kind"] == "fill":
+        return FillLayer(**{**common, "stops": [(float(pos), str(colour)) for pos, colour in d["stops"]]})
     raise DocumentError(f"unknown layer kind {d['kind']!r}")
 
 
@@ -127,6 +131,21 @@ def doc_from_json(text: str) -> Document:
         raise DocumentError(f"malformed document: {e}") from e
 
 
+def _validate_fill(layer: FillLayer, fail) -> None:
+    if layer.fill not in FILL_STYLES:
+        fail(f"fill must be one of {FILL_STYLES}, got {layer.fill!r}")
+    if len(layer.stops) < 2:
+        fail("a gradient needs at least 2 colours")
+    try:
+        parse_hex_alpha(layer.color)
+        for pos, colour in layer.stops:
+            parse_hex_alpha(colour)
+            if not _finite(pos) or not 0.0 <= pos <= 1.0:
+                fail("gradient positions must be between 0 and 1")
+    except (ValueError, TypeError) as e:
+        fail(str(e))
+
+
 def referenced_assets(doc: Document) -> set[str]:
     ids: set[str] = set()
     for layer in doc.layers:
@@ -134,7 +153,7 @@ def referenced_assets(doc: Document) -> set[str]:
             ids.add(layer.mask.asset)
         if isinstance(layer, ImageLayer):
             ids.add(layer.asset)
-        else:
+        elif isinstance(layer, CPPNLayer):
             ids.update(i.asset for i in layer.net.image_inputs)
             if layer.train is not None:
                 ids.update(o.asset for o in layer.train.objectives if o.asset)
@@ -328,6 +347,8 @@ def validate(doc: Document) -> None:
                 fail("mask fill must be between 0 and 1")
             if layer.mask.channel not in MASK_CHANNELS:
                 fail(f"mask channel must be one of {MASK_CHANNELS}, got {layer.mask.channel!r}")
+        if isinstance(layer, FillLayer):
+            _validate_fill(layer, fail)
         if isinstance(layer, CPPNLayer):
             _validate_net(layer.net, layer.z, fail)
             if layer.train is not None:

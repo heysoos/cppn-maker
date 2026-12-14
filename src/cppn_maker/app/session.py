@@ -28,6 +28,7 @@ from ..document.model import (
     Canvas,
     CPPNLayer,
     Document,
+    FillLayer,
     ImageInputSpec,
     Layer,
     Mask,
@@ -39,7 +40,7 @@ from ..document.model import (
     ImageLayer,
 )
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
-from ..factory import new_cppn_layer, new_image_layer
+from ..factory import new_cppn_layer, new_fill_layer, new_image_layer
 from ..net.cppn import CPPNNet, NetRegistry, load_matching, seeded_z, shape_signature
 from ..train.trainer import Trainer
 from ..net.presets import PRESETS
@@ -83,6 +84,8 @@ def render_key(layer: Layer, weights_version: int, canvas: Canvas | None = None)
     transform = dataclasses.asdict(layer.transform)
     if isinstance(layer, CPPNLayer):
         return _digest(["cppn", dataclasses.asdict(layer.net), layer.z, transform, weights_version, _shape(canvas)])
+    if isinstance(layer, FillLayer):
+        return _digest(["fill", layer.fill, layer.color, [list(stop) for stop in layer.stops], transform, _shape(canvas)])
     return _digest(["image", layer.asset, transform, _shape(canvas)])
 
 
@@ -130,6 +133,16 @@ def _merge(obj, props: dict) -> None:
         if not hasattr(obj, key):
             raise CommandError(f"unknown property {key!r}")
         setattr(obj, key, value)
+
+
+def _set_fill(layer: FillLayer, props: dict) -> None:
+    for key, value in props.items():
+        if key not in ("fill", "color", "stops"):
+            raise CommandError(f"unknown fill property {key!r}")
+        try:
+            setattr(layer, key, [(float(pos), str(colour)) for pos, colour in value] if key == "stops" else value)
+        except (TypeError, ValueError) as e:
+            raise CommandError(f"stops must be a list of [position, colour]: {e}") from e
 
 
 def apply_net_props(layer: CPPNLayer, props: dict, z=None) -> None:
@@ -687,6 +700,21 @@ class Session:
         doc.layers.append(layer)
         return "Add image", layer.id, {}
 
+    def _op_add_fill(self, doc, cmd):
+        """A layer of one colour or a gradient. `props` are the same as set_fill's."""
+        layer = new_fill_layer(f"Fill {len(doc.layers) + 1}")
+        _set_fill(layer, cmd.get("props", {}))
+        index = doc.layers.index(_find(doc, cmd["above"])) + 1 if cmd.get("above") else len(doc.layers)
+        doc.layers.insert(index, layer)
+        return "Add fill layer", layer.id, {}
+
+    def _op_set_fill(self, doc, cmd):
+        layer = _find(doc, cmd["id"])
+        if not isinstance(layer, FillLayer):
+            raise CommandError("only a fill layer has a fill")
+        _set_fill(layer, cmd["props"])
+        return "Change fill", None, {}
+
     def _op_remove_layer(self, doc, cmd):
         doc.layers.remove(_find(doc, cmd["id"]))
         return "Delete layer", None, {}
@@ -789,6 +817,8 @@ class Session:
 
         for layer in doc.layers:
             e = refit(layer.asset) if isinstance(layer, ImageLayer) else 1.0
+            if isinstance(layer, FillLayer) and layer.fill == "linear":
+                e = a0 / a1  # a linear gradient spans the canvas's width, like an image as wide as the canvas
             t = layer.transform
             t.tx, t.ty, t.scale = t.tx * k, t.ty * k, t.scale * k * e
             if layer.mask is not None:

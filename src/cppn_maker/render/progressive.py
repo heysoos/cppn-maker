@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 
 import torch
 
-from ..document.model import Canvas, ImageLayer, Layer
+from ..document.model import Canvas, CPPNLayer, Layer
 from ..net.coords import Region
 from .layer import RenderContext, render_layer
 
@@ -37,7 +37,7 @@ def render_progressive(
     pixels_per_sec: float,
     should_cancel: Callable[[], bool] | None = None,
 ) -> Iterator[torch.Tensor]:
-    """Yield one (H, W, 4) render per planned pass; image layers are cheap and get one full pass."""
-    passes = [region] if isinstance(layer, ImageLayer) else plan_passes(region, pixels_per_sec)
+    """Yield one (H, W, 4) render per planned pass; image and fill layers are cheap and get one full pass."""
+    passes = plan_passes(region, pixels_per_sec) if isinstance(layer, CPPNLayer) else [region]
     for pass_region in passes:
         yield render_layer(layer, canvas, pass_region, ctx, should_cancel)

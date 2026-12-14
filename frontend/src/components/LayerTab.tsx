@@ -3,6 +3,7 @@ import { chooseImage } from "../net/socket";
 import type { Command, Layer } from "../protocol";
 import { useApp } from "../state/store";
 import { Button, NumberField, Section, Segmented, Slider, Toggle } from "./controls";
+import { FillSection } from "./FillSection";
 
 type LayerProps = Extract<Command, { op: "set_layer" }>["props"];
 type MaskProps = Extract<Command, { op: "set_mask_props" }>["props"];
@@ -25,6 +26,7 @@ export function LayerTab({ layer }: { layer: Layer }) {
 
   return (
     <>
+      {layer.kind === "fill" && <FillSection layer={layer} />}
       <Section
         title="Position"
         actions={

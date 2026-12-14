@@ -53,7 +53,7 @@ def _cmd_info(args) -> None:
     print(f"canvas  {c.width_px} x {c.height_px} px at {c.dpi:g} dpi  ({c.width_px / c.dpi:.2f} x {c.height_px / c.dpi:.2f} in)")
     print(f"layers  {len(doc.layers)} (bottom first)")
     for order, layer in enumerate(doc.layers):
-        detail = f"widths {layer.net.widths}" if isinstance(layer, CPPNLayer) else f"image {layer.asset}"
+        detail = f"widths {layer.net.widths}" if isinstance(layer, CPPNLayer) else layer.fill if layer.kind == "fill" else f"image {layer.asset}"
         hidden = "" if layer.visible else "  [hidden]"
         print(f"  {order:2d}  {layer.name:<20} {layer.kind:<5} {layer.blend:<11} {layer.opacity:4.0%}  {detail}{hidden}")
 

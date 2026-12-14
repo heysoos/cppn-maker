@@ -48,6 +48,13 @@ export const ImageIcon = () => (
     <circle cx="10.500" cy="6" r="0.900" />
   </Icon>
 );
+export const FillIcon = () => (
+  <Icon>
+    <rect x="2" y="3" width="12" height="10" rx="1" />
+    <path d="M5 3v10M7.500 3v10M10.500 3v10" strokeDasharray="1 1.500" />
+    <path d="M2.700 3.500v9" />
+  </Icon>
+);
 export const CopyIcon = () => (
   <Icon>
     <rect x="5.500" y="5.500" width="8" height="8" rx="1" />

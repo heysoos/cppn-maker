@@ -27,7 +27,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from ..composite.compositor import composite_region
-from ..document.model import BLEND_MODE_NAMES, CPPNLayer
+from ..document.model import BLEND_MODE_NAMES, CPPNLayer, ImageLayer
 from ..document.serialize import DocumentError, validate_net
 from ..export.export import export_document, export_layers
 from ..export.options import ExportCancelled, ExportOptions
@@ -347,7 +347,7 @@ class Engine:
                     conn.send(encode_frame(head, _to_bytes(mask)))
                     return
                 header["toLocal"] = local_affine(layer.transform)  # lets the UI re-project this raster while the layer is dragged
-                if not isinstance(layer, CPPNLayer):
+                if isinstance(layer, ImageLayer):
                     header["asset"] = layer.asset
                 if kind == "thumb":
                     passes = iter([render_layer(layer, s.doc.canvas, region, s.ctx, should_cancel)])

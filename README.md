@@ -28,7 +28,7 @@ cd frontend; npm install; npm run build; cd ..
 scripts\make-shortcut.ps1 -Desktop          # a shortcut to double-click
 ```
 
-- **Layers**: CPPN, image and paint layers with blend modes, opacity, masks and clipping.
+- **Layers**: CPPN, image, paint and fill (colour or gradient) layers with blend modes, opacity, masks and clipping.
 - **Network**: presets, seed, zoom, input formulas, layer widths and activations. Randomize, or lock what should stay.
 - **Train**: pull a layer toward an image, a style, or other layers marked as target, while keeping its original look.
 - **Export**: PNG or 16-bit TIFF at any size, whole or one file per layer.

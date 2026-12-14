@@ -97,7 +97,7 @@ class Studio:
         s, c = self.session, self.session.doc.canvas
         lines = [f"{s.path.name if s.path else 'Untitled'}: {c.width_px} x {c.height_px} px at {c.dpi:g} dpi, {len(s.doc.layers)} layer(s), bottom first:"]
         for layer in s.doc.layers:
-            what = f"widths {layer.net.widths}" if isinstance(layer, CPPNLayer) else "image"
+            what = f"widths {layer.net.widths}" if isinstance(layer, CPPNLayer) else layer.fill if layer.kind == "fill" else "image"
             flags = "".join(f" [{f}]" for f, on in (("hidden", not layer.visible), ("target", layer.target), ("clip", layer.clip), ("mask", layer.mask is not None)) if on)
             lines.append(f"  {layer.id}  {layer.name!r}  {layer.kind}  {layer.blend} {layer.opacity:.0%}  {what}{flags}")
         return "\n".join(lines)

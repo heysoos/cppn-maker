@@ -20,7 +20,7 @@ export function BrushBar() {
       </div>
     );
   }
-  const on = layer.kind === "cppn" ? "mask" : brush.on;
+  const on = layer.kind !== "image" ? "mask" : brush.on; // only an image layer has pixels to paint
   return (
     <div className="brush-bar">
       {layer.kind === "image" ? (
