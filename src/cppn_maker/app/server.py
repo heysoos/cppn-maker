@@ -258,10 +258,20 @@ class Engine:
 
         self.worker.submit(job, command=True)
 
+    def _between_chunks(self) -> bool:
+        """Between the chunks of a heavy training step: let waiting renders and quick jobs run,
+        since they only read, and say whether the step should give way to an edit."""
+        worker = self.worker
+        if worker.commands_pending:
+            return True
+        before = worker.commands_run
+        worker.run_waiting()
+        return worker.commands_run != before or worker.commands_pending > 0  # a render may have let an edit through
+
     def _train_tick(self) -> None:
         """One slice of training on the worker; queues the next while the run goes on."""
         s, conn = self.session, self.train_conn
-        result = s.train_run(TRAIN_SLICE_S)
+        result = s.train_run(TRAIN_SLICE_S, between=self._between_chunks)
         trainer = s.trainer
         running = result is not None and trainer is not None and trainer.status == "running"
         if result is not None and conn is not None:

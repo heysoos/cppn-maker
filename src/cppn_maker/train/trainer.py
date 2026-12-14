@@ -27,6 +27,8 @@ COVERED = 1e-3  # a target or mask counts as present above this
 ATLAS = 1024  # long side of the picture scattered points read their target from
 PATCH_ATLAS = 2048  # at most this for patches, which look closer
 PLACE_CELLS = 96  # patches are placed on a map this many cells along its long side
+SPOTS = 2000  # scattered points kept from the last step, to show where it looked
+CHUNK_BYTES = 1 << 30  # about how much a step holds on the graphics card at once: a heavier step goes in chunks
 
 
 def _on_cpu(value):
@@ -64,6 +66,9 @@ class Trainer:
         # The patches the last step looked at, for showing: {"step", "zoom", "size", "boxes" (K, 4) in
         # document coordinates, "target" (K, P, P, 5), "made" (K, P, P, 4) or None}. None without patches.
         self.look: dict | None = None
+        # Some of the scattered points the last step drew, for showing: (step, the region they are
+        # positions on, (N, 2) positions). None without scattered points.
+        self.spots: tuple | None = None
         self.start_step = 0  # the step this run began at: a step limit counts from here
         self._resume = resume
         if resume is not None:
@@ -352,18 +357,12 @@ class Trainer:
         closer = pixel_size(whole) * size / (boxes[:, 2] - boxes[:, 0])
         return points, boxes, (float(closer.min()), float(closer.max())), torch.stack(there)
 
-    def _close_up(self, cloud: dict, layer: CPPNLayer, net, z, spec, objectives: list[Objective], whole: Region) -> dict | None:
-        """Each picture objective's loss on this step's patches, averaged over them. None when no patch could be placed."""
-        cut = self._cut(cloud, spec, whole)
-        if cut is None:
-            self.look = None
-            return None
+    def _close_up(self, cloud: dict, cut: tuple, made: torch.Tensor, objectives: list[Objective], net) -> dict:
+        """Each picture objective's loss on this step's patches, averaged over them. `cut` is what
+        _cut gave, `made` what the network made at those pixels, (K * P * P, 4)."""
         points, boxes, zoom, there = cut
         k, size = points.shape[:2]
-        s = self._slice
-        lxy = to_layer_space(points.reshape(-1, 2), layer.transform)
-        px = float((boxes[:, 2] - boxes[:, 0]).mean()) / size / layer.transform.scale
-        made = to_rgba(net(build_inputs(layer.net, lxy, self.ctx, s["aspect"], px), z), layer.net).reshape(k, size, size, 4)
+        made = made.reshape(k, size, size, 4)
         shown = there[..., -1] if cloud["masked"] else None
         values = {}
         for i, o in enumerate(objectives):
@@ -432,9 +431,25 @@ class Trainer:
 
     # -------------------------------------------------------------------- run
 
-    def run(self, doc: Document, budget_s: float, until_step: int | None = None) -> dict:
+    def _made(self, net, z, layer: CPPNLayer, block: dict, part: slice | None = None) -> torch.Tensor:
+        """What the network makes of a block of a step's pixels, or of a part of it: (N, 4).
+        A block is {"lxy": positions in the layer's space, or "inputs": the network's inputs
+        already built, and "px": the size of a pixel}."""
+        if block["inputs"] is not None:
+            inputs = block["inputs"] if part is None else block["inputs"][part]
+        else:
+            lxy = block["lxy"] if part is None else block["lxy"][part]
+            inputs = build_inputs(layer.net, lxy, self.ctx, self._slice["aspect"], block["px"])
+        return to_rgba(net(inputs, z), layer.net)
+
+    def run(self, doc: Document, budget_s: float, until_step: int | None = None, between=None) -> dict:
         """Train for about `budget_s` seconds, or until the run has taken `until_step` steps.
-        Returns {"steps": n, "preview": whether to repaint}."""
+        Returns {"steps": n, "preview": whether to repaint}.
+
+        A step with more pixels than fit in a chunk (see chunk_points) is worked through chunk by
+        chunk, so what it holds on the graphics card stays bounded however much it looks at.
+        `between()` is called between those chunks: it may let other work run, and returns True
+        to have the step given up, which leaves the network as it was (the slice then ends)."""
         result = {"steps": 0, "preview": False}
         if self.status != "running" or (until_step is not None and self.step >= until_step):
             return result
@@ -459,6 +474,8 @@ class Trainer:
         on_grid = [o for o in objectives if o not in scattered]
         if not patched:
             self.look = None
+        if not scattered:
+            self.spots = None
         started = time.perf_counter()
         try:
             net = ctx.nets.get(layer)
@@ -504,28 +521,51 @@ class Trainer:
 
             while True:
                 z = z0 + spec.z_noise * torch.randn_like(z0) if spec.z_noise > 0 else z0
+                # where this step looks: blocks of pixels the network is asked for
+                blocks, points, cut = {}, None, None
+                if scattered:  # points drawn afresh every step, each compared with the target at its own place
+                    points = S.draw(cloud["density"], spec.points or width * height)
+                    self.spots = (self.step + 1, cloud["region"], points[:SPOTS])
+                    blocks["points"] = {"lxy": to_layer_space(S.to_document(cloud["region"], points), layer.transform), "inputs": None, "px": cloud["px"]}
+                if draws_a_picture:
+                    if spec.coord_noise > 0:
+                        blocks["grid"] = {"lxy": flat + spec.coord_noise * px * torch.randn_like(flat), "inputs": None, "px": px}
+                    else:
+                        blocks["grid"] = {"lxy": None, "inputs": fixed, "px": px}
+                if patched:
+                    cut = self._cut(cloud, spec, whole)
+                    if cut is None:
+                        self.look = None
+                    else:
+                        patch_px = float((cut[1][:, 2] - cut[1][:, 0]).mean()) / spec.patch_size / layer.transform.scale
+                        blocks["patches"] = {"lxy": to_layer_space(cut[0].reshape(-1, 2), layer.transform), "inputs": None, "px": patch_px}
+                sizes = {name: (b["inputs"] if b["inputs"] is not None else b["lxy"]).shape[0] for name, b in blocks.items()}
+                chunk = chunk_points(layer.net)
+                split = sum(sizes.values()) > chunk
+                if split:
+                    # Too much to hold at once. First what the network makes, without keeping what
+                    # the backward pass needs; the losses then say how each pixel should change;
+                    # further down the network is asked again chunk by chunk, to pass that on.
+                    with torch.no_grad():
+                        made = {name: torch.cat([self._made(net, z, layer, b, slice(i, i + chunk)) for i in range(0, sizes[name], chunk)]) for name, b in blocks.items()}
+                    for out in made.values():
+                        out.requires_grad_(True)
+                else:
+                    made = {name: self._made(net, z, layer, b) for name, b in blocks.items()}
+
                 values = {}
                 if scattered:
-                    # points drawn afresh every step, each compared with the target at its own place
-                    points = S.draw(cloud["density"], spec.points or width * height)
-                    lxy = to_layer_space(S.to_document(cloud["region"], points), layer.transform)
-                    out = to_rgba(net(build_inputs(layer.net, lxy, ctx, aspect, cloud["px"]), z), layer.net).unsqueeze(1)
+                    out = made["points"].unsqueeze(1)
                     there = S.read(cloud["planes"], points).unsqueeze(1)
                     shown = there[..., -1] if cloud["masked"] else None
                     for i, o in enumerate(scattered):
                         values[o.id] = self._loss(o, out, shown, net, target=there[..., 5 * i : 5 * i + 5])
-                rgba = None
-                if draws_a_picture:
-                    if spec.coord_noise > 0:
-                        inputs = build_inputs(layer.net, flat + spec.coord_noise * px * torch.randn_like(flat), ctx, aspect, px)
-                    else:
-                        inputs = fixed
-                    rgba = to_rgba(net(inputs, z), layer.net).reshape(region.height, region.width, 4)
+                rgba = made["grid"].reshape(region.height, region.width, 4) if draws_a_picture else None
                 for o in on_grid:
                     values[o.id] = self._loss(o, rgba, weight, net)
-                if patched:  # the whole canvas and the close-ups count the same
-                    close = self._close_up(cloud, layer, net, z, spec, patched, whole)
-                    for o in patched if close is not None else []:
+                if cut is not None:  # the whole canvas and the close-ups count the same
+                    close = self._close_up(cloud, cut, made["patches"], patched, net)
+                    for o in patched:
                         values[o.id] = 0.5 * (values[o.id] + close[o.id])
                 total = sum(o.weight * values[o.id] for o in objectives)
                 if not math.isfinite(total.item()):
@@ -533,6 +573,20 @@ class Trainer:
                     break
                 opt.zero_grad(set_to_none=True)
                 total.backward()
+                if split:
+                    gave_way = False
+                    for name, b in blocks.items():
+                        wanted = made[name].grad  # how the losses want each of this block's pixels to change
+                        for i in range(0, sizes[name], chunk) if wanted is not None else ():
+                            if between is not None and between():
+                                gave_way = True
+                                break
+                            self._made(net, z, layer, b, slice(i, i + chunk)).backward(wanted[i : i + chunk])
+                        if gave_way:
+                            break
+                    if gave_way:  # something more urgent turned up: the step is dropped, the network untouched
+                        opt.zero_grad(set_to_none=True)
+                        break
                 if spec.grad_norm:
                     for p in net.parameters():
                         if p.grad is not None:
@@ -583,6 +637,13 @@ class Trainer:
             "losses": self.last,
             "message": self.message,
         }
+
+
+def chunk_points(spec) -> int:
+    """How many pixels of a step the network works through at once: about CHUNK_BYTES of what
+    its layers keep for the backward pass (the same estimate the UI makes of a point's cost)."""
+    per_point = 8 * sum(spec.widths) + (30 * spec.fourier_dim if spec.fourier else 0) + 256
+    return max(4096, CHUNK_BYTES // per_point)
 
 
 def pointwise(o: Objective) -> bool:

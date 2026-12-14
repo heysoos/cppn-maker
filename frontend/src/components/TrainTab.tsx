@@ -1113,6 +1113,8 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         {spec.sampling === "patches" && (
           <>
             <Setting spec={TRAIN.patches} value={spec.patches} onChange={(n, g) => set({ patches: Math.round(n) }, g)} />
+            <Setting spec={TRAIN.patch_min} value={spec.patch_min} onChange={(v, g) => set({ patch_min: v, patch_max: Math.max(v, spec.patch_max) }, g)} />
+            <Setting spec={TRAIN.patch_max} value={spec.patch_max} onChange={(v, g) => set({ patch_max: v, patch_min: Math.min(v, spec.patch_min) }, g)} />
             <Setting spec={TRAIN.patch_size} value={spec.patch_size} onChange={(patch_size) => set({ patch_size })} />
             <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
           </>
@@ -1179,21 +1181,29 @@ function SamplingView({ layer, spec, src, boxes, hot }: { layer: CPPNLayer; spec
   const maskKey = hashKey(JSON.stringify([layer.mask, layer.transform]));
   const key = JSON.stringify([spec.resolution, spec.sampling, spec.emphasis, spec.points, spec.mask_aware, spec.objectives, layer.mask, layer.transform, layer.net.output, canvas.width_px, canvas.height_px, others]);
   const [samples, setSamples] = useState<Samples | null>(null);
+  // Scattered points are drawn afresh every step: while this layer trains, the picture keeps
+  // asking for the ones the last step really used, so they move as the training does.
+  const moving = useApp((s) => s.training?.layer === layer.id && s.training.status === "running") && spec.sampling === "scatter";
   useEffect(() => {
     let live = true;
-    const t = setTimeout(() => {
+    let busy = false;
+    const ask = () => {
+      if (busy) return; // the engine is still answering the last one
+      busy = true;
       fetch(`/api/layers/${layer.id}/samples?most=600`)
         .then((r) => (r.ok ? r.json() : null))
-            <Setting spec={TRAIN.patch_min} value={spec.patch_min} onChange={(v, g) => set({ patch_min: v, patch_max: Math.max(v, spec.patch_max) }, g)} />
-            <Setting spec={TRAIN.patch_max} value={spec.patch_max} onChange={(v, g) => set({ patch_max: v, patch_min: Math.min(v, spec.patch_min) }, g)} />
         .then((got) => live && setSamples(got))
-        .catch(() => live && setSamples(null));
-    }, 200);
+        .catch(() => live && setSamples(null))
+        .finally(() => (busy = false));
+    };
+    const t = setTimeout(ask, 200);
+    const again = moving ? setInterval(ask, 500) : 0;
     return () => {
       live = false;
       clearTimeout(t);
+      if (again) clearInterval(again);
     };
-  }, [layer.id, key]);
+  }, [layer.id, key, moving]);
   const [ref, W] = useWidth<HTMLDivElement>(300);
   const H = Math.min(200, Math.round(W / aspect));
   const w = Math.round(H * aspect);
@@ -1203,6 +1213,7 @@ function SamplingView({ layer, spec, src, boxes, hot }: { layer: CPPNLayer; spec
   const cell = ((s.box[2] - s.box[0]) * w) / Math.ceil(s.grid[0] / every);
   const r = s.sampling === "scatter" ? 1.1 : Math.min(2.2, Math.max(0.8, cell / 5));
   const id = `kit-sample-mask-${layer.id}`;
+  const patchy = spec.sampling === "patches"; // the patches are what to look at: the grid's dots would only hide them
   const drawn = dots.map(([x, y], i) => <circle key={i} cx={x * w} cy={y * H} r={r} />);
   const [x0, y0, x1, y1] = s.box;
   const help = "Where each training step compares the layer with its targets, drawn over the first picture goal. Resolution sets how many pixels, Look at where they go, Position noise how much they move, and the mask option hides what the mask hides.";
@@ -1234,4 +1245,3 @@ function SamplingView({ layer, spec, src, boxes, hot }: { layer: CPPNLayer; spec
 }
 
 const KEPT_NONE: { history: HistoryRow[]; events: TrainEvent[] } = { history: [], events: [] };
-  const patchy = spec.sampling === "patches"; // the patches are what to look at: the grid's dots would only hide them

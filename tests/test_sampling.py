@@ -258,3 +258,20 @@ def test_running_out_of_memory_says_what_to_lower(session, monkeypatch):
     session.train_run(60.0, until_step=2)
     assert session.trainer.status == "stopped"
     assert "points per step" in session.trainer.message and "resolution" in session.trainer.message
+
+
+def test_while_a_layer_trains_the_sampling_picture_gets_the_points_each_step_really_drew(session):
+    trainer, _ = _train(session, _corner_png(), steps=2, sampling="scatter", points=3000)
+    layer = session.doc.layers[0].id
+    first = session.training_samples(layer, 400)
+    assert first["sampling"] == "scatter" and len(first["points"]) == 400 and first["count"] == 3000
+    step, region, spots = trainer.spots
+    assert step == trainer.step
+    x, y = S.to_document(region, spots[:1])[0].tolist()
+    assert first["points"][0] == pytest.approx([(x + 1.5) / 3, (y + 1) / 2], abs=1e-3)  # the very points, as fractions of the canvas
+    session.train_run(60.0, until_step=3)
+    assert session.training_samples(layer, 400)["points"] != first["points"]  # and they are new every step
+    assert all(px > 0.5 and py > 0.5 for px, py in first["points"])  # where the target is: its lower right
+    session.train_stop()
+    session.apply({"op": "set_train", "id": layer, "props": {"sampling": "grid"}})
+    assert session.training_samples(layer)["sampling"] == "grid"

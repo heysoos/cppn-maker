@@ -45,6 +45,7 @@ from ..document.model import (
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
 from ..factory import new_cppn_layer, new_fill_layer, new_image_layer
 from ..net.cppn import CPPNNet, NetRegistry, load_matching, seeded_z, shape_signature
+from ..train.sampling import to_document
 from ..train.trainer import Trainer
 from ..net.presets import PRESETS
 from . import events
@@ -137,6 +138,11 @@ def _merge(obj, props: dict) -> None:
         if not hasattr(obj, key):
             raise CommandError(f"unknown property {key!r}")
         setattr(obj, key, value)
+
+
+def _training_grid(resolution: int, aspect: float) -> tuple[int, int]:
+    """The even training grid's width and height, as the trainer lays it out."""
+    return (resolution, max(8, round(resolution / aspect))) if aspect >= 1 else (max(8, round(resolution * aspect)), resolution)
 
 
 def _set_fill(layer: FillLayer, props: dict) -> None:
@@ -539,10 +545,17 @@ class Session:
             layer = dataclasses.replace(layer, train=TrainSpec())
         canvas = self.doc.canvas
         aspect = canvas.width_px / canvas.height_px
-        try:
-            got = Trainer(layer.id, self.ctx).samples(self.doc, layer, max(1, min(int(most), layer.train.points or 10**9)))
-        except ValueError as e:  # a target that is gone
-            raise CommandError(str(e)) from e
+        trainer = self.trainer
+        if trainer is not None and trainer.layer_id == layer_id and trainer.status != "stopped" and trainer.spots is not None and layer.train.sampling == "scatter":
+            # while the layer trains: the points its last step really drew, which change every step
+            _, region, spots = trainer.spots
+            g = canvas_region(canvas, *_training_grid(layer.train.resolution, aspect))
+            got = {"sampling": "scatter", "region": region, "count": layer.train.points or g.width * g.height, "points": to_document(region, spots[: max(1, int(most))])}
+        else:
+            try:
+                got = Trainer(layer.id, self.ctx).samples(self.doc, layer, max(1, min(int(most), layer.train.points or 10**9)))
+            except ValueError as e:  # a target that is gone
+                raise CommandError(str(e)) from e
         r = got["region"]
         box = [round((r.x0 + aspect) / (2 * aspect), 4), round((r.y0 + 1) / 2, 4), round((r.x1 + aspect) / (2 * aspect), 4), round((r.y1 + 1) / 2, 4)]
         points = []
@@ -628,12 +641,13 @@ class Session:
             self._close_segment()
             self.trainer.status = "stopped"
 
-    def train_run(self, budget_s: float, until_step: int | None = None) -> dict | None:
-        """One slice of training, ending early at `until_step`. None when nothing is running."""
+    def train_run(self, budget_s: float, until_step: int | None = None, between=None) -> dict | None:
+        """One slice of training, ending early at `until_step`. None when nothing is running.
+        `between` is called between the chunks of a heavy step (see Trainer.run)."""
         trainer = self.trainer
         if trainer is None or trainer.status != "running":
             return None
-        result = trainer.run(self.doc, budget_s, until_step)
+        result = trainer.run(self.doc, budget_s, until_step, between)
         if result["preview"]:
             self._bump(trainer.layer_id)  # the layer's picture changed: its render key must too
         if trainer.status == "stopped":  # it stopped itself: a step limit, or trouble

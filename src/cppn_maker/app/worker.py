@@ -26,6 +26,7 @@ class Worker:
         self._order = itertools.count()
         self._stopped = False
         self.commands_pending = 0
+        self.commands_run = 0  # edits started so far: a job that let others through can tell whether one ran
         self._thread = threading.Thread(target=self._run, name=name, daemon=True)
         self._thread.start()
 
@@ -45,13 +46,15 @@ class Worker:
         """Jobs queued and not yet started."""
         return len(self._heap)
 
-    def _take(self, commands_only: bool, block: bool):
+    def _take(self, commands_only: bool, block: bool, levels: tuple[int, ...] | None = None):
         with self._ready:
             while True:
-                if self._heap and (not commands_only or self._heap[0][0] == COMMAND):
+                top = self._heap[0][0] if self._heap else None
+                if top is not None and (not commands_only or top == COMMAND) and (levels is None or top in levels):
                     level, _, fn, future = heapq.heappop(self._heap)
                     if level == COMMAND:
                         self.commands_pending -= 1
+                        self.commands_run += 1
                     return fn, future
                 if not block or self._stopped:
                     return None
@@ -75,6 +78,15 @@ class Worker:
         with torch.inference_mode(False), torch.enable_grad():
             while (item := self._take(commands_only=True, block=False)) is not None:
                 self._execute(*item)
+
+    def run_waiting(self) -> None:
+        """Run the quick jobs and renders that are waiting, now: they only read. For a long job
+        already running on the worker, at a point where what they read is in order. Edits are
+        left waiting, and nothing behind one is taken: a job gives way to an edit by ending."""
+        if threading.current_thread() is not self._thread:
+            raise RuntimeError("run_waiting is for jobs running on the worker")
+        while (item := self._take(commands_only=False, block=False, levels=(FAST, RENDER))) is not None:
+            self._execute(*item)
 
     def _run(self) -> None:
         while not self._stopped:
