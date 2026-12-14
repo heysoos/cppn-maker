@@ -540,6 +540,17 @@ class LocalOnly:
         await self.app(scope, receive, send)
 
 
+class _UI(StaticFiles):
+    """The built UI. The page is checked for a newer build every time it is opened; the files it
+    names carry a hash of their contents, so those can be kept."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if response.headers.get("content-type", "").startswith("text/html"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_sec: float | None = None) -> FastAPI:
     worker = Worker()
     if mads_per_sec is None:
@@ -707,7 +718,7 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
         return Response(data, media_type="application/octet-stream")
 
     if static_dir is not None and (Path(static_dir) / "index.html").is_file():
-        app.mount("/", StaticFiles(directory=static_dir, html=True), name="ui")
+        app.mount("/", _UI(directory=static_dir, html=True), name="ui")
     else:
 
         @app.get("/")

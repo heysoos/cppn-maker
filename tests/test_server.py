@@ -623,3 +623,15 @@ def test_preset_thumbnails_are_drawn_from_the_recipes_the_ui_sends(served):
             if msg[0] == "frame" and msg[1]["kind"] == "variation":
                 tile, same = (msg[2], None) if msg[1]["req"] == 10 else (tile, msg[2])
         assert tile == same
+
+
+def test_the_page_is_always_checked_for_a_newer_build(device, tmp_path):
+    """A browser left to guess keeps showing the old UI for a while after a rebuild."""
+    ui = tmp_path / "ui"
+    (ui / "assets").mkdir(parents=True)
+    (ui / "index.html").write_text("<html></html>")
+    (ui / "assets" / "index-abc.js").write_text("1")
+    with _client(create_app(_session(device, tmp_path), ui)) as client:
+        assert client.get("/").headers["cache-control"] == "no-cache"
+        assert client.get("/index.html").headers["cache-control"] == "no-cache"
+        assert "no-cache" not in client.get("/assets/index-abc.js").headers.get("cache-control", "")  # named by its contents
