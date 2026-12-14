@@ -1,0 +1,62 @@
+# CPPN Maker
+
+A desktop app for making layered CPPN art: generate, train, mask, composite and export at any
+resolution. A Python/PyTorch engine serves a React + WebGL UI in a native window.
+
+Start with `docs/handoff.md` for the current state and what to do next.
+
+## Layout
+
+```
+src/cppn_maker/
+  cli.py            entry point: new, info, export, app, mcp, bench
+  document/         the document model (layers, masks, training settings) and its validation
+  net/              the CPPN network, coordinates, input expressions, presets
+  render/           one layer -> pixels (also progressive preview, speed benchmark)
+  composite/        layers -> one picture (blend modes, colour adjustments)
+  assets/           imported and painted images, and sampling them
+  paint/            brush strokes on masks and paint layers
+  train/            trainer.py (the loop) and losses.py (objectives)
+  export/           tiled full-resolution export
+  project/          .cppn project files
+  app/              session.py (commands, undo, copy/paste), server.py (WebSocket + HTTP),
+                    worker.py (the one engine thread), main.py (the window)
+  app/static/       the built UI: git-ignored, made by `npm run build`
+  mcp/              MCP server over stdio: studio.py (tools), server.py (protocol)
+frontend/src/
+  components/       the UI: CanvasView, LayersPanel, NetworkTab, TrainTab, LayerTab, controls
+  gl/               WebGL compositor and shaders
+  state/store.ts    app state; protocol.ts holds the types shared with the engine
+  render/           what to ask the engine to draw; strokes waiting for the engine
+  styles/, themes/  CSS; colours live only in themes/
+tests/              pytest, one file per engine area
+docs/               guide.md (using the app), mcp.md (MCP tools and every command),
+                    superpowers/ (the original design spec and plans)
+```
+
+## Run and test
+
+```
+.venv\Scripts\python.exe -m pytest -q              engine tests
+cd frontend; npx vitest run                        UI logic tests
+cd frontend; npm run check:theme                   no colour literals outside themes/
+cd frontend; npm run build                         type-check and build the UI into app/static
+.venv\Scripts\python.exe -m cppn_maker.cli app --no-window --port 8766    engine + UI in a browser
+```
+
+## How it fits together
+
+- Every edit is a command (`{"op": ...}`) applied by `Session.apply`: validated, one undo step.
+  `docs/mcp.md` lists them all. The UI sends the same commands over the WebSocket.
+- The engine renders each layer at screen resolution for the visible region; the UI composites
+  them in WebGL. Full resolution is only rendered on export.
+- All engine work runs on one worker thread (`app/worker.py`); edits jump the queue.
+- The MCP server (`cppn-maker mcp [project]`) wraps the same Session. See `docs/mcp.md`.
+
+## Rules
+
+- Work on branch `app`. Commit locally. Never push; nothing goes to `main`.
+- Never commit or modify `target_images/` or `saves/` (the user's own files).
+- The user runs the native app; it only picks up changes after a UI rebuild and a restart.
+- Write a failing test before a fix or feature. Keep the UI plain: visual controls over text
+  menus, right-click resets a control, rarely used settings folded away.
