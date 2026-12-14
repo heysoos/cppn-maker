@@ -194,6 +194,10 @@ class NetRegistry:
         # keep-the-look objectives compare against. Kept until updated or the network is rebuilt.
         self._anchors: dict[str, tuple[tuple, dict[str, torch.Tensor], int]] = {}
         self._anchor_count = 0
+        # Where a layer's training left off: optimiser state, step count and loss history. The
+        # next run carries on from it, so a trained picture is not shaken up by a fresh optimiser
+        # at the full learning rate. Dropped when the network is rebuilt.
+        self._training: dict[str, tuple[tuple, dict]] = {}
 
     def get(self, layer: CPPNLayer) -> CPPNNet:
         sig = shape_signature(layer.net)
@@ -246,6 +250,16 @@ class NetRegistry:
         if self.anchor(layer) is None:
             self.set_anchor(layer)
         return self.anchor(layer)
+
+    def training(self, layer: CPPNLayer) -> dict | None:
+        entry = self._training.get(layer.id)
+        return entry[1] if entry is not None and entry[0] == shape_signature(layer.net) else None
+
+    def set_training(self, layer: CPPNLayer, state: dict) -> None:
+        self._training[layer.id] = (shape_signature(layer.net), state)
+
+    def drop_training(self, layer_id: str) -> None:
+        self._training.pop(layer_id, None)
 
     def drop_anchor(self, layer_id: str) -> None:
         self._anchors.pop(layer_id, None)

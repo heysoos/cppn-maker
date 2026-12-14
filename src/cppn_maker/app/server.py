@@ -237,6 +237,8 @@ class Engine:
                 s.train_stop()
             elif action == "anchor":
                 s.train_anchor(msg["layer"])
+            elif action == "reset":  # forget where training left off; the picture stays
+                s.train_reset(msg["layer"])
             else:
                 raise CommandError(f"unknown training action {action!r}")
 
@@ -608,6 +610,11 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
         if data is None:
             return JSONResponse({"message": "this layer has no mask"}, status_code=404)
         return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/layers/{layer_id}/history")
+    async def layer_history(layer_id: str):
+        """The losses of a layer's training so far, for the chart when no run is going."""
+        return JSONResponse(await asyncio.wrap_future(worker.submit(lambda: session.train_history(layer_id), priority=FAST)), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/assets/{asset_id}/info")
     async def asset_info(asset_id: str):

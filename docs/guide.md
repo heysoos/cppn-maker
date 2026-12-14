@@ -46,6 +46,7 @@ Every value is a one-line meter.
 - **Keep the original**: hold on to the layer's look from before training, by style, by weights, or both.
   Update replaces the kept original with the layer as it is now.
 - Settings can be changed while training runs. Each run is one undo step.
+- Training carries on where it stopped: the optimiser, the learning-rate schedule and the chart are kept with the layer, in duplicates and pasted copies, and in the saved project. **Start fresh** forgets them.
 
 ## Tools and shortcuts
 

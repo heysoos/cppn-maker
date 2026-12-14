@@ -59,7 +59,7 @@ Done in the last session, newest first:
 - **Hidden-layer targets** (proposed, not approved): let an objective train a range of units in
   a hidden layer toward a target's brightness, as one more option beside R G B A. The user was
   curious but unsure it would look interesting. Ask before building.
-- Optimizer state is not kept between training runs. The user chose to leave it that way.
+- Training state (optimiser, step count, loss history) is kept per layer in `NetRegistry`, copied with duplicates and pastes, restored by undo, and saved in the project file. "Start fresh" in the Train tab clears it. A step limit counts the steps of the current run.
 - If a stroke is followed within about 0.1 s by a view change or layer switch and another
   stroke, the first can blink until the engine catches up. Left as is.
 - The MCP server is registered for Windows Claude Code only, not mirrored to the WSL setup.

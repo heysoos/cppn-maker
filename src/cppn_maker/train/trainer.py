@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import hashlib
 import json
@@ -20,8 +21,21 @@ from . import losses as L
 MAX_HISTORY = 2000
 
 
+def _on_cpu(value):
+    """A copy of an optimiser's state with every tensor on the CPU."""
+    if isinstance(value, torch.Tensor):
+        return value.detach().cpu().clone()
+    if isinstance(value, dict):
+        return {k: _on_cpu(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_on_cpu(v) for v in value)
+    return copy.deepcopy(value)
+
+
 class Trainer:
-    def __init__(self, layer_id: str, ctx: RenderContext):
+    def __init__(self, layer_id: str, ctx: RenderContext, resume: dict | None = None):
+        """`resume` is what `state()` returned when this layer was last trained: the run carries
+        on from there. Without it the run starts at step 0 with a new optimiser."""
         self.layer_id, self.ctx = layer_id, ctx
         self.status = "running"  # "running" | "paused" | "stopped"
         self.message: str | None = None  # why it stopped, when it stopped itself
@@ -37,6 +51,19 @@ class Trainer:
         self._vgg = None
         self._slice: dict = {}  # what the current slice trains on: document, layer, grid
         self._grid: tuple | None = None  # (key, layer-space coords, network inputs), kept while the key holds
+        self.start_step = 0  # the step this run began at: a step limit counts from here
+        self._resume = resume
+        if resume is not None:
+            self.step = self.start_step = int(resume["step"])
+            self.history = [list(row) for row in resume["history"]]
+            self._keep_every = int(resume["keep_every"])
+
+    def state(self) -> dict | None:
+        """Everything the next run needs to carry on from here, or None when nothing was trained."""
+        if self._opt is None:
+            return self._resume  # stopped before its first step: what it was given still stands
+        optimizer, trainable = self._opt_key[1], self._opt_key[2]
+        return {"step": self.step, "optimizer": optimizer, "trainable": trainable, "opt": _on_cpu(self._opt.state_dict()), "history": [list(row) for row in self.history], "keep_every": self._keep_every}
 
     # ------------------------------------------------------------------ setup
 
@@ -60,6 +87,12 @@ class Trainer:
             params = [p for p in net.parameters() if p.requires_grad]
             self._opt = torch.optim.Adam(params, lr=spec.lr) if spec.optimizer == "adam" else torch.optim.SGD(params, lr=spec.lr)
             self._opt_key = key
+            resume, self._resume = self._resume, None
+            if resume is not None and (resume["optimizer"], resume["trainable"]) == (spec.optimizer, spec.trainable):
+                try:  # the optimiser's memory of the last run: without it the first steps are full-size
+                    self._opt.load_state_dict(_on_cpu(resume["opt"]))
+                except (ValueError, KeyError, RuntimeError):
+                    pass  # it no longer fits this network: start the optimiser afresh
         self.lr = spec.lr * spec.lr_decay ** (self.step // spec.decay_every)
         for group in self._opt.param_groups:
             group["lr"] = self.lr
@@ -255,7 +288,7 @@ class Trainer:
                     result["preview"] = True
                 if self.step % spec.decay_every == 0:
                     self._optimizer(net, spec)
-                if spec.max_steps and self.step >= spec.max_steps:
+                if spec.max_steps and self.step - self.start_step >= spec.max_steps:
                     self._stop("Reached the step limit.")
                     break
                 if time.perf_counter() - started >= budget_s or (until_step is not None and self.step >= until_step):

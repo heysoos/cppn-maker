@@ -414,6 +414,26 @@ def test_layers_are_copied_and_pasted_over_the_socket(served):
         assert state["undo"]["undoLabel"] == "Paste layer"
 
 
+def test_a_layers_training_history_can_be_fetched_and_its_training_reset(served):
+    client, session, _ = served
+    layer = session.doc.layers[0]
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (200, 60, 30)).save(buf, format="PNG")
+    asset = client.post("/api/assets?name=t.png", content=buf.getvalue()).json()["id"]
+    session.apply({"op": "set_train", "id": layer.id, "props": {"resolution": 64, "objectives": [{"id": "img", "kind": "image", "asset": asset}]}})
+    session.train_start(layer.id)
+    session.train_run(5.0, until_step=7)
+    session.train_stop()
+    got = client.get(f"/api/layers/{layer.id}/history").json()
+    assert got["step"] == 7 and [row[0] for row in got["history"]] == list(range(1, 8))
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello"})
+        assert recv_json(ws, "state")["trainStates"] == {layer.id: 7}
+        ws.send_json({"type": "train", "action": "reset", "layer": layer.id})
+        assert recv_json(ws, "state")["trainStates"] == {}
+    assert client.get(f"/api/layers/{layer.id}/history").json() == {"step": 0, "history": []}
+
+
 def test_requests_from_other_sites_are_refused(served):
     """A web page open in the user's browser must not be able to drive the engine."""
     client, _, _ = served

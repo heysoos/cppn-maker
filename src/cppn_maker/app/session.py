@@ -101,6 +101,7 @@ class _Copied:
     layer: Layer
     weights: dict | None  # CPPN layers: the weights, and the kept original if there was one
     original: dict | None
+    training: dict | None  # where its training left off
     images: dict[str, Path]  # the image files it uses, to bring along into another project
 
 
@@ -112,6 +113,9 @@ class _Entry:
     before_weights: dict = field(default_factory=dict)
     after_weights: dict = field(default_factory=dict)
     gesture: str | None = None
+    # layer id -> where its training had left off (None: nowhere) on each side of the step
+    before_training: dict = field(default_factory=dict)
+    after_training: dict = field(default_factory=dict)
 
 
 def _find(doc: Document, layer_id) -> Layer:
@@ -161,6 +165,7 @@ class Session:
         self.doc = Document(Canvas(3000, 2000, 300.0), [new_cppn_layer("Layer 1", self._seed(seed))])
         self._clipboard: list[_Copied] = []  # outlives undo, and opening another project
         self._originals: dict[str, dict] = {}  # for the edit being applied: new layer id -> its original weights
+        self._trainings: dict[str, dict] = {}  # and new layer id -> where the layer it copies left off training
         self.path: Path | None = None
         self.dirty = False
         self._undo: list[_Entry] = []
@@ -183,6 +188,8 @@ class Session:
             "maskKeys": {l.id: mask_key(l, self.doc.canvas) for l in self.doc.layers},
             # layers whose original (weights from before training) is kept, with a number that changes when it does
             "anchors": {l.id: self.ctx.nets.anchor_version(l) for l in self.doc.layers if isinstance(l, CPPNLayer) and self.ctx.nets.anchor(l) is not None},
+            # layers whose training can be carried on, with the step it left off at
+            "trainStates": {l.id: t["step"] for l in self.doc.layers if isinstance(l, CPPNLayer) and (t := self.ctx.nets.training(l)) is not None},
             "undo": {
                 "canUndo": bool(self._undo),
                 "canRedo": bool(self._redo),
@@ -222,7 +229,7 @@ class Session:
             self.train_stop()  # the run ends, as its own undo step, before its network is replaced
         before = doc_to_json(self.doc)
         new_doc = doc_from_json(before)
-        self._originals = {}
+        self._originals, self._trainings = {}, {}
         try:
             label, created, copy_from = handler(new_doc, cmd)
             validate(new_doc)
@@ -239,6 +246,8 @@ class Session:
         for layer in self.doc.layers:  # a copy keeps the original of the layer it was made from
             if layer.id in self._originals:
                 self.ctx.nets.set_anchor(layer, self._originals[layer.id])
+            if layer.id in self._trainings:  # and carries on its training, not a fresh start
+                self.ctx.nets.set_training(layer, copy.deepcopy(self._trainings[layer.id]))
         return created
 
     def apply_all(self, commands: list[dict]) -> list[str | None]:
@@ -293,6 +302,7 @@ class Session:
             if i in old and i in new:
                 new[i].trained_steps = 0  # these weights start again from the seed
         before_weights = {i: self._clone_state(old[i]) for i in changed if i in old}
+        before_training = {i: self.ctx.nets.training(old[i]) for i in changed if i in old}
         copies = {new_id_: self._clone_state(old[src]) for new_id_, src in copy_from.items()}
 
         old_doc, old_nets = self.doc, self.ctx.nets.snapshot(changed | copies.keys())
@@ -312,6 +322,7 @@ class Session:
         for i in changed:
             self._bump(i)
             self.ctx.nets.drop_anchor(i)  # a rebuilt network has no "original" until it is trained
+            self.ctx.nets.drop_training(i)  # and nothing to carry on from
 
         last = self._undo[-1] if self._undo else None
         if gesture is not None and last is not None and last.gesture == gesture:
@@ -319,13 +330,16 @@ class Session:
             last.after_weights.update(after_weights)
             for i, state in before_weights.items():
                 last.before_weights.setdefault(i, state)
+            for i, state in before_training.items():
+                last.before_training.setdefault(i, state)
+                last.after_training[i] = None
         else:
-            self._undo.append(_Entry(label, before, doc_to_json(new_doc), before_weights, after_weights, gesture))
+            self._undo.append(_Entry(label, before, doc_to_json(new_doc), before_weights, after_weights, gesture, before_training, dict.fromkeys(before_training)))
             del self._undo[:-UNDO_DEPTH]
         self._redo.clear()
         self.dirty = True
 
-    def _restore(self, doc_json: str, weights: dict, touched: set[str]) -> None:
+    def _restore(self, doc_json: str, weights: dict, touched: set[str], training: dict) -> None:
         self.doc = doc_from_json(doc_json)
         layers = {l.id: l for l in self.doc.layers}
         for i in touched:
@@ -333,6 +347,11 @@ class Session:
             if i in weights:
                 self.ctx.nets.load_state(layers[i], weights[i])
             self._bump(i)
+        for i, state in training.items():
+            if state is not None and isinstance(layers.get(i), CPPNLayer):
+                self.ctx.nets.set_training(layers[i], state)
+            else:
+                self.ctx.nets.drop_training(i)
         self.dirty = True
 
     # --------------------------------------------------------------- training
@@ -350,8 +369,35 @@ class Session:
             raise CommandError("this layer is part of the target: it is what other layers are trained toward")
         self.train_stop()
         self.ctx.nets.ensure_anchor(layer)  # the "original" the keep-the-look objectives compare against
-        self.trainer = Trainer(layer_id, self.ctx)
+        self.trainer = Trainer(layer_id, self.ctx, resume=self.ctx.nets.training(layer))  # carries on where it left off
         self._open_segment()
+
+    def _keep_training(self, ended: bool = False) -> None:
+        """Store where the run is, so the layer's next run (or a copy's) carries on from here.
+        A run that has ended was stored when it did (`ended`); its layer may have changed since."""
+        trainer = self.trainer
+        if trainer is not None and trainer.status == "stopped" and not ended:
+            return
+        layer = self._layer_by_id(trainer.layer_id) if trainer is not None else None
+        state = trainer.state() if isinstance(layer, CPPNLayer) else None
+        if state is not None:
+            self.ctx.nets.set_training(layer, state)
+
+    def train_reset(self, layer_id: str) -> None:
+        """Forget where the layer's training left off: its next run starts at step 0 with a new
+        optimiser and an empty chart. The picture is not touched."""
+        if self.trainer is not None and self.trainer.layer_id == layer_id:
+            self.train_stop()
+            self.trainer = None
+        self.ctx.nets.drop_training(layer_id)
+        self.dirty = True
+
+    def train_history(self, layer_id: str) -> dict:
+        """{"step", "history"} of the layer's training so far, running or not."""
+        self._keep_training()
+        layer = self._layer_by_id(layer_id)
+        state = self.ctx.nets.training(layer) if isinstance(layer, CPPNLayer) else None
+        return {"step": state["step"], "history": state["history"]} if state else {"step": 0, "history": []}
 
     def train_anchor(self, layer_id: str) -> None:
         """Make the layer's picture as it is now its "original"."""
@@ -381,10 +427,11 @@ class Session:
 
     def _open_segment(self) -> None:
         layer = self._layer_by_id(self.trainer.layer_id)
-        self._segment = {"weights": self._clone_state(layer), "step": self.trainer.step}
+        self._segment = {"weights": self._clone_state(layer), "step": self.trainer.step, "training": self.ctx.nets.training(layer)}
 
     def _close_segment(self) -> None:
         """Make the steps since start/resume one undo step."""
+        self._keep_training()
         trainer, segment, self._segment = self.trainer, self._segment, None
         if trainer is None or segment is None:
             return
@@ -395,6 +442,7 @@ class Session:
         before = doc_to_json(self.doc)
         layer.trained_steps += steps
         entry = _Entry("Train layer", before, doc_to_json(self.doc), {layer.id: segment["weights"]}, {layer.id: self._clone_state(layer)})
+        entry.before_training, entry.after_training = {layer.id: segment["training"]}, {layer.id: self.ctx.nets.training(layer)}
         self._undo.append(entry)
         del self._undo[:-UNDO_DEPTH]
         self._redo.clear()
@@ -424,7 +472,8 @@ class Session:
         result = trainer.run(self.doc, budget_s, until_step)
         if result["preview"]:
             self._bump(trainer.layer_id)  # the layer's picture changed: its render key must too
-        if trainer.status == "stopped":
+        if trainer.status == "stopped":  # it stopped itself: a step limit, or trouble
+            self._keep_training(ended=True)
             self._close_segment()
         return result
 
@@ -436,7 +485,7 @@ class Session:
         if not self._undo:
             return False
         entry = self._undo.pop()
-        self._restore(entry.before, entry.before_weights, entry.before_weights.keys() | entry.after_weights.keys())
+        self._restore(entry.before, entry.before_weights, entry.before_weights.keys() | entry.after_weights.keys(), entry.before_training)
         self._redo.append(entry)
         return True
 
@@ -445,7 +494,7 @@ class Session:
         if not self._redo:
             return False
         entry = self._redo.pop()
-        self._restore(entry.after, entry.after_weights, entry.before_weights.keys() | entry.after_weights.keys())
+        self._restore(entry.after, entry.after_weights, entry.before_weights.keys() | entry.after_weights.keys(), entry.after_training)
         self._undo.append(entry)
         return True
 
@@ -643,6 +692,10 @@ class Session:
         original = self.ctx.nets.anchor(source) if isinstance(source, CPPNLayer) else None
         if original is not None:
             self._originals[dup.id] = original
+        self._keep_training()
+        training = self.ctx.nets.training(source) if isinstance(source, CPPNLayer) else None
+        if training is not None:
+            self._trainings[dup.id] = training
         return "Duplicate layer", dup.id, ({dup.id: source.id} if isinstance(source, CPPNLayer) else {})
 
     def copy_layers(self, layer_ids: list[str]) -> int:
@@ -650,13 +703,15 @@ class Session:
         original, training settings and mask. Returns how many were copied; when none of the ids
         is a layer, what was copied before is kept."""
         copied = []
+        self._keep_training()
         for layer in self.doc.layers:  # in stack order, however they were picked
             if layer.id not in layer_ids:
                 continue
             net = isinstance(layer, CPPNLayer)
             original = self.ctx.nets.anchor(layer) if net else None
             images = {a: self.ctx.assets.path(a) for a in referenced_assets(Document(self.doc.canvas, [layer]))}
-            copied.append(_Copied(copy.deepcopy(layer), self._clone_state(layer) if net else None, {k: v.clone() for k, v in original.items()} if original else None, images))
+            training = copy.deepcopy(self.ctx.nets.training(layer)) if net else None
+            copied.append(_Copied(copy.deepcopy(layer), self._clone_state(layer) if net else None, {k: v.clone() for k, v in original.items()} if original else None, training, images))
         if copied:
             self._clipboard = copied
         return len(copied)
@@ -682,6 +737,8 @@ class Session:
                 weights[layer.id] = item.weights
             if item.original is not None:
                 self._originals[layer.id] = item.original
+            if item.training is not None:
+                self._trainings[layer.id] = item.training
         return ("Paste layer" if len(self._clipboard) == 1 else "Paste layers"), created, weights
 
     def _op_move_layer(self, doc, cmd):
@@ -792,6 +849,7 @@ class Session:
         target = Path(path) if path is not None else self.path
         if target is None:
             raise CommandError("this project has not been saved yet; choose where to save it")
+        self._keep_training()  # a run in progress is saved as far as it has got
         save_project(target, self.doc, self.ctx.nets, self.ctx.assets, thumb=thumbnail(self.doc, self.ctx))
         self.path = target
         self.dirty = False
@@ -819,6 +877,7 @@ class Session:
         """Write the recovery file if there are unsaved changes (never over an unanswered recovery)."""
         if not self.dirty or self._recovery is not None:
             return None
+        self._keep_training()
         save_project(self._recovery_file, self.doc, self.ctx.nets, self.ctx.assets)
         meta = {
             "name": self.path.name if self.path else "Untitled",

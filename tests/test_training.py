@@ -247,6 +247,7 @@ def _rgba_layer(session):
 
 def _trained_picture(session, layer_id, objectives, steps=150, **props):
     session.apply({"op": "set_train", "id": layer_id, "props": {"resolution": 64, "lr": 0.01, "objectives": objectives, **props}})
+    session.train_reset(layer_id)  # each of these runs starts from nothing
     session.train_start(layer_id)
     session.train_run(60.0, until_step=steps)
     assert session.trainer.status == "running", session.trainer.message
@@ -341,3 +342,127 @@ def test_an_objective_that_cannot_run_says_why(session):
         session.apply({"op": "set_train", "id": layer, "props": {"objectives": [{"id": "f", "kind": "image", "source": "layers", "outside": "black"}]}})
     with pytest.raises(CommandError, match="vignette"):
         session.apply({"op": "set_train", "id": layer, "props": {"objectives": [{"id": "e", "kind": "image", "source": "vignette", "size": 0}]}})
+
+
+# ---- a layer's training state: the optimiser, the step count and the loss history ----
+
+
+def _picture(session, layer_id):
+    layer = next(l for l in session.doc.layers if l.id == layer_id)
+    return render_layer(layer, session.doc.canvas, canvas_region(session.doc.canvas, 64, 43), session.ctx)[..., :3].clone()
+
+
+def _steps(session, n):
+    start = session.trainer.step
+    while session.trainer.status == "running" and session.trainer.step < start + n:
+        session.train_run(5.0, until_step=start + n)
+    assert session.trainer.step == start + n, session.trainer.message
+
+
+def _run_in(session, layer_id, n=300):
+    """A run long enough for the learning rate to have come down a long way."""
+    session.apply({"op": "set_train", "id": layer_id, "props": {"lr": 0.01, "lr_decay": 0.5, "decay_every": 50}})
+    session.train_start(layer_id)
+    _steps(session, n)
+
+
+def test_starting_again_carries_on_where_the_last_run_stopped(session):
+    layer = session.doc.layers[0].id
+    _run_in(session, layer)
+    before = _picture(session, layer)
+    _steps(session, 20)
+    settled = float((_picture(session, layer) - before).abs().mean())  # how much 20 steps move a settled picture
+    lr, rows = session.trainer.lr, len(session.trainer.history)
+    session.train_stop()
+
+    before = _picture(session, layer)
+    session.train_start(layer)
+    assert session.trainer.step == 320 and len(session.trainer.history) == rows  # the count and the chart go on
+    _steps(session, 20)
+    assert session.trainer.lr == pytest.approx(lr) and session.trainer.lr < 0.001  # not back at 0.01
+    assert float((_picture(session, layer) - before).abs().mean()) < 3 * settled  # and the picture is not shaken up
+    assert session.trainer.history[-1][0] == 340
+    session.train_stop()
+    assert session.state()["trainStates"] == {layer: 340}
+
+
+def test_starting_fresh_is_something_you_ask_for(session):
+    layer = session.doc.layers[0].id
+    _run_in(session, layer, 120)
+    picture = _picture(session, layer)
+    session.train_reset(layer)
+    assert session.trainer is None and session.state()["trainStates"] == {}
+    assert torch.equal(_picture(session, layer), picture)  # only the training state goes, not the picture
+    session.train_start(layer)
+    _steps(session, 1)
+    assert session.trainer.step == 1 and session.trainer.lr == pytest.approx(0.01) and len(session.trainer.history) == 1
+    session.train_stop()
+
+
+def test_a_step_limit_counts_the_steps_of_this_run(session):
+    layer = session.doc.layers[0].id
+    session.apply({"op": "set_train", "id": layer, "props": {"max_steps": 5}})
+    for expected in (5, 10):
+        session.train_start(layer)
+        session.train_run(5.0)
+        assert session.trainer.status == "stopped" and session.trainer.step == expected
+
+
+def test_copies_of_a_layer_carry_on_its_training(session):
+    layer = session.doc.layers[0].id
+    _run_in(session, layer, 120)
+    session.train_stop()
+    dup = session.apply({"op": "duplicate_layer", "id": layer})
+    session.copy_layers([layer])
+    session.apply({"op": "reseed", "id": layer, "seed": 5})  # the source starts again: its own state goes
+    pasted = session.apply({"op": "paste_layers"})
+    assert session.state()["trainStates"] == {dup: 120, pasted: 120}
+    for copy_id in (dup, pasted):
+        session.train_start(copy_id)
+        _steps(session, 1)
+        assert session.trainer.step == 121 and session.trainer.lr < 0.01 and len(session.trainer.history) > 100
+        session.train_stop()
+    session.train_start(layer)
+    _steps(session, 1)
+    assert session.trainer.step == 1 and session.trainer.lr == pytest.approx(0.01)
+    session.train_stop()
+
+
+def test_undo_and_redo_take_the_training_state_with_the_weights(session):
+    layer = session.doc.layers[0].id
+    _run_in(session, layer, 60)
+    session.train_stop()
+    session.train_start(layer)
+    _steps(session, 30)
+    session.train_stop()
+    session.undo()  # the second run
+    assert session.state()["trainStates"] == {layer: 60}
+    session.redo()
+    assert session.state()["trainStates"] == {layer: 90}
+    session.apply({"op": "reseed", "id": layer, "seed": 5})
+    assert session.state()["trainStates"] == {}
+    session.undo()  # the old network is back, and so is where it left off
+    assert session.state()["trainStates"] == {layer: 90}
+    session.train_start(layer)
+    _steps(session, 1)
+    assert session.trainer.step == 91
+    session.train_stop()
+
+
+def test_a_saved_project_keeps_the_training_state_and_the_chart(session, tmp_path):
+    layer = session.doc.layers[0].id
+    _run_in(session, layer, 120)
+    session.train_stop()
+    history = session.train_history(layer)
+    assert history["step"] == 120 and len(history["history"]) == 120
+    session.save(tmp_path / "trained.cppn")
+    session.new(300, 200, 72)
+    session.open(tmp_path / "trained.cppn")
+    assert session.state()["trainStates"] == {layer: 120}
+    assert session.train_history(layer) == history
+    before = _picture(session, layer)
+    session.train_start(layer)
+    _steps(session, 10)
+    assert session.trainer.step == 130 and session.trainer.lr < 0.01
+    assert float((_picture(session, layer) - before).abs().mean()) < 0.02  # ten steps at the old pace, not a fresh start
+    session.train_stop()

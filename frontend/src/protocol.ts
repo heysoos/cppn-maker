@@ -208,6 +208,8 @@ export type StateMessage = {
   maskKeys: Record<string, string | null>;
   /** Layers whose original (their weights from before training) is kept, with a number that changes when it does. */
   anchors?: Record<string, number>;
+  /** Layers whose training can be carried on, with the step it left off at. */
+  trainStates?: Record<string, number>;
   undo: UndoInfo;
   project: ProjectInfo;
   recovery?: { name: string; savedAt: string };

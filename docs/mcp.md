@@ -50,7 +50,7 @@ Add a project path after `mcp` to open it at start.
 | `apply` `commands` | Change the document. One call is one undo step; if a command fails, none are kept. |
 | `render` `width?` `layer?` `target?` `save_to?` | A picture of the canvas, one layer, or the target layers. |
 | `try_variations` `variations` `width?` `columns?` `save_to?` | Draw up to 24 alternatives on one labelled sheet. The document is left as it was. |
-| `train` `layer` `steps?` `seconds?` | Train toward the layer's objectives, then stop. One undo step. |
+| `train` `layer` `steps?` `seconds?` | Train toward the layer's objectives for that many more steps, carrying on from where the layer's training stopped, then stop. One undo step. |
 | `undo`, `redo` | Step through history. |
 | `import_image` `path` | Bring in an image; returns its asset id. |
 | `save_project` `path` `overwrite?` | Write a `.cppn` file. |

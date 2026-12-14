@@ -28,6 +28,8 @@ export type AppState = {
   renderKeys: Record<string, string>;
   maskKeys: Record<string, string | null>;
   anchors: Record<string, number>;
+  /** Layers whose training can be carried on, with the step it left off at. */
+  trainStates: Record<string, number>;
   /** Whether the canvas shows the picture, the target layers, or one over the other. */
   targetView: TargetView;
   setTargetView: (view: TargetView) => void;
@@ -105,6 +107,7 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
     renderKeys: msg.renderKeys,
     maskKeys: msg.maskKeys,
     anchors: msg.anchors ?? {},
+    trainStates: msg.trainStates ?? {},
     undo: msg.undo,
     project: msg.project,
     recovery: msg.recovery ?? null,
@@ -124,6 +127,7 @@ export const useApp = create<AppState>()((set, get) => ({
   doc: null,
   renderKeys: {},
   anchors: {},
+  trainStates: {},
   targetView: "both",
   setTargetView: (targetView) => set({ targetView }),
   maskKeys: {},

@@ -199,15 +199,17 @@ class Studio:
         limit = min(float(seconds), MAX_TRAIN_SECONDS) if seconds is not None else MAX_TRAIN_SECONDS
         s.train_start(layer)
         trainer, started = s.trainer, time.perf_counter()
+        first = trainer.step  # a layer trained before carries on from where it stopped
+        until = None if steps is None else first + int(steps)
         try:
-            while trainer.status == "running" and (steps is None or trainer.step < steps):
+            while trainer.status == "running" and (until is None or trainer.step < until):
                 left = limit - (time.perf_counter() - started)
                 if left <= 0:
                     break
-                s.train_run(min(0.25, left), until_step=steps)
+                s.train_run(min(0.25, left), until_step=until)
         finally:
             s.train_stop()
-        report = {"steps": trainer.step, "seconds": round(time.perf_counter() - started, 2), "loss": trainer.last["total"], "objectives": trainer.last["objectives"]}
+        report = {"steps": trainer.step - first, "seconds": round(time.perf_counter() - started, 2), "loss": trainer.last["total"], "objectives": trainer.last["objectives"]}
         if trainer.message:
             report["stopped"] = trainer.message
         return [_text(report), _picture(self._draw(512))]

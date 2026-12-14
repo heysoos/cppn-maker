@@ -537,7 +537,23 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const notify = useApp((s) => s.notify);
   const status = useApp((s) => (s.training && s.training.layer === layer.id ? s.training : null));
   const other = useApp((s) => (s.training && s.training.layer !== layer.id && s.training.status === "running" ? s.training.layer : null));
-  const history = useApp((s) => (s.training?.layer === layer.id ? s.trainHistory : EMPTY));
+  const live = useApp((s) => (s.training?.layer === layer.id ? s.trainHistory : null));
+  const leftOff = useApp((s) => s.trainStates[layer.id] ?? 0);
+  // The chart of a layer that is not the one training (another layer is, or the project was just
+  // opened) comes from the engine, which keeps every layer's history with its training state.
+  const [kept, setKept] = useState<HistoryRow[]>(EMPTY);
+  useEffect(() => {
+    if (live || !leftOff) return setKept(EMPTY);
+    let current = true;
+    fetch(`/api/layers/${layer.id}/history`)
+      .then((r) => r.json())
+      .then((got: { history: HistoryRow[] }) => current && setKept(got.history))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [layer.id, leftOff, live === null]);
+  const history = live ?? kept;
   const caps = useApp((s) => s.trainCaps);
   const spec: TrainSpec = layer.train ?? DEFAULT_TRAIN;
   const set = (props: Partial<TrainSpec>, gesture?: string) => sendCmd({ op: "set_train", id: layer.id, props }, gesture);
@@ -583,8 +599,18 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
               Resume
             </Button>
           ) : (
-            <Button kind="primary" disabled={!ready} onClick={() => run("start")} title={ready ? "Train this layer toward its objectives" : "Add an objective first"}>
-              Start training
+            <Button
+              kind="primary"
+              disabled={!ready}
+              onClick={() => run("start")}
+              title={!ready ? "Add an objective first" : leftOff ? "Carry on from where this layer's training stopped: same optimiser state, same place in the learning-rate schedule" : "Train this layer toward its objectives"}
+            >
+              {leftOff ? "Continue training" : "Start training"}
+            </Button>
+          )}
+          {state !== "running" && state !== "paused" && leftOff > 0 && (
+            <Button onClick={() => send({ type: "train", action: "reset", layer: layer.id })} title="Forget where training left off: the next run starts at the full learning rate with a new optimiser and an empty chart. The picture is not changed, but a fresh start on a trained layer shakes it up.">
+              Start fresh
             </Button>
           )}
           {(state === "running" || state === "paused") && <Button onClick={() => run("stop")}>Stop</Button>}

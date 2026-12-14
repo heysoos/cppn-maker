@@ -3,6 +3,8 @@
     document.json                    versioned document (deflated)
     weights/<layer_id>.safetensors   one per CPPN layer (stored)
     anchors/<layer_id>.safetensors   a layer's weights from before it was trained, where kept (stored)
+    training/<layer_id>.json         where a layer's training left off: step, loss history, optimiser settings
+    training/<layer_id>.safetensors  the optimiser's tensors for it (stored)
     assets/<id>.<ext>                only the assets the document references (stored)
     thumb.png                        optional preview
 """
@@ -10,12 +12,14 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import zipfile
 from pathlib import Path
 
 import numpy as np
 import safetensors.torch
+import torch
 from PIL import Image
 
 from ..assets.store import AssetStore
@@ -26,6 +30,30 @@ from ..net.cppn import CPPNNet, NetRegistry
 
 class ProjectError(Exception):
     pass
+
+
+def _pack_training(state: dict) -> tuple[dict, dict]:
+    """A layer's training state as (JSON-able settings, tensors by name) for the project file."""
+    opt, tensors, plain = state["opt"], {}, {}
+    for index, entry in opt["state"].items():
+        for name, value in entry.items():
+            if isinstance(value, torch.Tensor):
+                tensors[f"{index}.{name}"] = value.detach().cpu().contiguous()
+            else:
+                plain.setdefault(str(index), {})[name] = value
+    meta = {k: state[k] for k in ("step", "optimizer", "trainable", "history", "keep_every")}
+    return {**meta, "groups": opt["param_groups"], "plain": plain}, tensors
+
+
+def _unpack_training(meta: dict, tensors: dict) -> dict:
+    entries: dict[int, dict] = {}
+    for index, values in meta["plain"].items():
+        entries.setdefault(int(index), {}).update(values)
+    for key, value in tensors.items():
+        index, name = key.split(".", 1)
+        entries.setdefault(int(index), {})[name] = value
+    opt = {"state": dict(sorted(entries.items())), "param_groups": meta["groups"]}
+    return {"step": int(meta["step"]), "optimizer": meta["optimizer"], "trainable": meta["trainable"], "opt": opt, "history": meta["history"], "keep_every": int(meta["keep_every"])}
 
 
 def save_project(
@@ -52,6 +80,12 @@ def save_project(
                     anchor = nets.anchor(layer)
                     if anchor is not None:
                         z.writestr(f"anchors/{layer.id}.safetensors", safetensors.torch.save({k: v.contiguous() for k, v in anchor.items()}))
+                    training = nets.training(layer)
+                    if training is not None:
+                        meta, tensors = _pack_training(training)
+                        z.writestr(f"training/{layer.id}.json", json.dumps(meta), compress_type=zipfile.ZIP_DEFLATED)
+                        if tensors:
+                            z.writestr(f"training/{layer.id}.safetensors", safetensors.torch.save(tensors))
             for asset_id in needed:
                 src = assets.path(asset_id)
                 z.write(src, f"assets/{asset_id}{src.suffix}")
@@ -108,4 +142,11 @@ def load_project(path: Path, device, workdir: Path) -> tuple[Document, NetRegist
                     nets.set_anchor(layer, reference.state_dict())
                 except Exception:
                     pass  # an original that no longer fits is simply not kept
+            name = f"training/{layer.id}.json"
+            if isinstance(layer, CPPNLayer) and name in names:
+                try:
+                    tensors = f"training/{layer.id}.safetensors"
+                    nets.set_training(layer, _unpack_training(json.loads(z.read(name)), safetensors.torch.load(z.read(tensors)) if tensors in names else {}))
+                except Exception:
+                    pass  # training that cannot be read back starts afresh; the picture is unaffected
     return doc, nets, assets
