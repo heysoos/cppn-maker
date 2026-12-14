@@ -1428,6 +1428,19 @@ input[type="range"]::-moz-range-thumb {
   opacity: 0.45;
 }
 
+.solo-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-right: var(--s-1);
+}
+
+.solo-toggle[data-active] {
+  background: var(--c-accent);
+  border-color: var(--c-accent);
+  color: var(--c-accent-ink);
+}
+
 .stop-training {
   display: inline-flex;
   align-items: center;

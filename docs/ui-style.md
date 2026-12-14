@@ -26,7 +26,7 @@ in `frontend/src/kit/`; the gallery shows them all (open the app with `?kit`, e.
    result next to its sliders, updated as they move. A slider alone is not enough.
 4. **Help in the help bar, not in tooltips.** Every control takes `help`; the panel's help bar
    shows it while the mouse is over it, after the label in bold. Write it as a short plain
-   sentence that does not repeat the label. Say what the extremes do.
+   sentence that does not repeat the label. Say what the extremes do. Outside a panel with a help bar (the Layers panel, the top bar, the tools, dialogs) the same text shows as a tooltip, by itself (`installTooltips` in `kit/help.ts`): nothing is ever left without hover text.
 5. **Overview, then settings.** A section may start with a diagram (the network, the objective
    map). Give each part of the diagram and the setting below it the same `link` (e.g.
    `layer:2`, `obj:<id>`); hovering one lights up the other.

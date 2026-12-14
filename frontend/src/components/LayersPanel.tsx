@@ -314,14 +314,17 @@ export function LayersPanel() {
               <StopIcon /> Stop training
             </button>
           )}
-          <IconButton
-            title={soloing ? "Solo is on: the canvas shows only the selected layer. Click, or press Esc, to show every layer again." : "Solo: show only the selected layer on the canvas, even if it is hidden or a target. Select another layer to see that one instead."}
-            active={soloing}
+          <button
+            type="button"
+            className="button solo-toggle"
+            data-active={soloing || undefined}
+            aria-pressed={soloing}
             disabled={!selected}
+            title={soloing ? "Solo is on: the canvas shows only the selected layer. Click, or press Esc, to show every layer again." : "Solo: show only the selected layer on the canvas, even if it is hidden or a target. Select another layer to see that one instead."}
             onClick={() => selected && useApp.getState().setSolo(soloing ? null : selected.id)}
           >
-            <SoloIcon />
-          </IconButton>
+            <SoloIcon /> Solo
+          </button>
           <IconButton title="Add a CPPN layer" onClick={() => sendCmd({ op: "add_cppn" })}>
             <PlusIcon />
           </IconButton>
