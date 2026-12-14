@@ -139,6 +139,28 @@ def test_a_newer_render_request_supersedes_an_older_one(served):
         assert recv(ws)[0] == "json"  # nothing for req 1 was queued behind it
 
 
+def test_two_pictures_of_one_layer_asked_for_by_different_views_are_both_answered(served):
+    """The layer list, the Train tab and the Layer tab each ask for a thumbnail of the same layer: none may starve."""
+    client, session, app = served
+    gate = threading.Event()
+    app.state.worker.submit(gate.wait)
+    layer_id = session.doc.layers[0].id
+    small = {**REGION, "width": 24, "height": 16}
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "thumb", "region": small, "req": 1, "slot": "list"})
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "thumb", "region": REGION, "req": 2, "slot": "before-after"})
+        # a mask render of a layer with no mask answers "render_none" from the worker, after both thumbnails
+        ws.send_json({"type": "render", "layer": layer_id, "kind": "mask", "region": REGION, "req": 3})
+        ws.send_json({"type": "pick", "purpose": "open", "req": 1})
+        recv_json(ws, "picked")
+        gate.set()
+        drawn = []
+        while (msg := recv(ws))[0] == "frame" or msg[1].get("type") != "render_none":
+            if msg[0] == "frame":
+                drawn.append(msg[1]["req"])
+    assert sorted(drawn) == [1, 2], "one of the two thumbnails was never drawn"
+
+
 def _paused_render(monkeypatch, session, until):
     """Make the first render pause after its first pass, polling should_cancel until `until()` is true."""
     real = server_module.render_progressive

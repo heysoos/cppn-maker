@@ -673,7 +673,7 @@ function ObjectiveMap({ layer, objectives, hasAlpha, onOpen }: { layer: CPPNLaye
         ))}
       </svg>
       <div className="kit-omap-layer" style={{ top: H / 2 - thumbH / 2 }} {...helpAttrs("This layer", "The layer being trained. Its colours come out of the channels to the right.")}>
-        <Thumb layer={layer} />
+        <Thumb layer={layer} view="train" />
       </div>
       {chans.map((c, k) => (
         <span key={c} className="kit-omap-chan" data-chan={c} style={{ left: DOT - 9, top: cy(k) - 9 }} {...helpAttrs(c === "w" ? "Weights" : "Channel", c === "w" ? "The network's own weights: weight anchors act on these, not on the picture." : "One of the layer's channels. A wire goes to every goal that trains it.")}>

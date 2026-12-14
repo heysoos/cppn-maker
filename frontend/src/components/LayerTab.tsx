@@ -10,6 +10,7 @@ import type {
   Transform,
 } from "../protocol";
 import { canvasRect } from "../render/scheduler";
+import { thumbAsk } from "../render/thumbs";
 import { LAYER, type Channel } from "../settings/layer";
 import { newGestureId, useApp } from "../state/store";
 import { adjustActive, adjustPixels } from "../gl/curves";
@@ -263,7 +264,6 @@ function TransformGrid({
 // ------------------------------------------------------------------ before and after
 
 const PIC = 160;
-let picReq = 1_000_000; // apart from the layer list's thumbnail requests
 
 /** The layer's own picture before the colour settings and after them, side by side. */
 function BeforeAfter({ layer }: { layer: Layer }) {
@@ -280,9 +280,9 @@ function BeforeAfter({ layer }: { layer: Layer }) {
 
   useEffect(() => {
     if (!doc || busy) return;
-    const req = ++picReq;
+    const ask = thumbAsk(layer.id, "before-after");
     const off = onFrame("thumb", (frame) => {
-      if (frame.header.req !== req) return;
+      if (!ask.takes(frame.header)) return;
       raw.current = new ImageData(
         new Uint8ClampedArray(frame.pixels),
         frame.header.width,
@@ -297,7 +297,8 @@ function BeforeAfter({ layer }: { layer: Layer }) {
           layer: layer.id,
           kind: "thumb",
           region: { ...canvasRect(doc), width, height },
-          req,
+          req: ask.req,
+          slot: ask.slot,
         }),
       350,
     );

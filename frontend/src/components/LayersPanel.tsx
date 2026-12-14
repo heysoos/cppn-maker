@@ -5,6 +5,7 @@ import { chooseImages, onFrame, send } from "../net/socket";
 import { placeMenu } from "../place";
 import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
+import { thumbAsk } from "../render/thumbs";
 import { soloLayer, toggleSolo } from "../solo";
 import { newGestureId, useApp } from "../state/store";
 import { liveRun, trainingMark } from "../training";
@@ -12,9 +13,9 @@ import { IconButton, pretty, Segmented, Select } from "./controls";
 import { BrushIcon, CopyIcon, EyeIcon, FillIcon, ImageIcon, StopIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
 
 const THUMB = 40;
-let thumbReq = 1_000_000;
 
-export function Thumb({ layer }: { layer: Layer }) {
+/** The layer's small picture. `view` names where it is shown, so two views of one layer are both drawn. */
+export function Thumb({ layer, view = "list" }: { layer: Layer; view?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const key = useApp((s) => s.renderKeys[layer.id]);
   const busy = useApp((s) => s.gestures > 0);
@@ -25,14 +26,14 @@ export function Thumb({ layer }: { layer: Layer }) {
 
   useEffect(() => {
     if (!doc || !key || busy) return;
-    const req = ++thumbReq;
+    const ask = thumbAsk(layer.id, view);
     const off = onFrame("thumb", (frame) => {
-      if (frame.header.req !== req || !ref.current) return;
+      if (!ask.takes(frame.header) || !ref.current) return;
       const ctx = ref.current.getContext("2d")!;
       ctx.putImageData(new ImageData(new Uint8ClampedArray(frame.pixels), frame.header.width, frame.header.height), 0, 0);
     });
     // wait for the big render to go first; thumbnails are the least urgent thing on screen
-    const timer = window.setTimeout(() => send({ type: "render", layer: layer.id, kind: "thumb", region: { ...canvasRect(doc), width, height }, req }), 300);
+    const timer = window.setTimeout(() => send({ type: "render", layer: layer.id, kind: "thumb", region: { ...canvasRect(doc), width, height }, req: ask.req, slot: ask.slot }), 300);
     return () => {
       window.clearTimeout(timer);
       off();

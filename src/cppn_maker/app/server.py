@@ -109,7 +109,7 @@ class Engine:
 
     def __init__(self, session: Session, worker: Worker, picker, mads_per_sec: float):
         self.session, self.worker, self.picker, self.mads_per_sec = session, worker, picker, mads_per_sec
-        self.latest: dict[tuple[str, str], int] = {}
+        self.latest: dict[tuple, int] = {}
         self.export_cancel = threading.Event()
         self.last_render_ms = 0.0
         self._dialogs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cppn-dialog")
@@ -309,7 +309,9 @@ class Engine:
 
     def _render(self, conn: Connection, msg: dict) -> None:
         layer_id, kind, req = msg["layer"], msg["kind"], msg["req"]
-        slot = (layer_id, kind)
+        # a newer request from the same view replaces an older one; views that each show this
+        # layer (the layer list, the Train tab, the Layer tab) name their own slot so none starves
+        slot = (layer_id, kind, msg.get("slot", ""))
         self.latest[slot] = req
 
         def superseded() -> bool:
