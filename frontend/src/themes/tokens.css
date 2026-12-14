@@ -24,4 +24,6 @@
   --c-cat-weights: var(--c-series-3);
   --c-cat-meaning: var(--c-series-5);
   --checker: repeating-conic-gradient(var(--c-check-a) 0% 25%, var(--c-check-b) 0% 50%) 0 0 / 8px 8px;
+  /* The colour wheel, for hue pictures. */
+  --g-hue-wheel: conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
 }

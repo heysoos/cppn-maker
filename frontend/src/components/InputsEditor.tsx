@@ -89,7 +89,7 @@ function InputRow({ layer, index, aspect, onCommit, onRemove, onFocus }: { layer
   const parsed = tryParse(text);
   const error = "error" in parsed ? parsed.error.msg : compiledFor(text) ? null : "expression too long";
   return (
-    <div className="input-row" data-bad={error ? true : undefined}>
+    <div className="input-row" data-bad={error ? true : undefined} data-link={`input:${index}`}>
       <InputThumb source={error ? value : text} aspect={aspect} scale={layer.net.coord_scale} normalize={layer.net.normalize_inputs} />
       <div className="input-main">
         <input

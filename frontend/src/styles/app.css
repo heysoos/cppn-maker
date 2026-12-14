@@ -1415,53 +1415,6 @@ input[type="range"]::-moz-range-thumb {
   margin: var(--s-1) 0;
 }
 
-.shape-io,
-.shape-layer {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-height: var(--row);
-}
-
-.shape-io {
-  padding-right: var(--s-2);
-  background: var(--c-bench-2);
-  border-radius: var(--r-1);
-  color: var(--c-ink-faint);
-  font-size: var(--fs-small);
-}
-
-.shape-ix {
-  width: 26px;
-  flex: none;
-  text-align: center;
-  color: var(--c-ink-faint);
-  font-size: var(--fs-small);
-  font-variant-numeric: tabular-nums;
-}
-
-.shape-layer .meter-row {
-  flex: 1;
-  min-width: 0;
-}
-
-.shape-strip {
-  display: flex;
-  gap: 3px;
-  align-items: center;
-}
-
-.shape-strip .input-thumb {
-  margin: 0;
-}
-
-.shape-note {
-  margin-left: auto;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .shape-foot {
   display: flex;
   align-items: center;

@@ -1,21 +1,28 @@
-// Everything that shapes a CPPN layer's picture: its seed, inputs, architecture, latent vector
-// and colour output. Controls follow the website's CPPN panel: drag a row to change it,
-// right-click to reset, lock what you like, then Randomize the rest.
+// Everything that shapes a CPPN layer's picture: the network diagram first, then its presets,
+// inputs, layers, output, latent and seed. Settings come from settings/network.ts and share
+// links with the diagram (see docs/ui-style.md).
 import { useState } from "react";
 import { ask } from "../actions";
 import { chooseImage } from "../net/socket";
 import type { PresetRecipe } from "../presets";
-import { DEFAULT_NET, type Command, type CPPNLayer, type GradientStop } from "../protocol";
+import type { Command, CPPNLayer, GradientStop, NetworkSpec } from "../protocol";
 import { randomLatent, randomWidths } from "../randomize";
 import { newGestureId, useApp } from "../state/store";
-import { Button, IconButton, LockButton, NumberField, Section, Segmented, Slider, Toggle } from "./controls";
+import { Bars } from "../kit/Bars";
+import { helpAttrs } from "../kit/help";
+import { Setting } from "../kit/Setting";
+import { NETWORK } from "../settings/network";
+import { Button, IconButton, LockButton, NumberField, Section } from "./controls";
 import { DiceIcon, TrashIcon } from "./icons";
 import { InputsEditor, rollInputs } from "./InputsEditor";
 import { PresetGrid } from "./PresetGrid";
-import { ShapeRows } from "./ShapeRows";
+import { NetDiagram } from "./NetDiagram";
+import { ActivationGlyph, defaultAct, nextAct, ShapeRows } from "./ShapeRows";
 import { Variations } from "./Variations";
 
 type NetProps = Extract<Command, { op: "set_net" }>["props"];
+
+const RGB_PICTURE = "radial-gradient(circle at 35% 40%, var(--c-chan-r) 0 27%, transparent 29%), radial-gradient(circle at 65% 40%, var(--c-chan-g) 0 27%, transparent 29%), radial-gradient(circle at 50% 70%, var(--c-chan-b) 0 27%, transparent 29%)";
 
 const newSeed = () => Math.floor(Math.random() * 1_000_000);
 
@@ -73,114 +80,90 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
     } else if (!locked("latent")) sendCmd({ op: "set_z", id, z: randomLatent(layer.z.length) }, gesture);
   };
 
+  const cycleAct = (i: number) => {
+    const act = (j: number) => net.activations?.[j] ?? defaultAct(j);
+    set({ activations: net.widths.map((_, j) => (j === i ? nextAct(act(i)) : act(j))) });
+  };
+  const lockedWidths = () => new Map(net.widths.flatMap((w, i) => (useApp.getState().locks[`${id}/w${i}`] ? [[i, w] as [number, number]] : [])));
+  const outputPictures: Record<NetworkSpec["output"], string> = {
+    rgb: RGB_PICTURE + ", var(--c-well)",
+    rgba: RGB_PICTURE + ", repeating-conic-gradient(var(--c-check-a) 0% 25%, var(--c-check-b) 0% 50%) 0 0 / 8px 8px",
+    hsv: "radial-gradient(closest-side, var(--c-ink-faint), transparent), var(--g-hue-wheel)",
+    mono: `linear-gradient(90deg, ${net.gradient.map(([p, c]) => `${c} ${p * 100}%`).join(", ")})`,
+  };
+
   return (
     <>
-      <Section title="Presets">
-        <PresetGrid layer={layer} onApply={(recipe) => void applyPreset(recipe)} />
-      </Section>
-
-      <Section
-        title="Pattern"
-        actions={
-          <div className="row">
-            <Button onClick={() => void randomize()} title="New seed, shape, inputs, zoom and latent. Locked settings stay as they are.">
-              <DiceIcon /> Randomize
-            </Button>
-            <Button onClick={() => setShowVariations((v) => !v)} title="Browse alternatives">
-              {showVariations ? "Hide variations" : "Variations"}
-            </Button>
-          </div>
-        }
-      >
-        {showVariations && <Variations layer={layer} mayRestart={mayRestart} />}
-        <div className="row">
-          <NumberField label="Seed" value={net.seed} digits={0} onCommit={(seed) => void reseed(Math.round(seed))} />
-          <IconButton title="New random seed" onClick={() => void reseed(newSeed())}>
-            <DiceIcon />
-          </IconButton>
-          <LockButton lockKey={`${id}/seed`} what="Seed" />
-        </div>
-        <Slider label="Zoom" value={net.coord_scale} min={0.05} max={40} log suffix="×" resetTo={DEFAULT_NET.coord_scale} lockKey={`${id}/zoom`} onChange={(coord_scale, g) => set({ coord_scale }, g)} />
-        <p className="hint">Drag a row to change it, right-click to reset it, Alt-click to lock it. Randomize and presets leave locked settings alone.</p>
-      </Section>
-
-      <Section
-        title="Inputs"
-        actions={<LockButton lockKey={`${id}/inputs`} what="All inputs" />}
-      >
-        <InputsEditor layer={layer} setNet={set} mayRestart={mayRestart} />
-        {net.image_inputs.map((input, i) => (
-          <div className="row" key={`${input.asset}-${i}`}>
-            <Slider label={`Image ${i + 1}`} value={input.gain} min={-5} max={5} resetTo={1} onChange={(gain, g) => set({ image_inputs: net.image_inputs.map((x, j) => (j === i ? { ...x, gain } : x)) }, g)} />
-            <IconButton title="Remove this image input" onClick={() => void restart({ image_inputs: net.image_inputs.filter((_, j) => j !== i) })}>
-              <TrashIcon />
-            </IconButton>
-          </div>
-        ))}
-        <div className="row">
-          <Button onClick={addImageInput} title="Feed an image's brightness into the network as one more input">
-            Add an image as an input
-          </Button>
-        </div>
-      </Section>
-
       <Section
         title="Network"
         actions={
           <div className="row">
-            <IconButton title="Roll a new shape (locked layers stay)" onClick={() => void restart({ widths: randomWidths(net.inputs.length + net.image_inputs.length, net.z_dim, new Map(net.widths.flatMap((w, i) => (useApp.getState().locks[`${id}/w${i}`] ? [[i, w] as [number, number]] : [])))) })}>
+            <IconButton title="Roll a new shape" help="Roll a new shape. Locked layers stay." onClick={() => void restart({ widths: randomWidths(net.inputs.length + net.image_inputs.length, net.z_dim, lockedWidths()) })}>
               <DiceIcon />
             </IconButton>
             <LockButton lockKey={`${id}/shape`} what="The whole shape" />
           </div>
         }
       >
+        <NetDiagram layer={layer} onCycleAct={cycleAct} />
+      </Section>
+
+      <Section title="Presets">
+        <PresetGrid layer={layer} onApply={(recipe) => void applyPreset(recipe)} />
+      </Section>
+
+      <Section title="Inputs" actions={<LockButton lockKey={`${id}/inputs`} what="All inputs" />}>
+        <InputsEditor layer={layer} setNet={set} mayRestart={mayRestart} />
+        {net.image_inputs.map((input, i) => (
+          <div className="row" key={`${input.asset}-${i}`} data-link={`image:${i}`}>
+            <Setting spec={NETWORK.gain} label={`Image ${i + 1}`} link={`image:${i}`} value={input.gain} onChange={(gain, g) => set({ image_inputs: net.image_inputs.map((x, j) => (j === i ? { ...x, gain } : x)) }, g)} />
+            <IconButton title="Remove this image input" onClick={() => void restart({ image_inputs: net.image_inputs.filter((_, j) => j !== i) })}>
+              <TrashIcon />
+            </IconButton>
+          </div>
+        ))}
+        <div className="row">
+          <Button onClick={addImageInput} help="Feed an image's brightness into the network as one more input.">
+            + Image
+          </Button>
+        </div>
+      </Section>
+
+      <Section title="Layers">
         <ShapeRows layer={layer} onWidths={(widths) => void restart({ widths })} onActivations={(activations) => set({ activations })} />
-        <Segmented
-          label="Activation"
+        <Setting
+          spec={NETWORK.activation}
           value={net.activation}
-          resetTo="tanh"
-          options={[
-            { value: "tanh", label: "Tanh" },
-            { value: "sine", label: "Sine (SIREN)" },
-          ]}
+          columns={2}
+          aspect={4}
+          options={NETWORK.activation.options.map((o) => ({ ...o, icon: <ActivationGlyph name={o.value === "sine" ? "sin" : "tanh"} width={60} height={26} /> }))}
           onChange={(activation) => void restart(activation === "sine" ? { activation, fourier: false } : { activation })}
         />
         {net.activation === "sine" ? (
           <>
-            <Slider label="First ω₀" value={net.first_omega0} min={1} max={300} log digits={1} commitOnRelease resetTo={DEFAULT_NET.first_omega0} onChange={(first_omega0) => void restart({ first_omega0 })} />
-            <Slider label="Hidden ω₀" value={net.hidden_omega0} min={1} max={100} log digits={1} commitOnRelease resetTo={DEFAULT_NET.hidden_omega0} onChange={(hidden_omega0) => void restart({ hidden_omega0 })} />
+            <Setting spec={NETWORK.first_omega0} value={net.first_omega0} onChange={(first_omega0) => void restart({ first_omega0 })} />
+            <Setting spec={NETWORK.hidden_omega0} value={net.hidden_omega0} onChange={(hidden_omega0) => void restart({ hidden_omega0 })} />
           </>
         ) : (
           <>
-            <Toggle label="Fourier features" checked={net.fourier} resetTo={false} onChange={(fourier) => void restart({ fourier })} />
+            <Setting spec={NETWORK.fourier} value={net.fourier} onChange={(fourier) => void restart({ fourier })} />
             {net.fourier && (
               <>
-                <NumberField label="Feature count" value={net.fourier_dim} digits={0} resetTo={DEFAULT_NET.fourier_dim} onCommit={(v) => void restart({ fourier_dim: Math.max(1, Math.round(v)) })} />
-                <Slider label="Feature scale" value={net.fourier_scale} min={0.1} max={20} log commitOnRelease resetTo={DEFAULT_NET.fourier_scale} onChange={(fourier_scale) => void restart({ fourier_scale })} />
+                <Setting spec={NETWORK.fourier_dim} value={net.fourier_dim} onChange={(v) => void restart({ fourier_dim: Math.max(1, Math.round(v)) })} />
+                <Setting spec={NETWORK.fourier_scale} value={net.fourier_scale} onChange={(fourier_scale) => void restart({ fourier_scale })} />
               </>
             )}
           </>
         )}
-        <p className="hint">Changing the shape, the activation or the number of inputs starts the layer again from its seed.</p>
       </Section>
 
       <Section title="Output" actions={<LockButton lockKey={`${id}/output`} what="Colour output" />}>
-        <Segmented
-          label="Colour"
-          value={net.output}
-          resetTo="rgb"
-          options={[
-            { value: "rgb", label: "RGB" },
-            { value: "hsv", label: "HSV" },
-            { value: "mono", label: "Gradient" },
-            { value: "rgba", label: "RGBA" },
-          ]}
-          onChange={(output) => void restart({ output })}
-        />
+        <div data-link="out">
+          <Setting spec={NETWORK.output} value={net.output} columns={4} aspect={5 / 2} options={NETWORK.output.options.map((o) => ({ ...o, picture: outputPictures[o.value], link: "out" }))} onChange={(output) => void restart({ output })} />
+        </div>
         {net.output === "mono" && (
           <div className="gradient">
-            <div className="gradient-bar" style={{ backgroundImage: `linear-gradient(90deg, ${net.gradient.map(([p, c]) => `${c} ${p * 100}%`).join(", ")})` }} />
+            <div className="gradient-bar" style={{ backgroundImage: outputPictures.mono }} />
             {net.gradient.map(([pos, colour], i) => (
               <div className="row" key={i}>
                 <input type="color" className="swatch" value={colour} onChange={(e) => setStop(i, { colour: e.target.value }, `gradient-${id}-${i}`)} aria-label={`Colour of stop ${i + 1}`} />
@@ -199,26 +182,43 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         title="Latent"
         actions={
           <div className="row">
-            <Button onClick={() => sendCmd({ op: "set_z", id, z: randomLatent(layer.z.length) })} title="A new random latent vector">
+            <Button onClick={() => sendCmd({ op: "set_z", id, z: randomLatent(layer.z.length) })} help="A new random latent vector.">
               <DiceIcon /> Randomize
             </Button>
-            <Button onClick={() => sendCmd({ op: "set_z", id, z: layer.z.map(() => 0) })} title="Set every latent value to zero">
+            <Button onClick={() => sendCmd({ op: "set_z", id, z: layer.z.map(() => 0) })} help="Set every latent value to zero.">
               Zero
             </Button>
             <LockButton lockKey={`${id}/latent`} what="The latent" />
           </div>
         }
       >
-        <Slider label="Strength" value={net.z_scale} min={0} max={6} resetTo={DEFAULT_NET.z_scale} onChange={(z_scale, g) => set({ z_scale }, g)} />
-        <NumberField label="Dimensions" value={net.z_dim} digits={0} resetTo={DEFAULT_NET.z_dim} onCommit={(v) => void restart({ z_dim: Math.max(1, Math.round(v)) })} />
-        <details className="fold">
-          <summary>Individual values</summary>
-          <div className="z-grid">
-            {layer.z.map((value, i) => (
-              <Slider key={i} label={`z${i + 1}`} value={value} min={-3} max={3} resetTo={0} onChange={(v, g) => setZ(i, v, g)} />
-            ))}
+        <Bars values={layer.z} min={NETWORK.latent.min} max={NETWORK.latent.max} resetTo={NETWORK.latent.default} label="Latent" help="Each bar is one latent value: drag it up or down, Shift for fine, right-click to reset. Changing them morphs the picture without changing its character." link="z" onChange={setZ} />
+        <Setting spec={NETWORK.z_scale} value={net.z_scale} link="z" onChange={(z_scale, g) => set({ z_scale }, g)} />
+        <Setting spec={NETWORK.z_dim} value={net.z_dim} link="z" onChange={(v) => void restart({ z_dim: Math.max(1, Math.round(v)) })} />
+      </Section>
+
+      <Section
+        title="Pattern"
+        actions={
+          <div className="row">
+            <Button onClick={() => void randomize()} help="New seed, shape, inputs, zoom and latent. Locked settings stay as they are.">
+              <DiceIcon /> Randomize
+            </Button>
+            <Button onClick={() => setShowVariations((v) => !v)} help="Browse alternatives side by side.">
+              {showVariations ? "Hide variations" : "Variations"}
+            </Button>
           </div>
-        </details>
+        }
+      >
+        {showVariations && <Variations layer={layer} mayRestart={mayRestart} />}
+        <div className="row" {...helpAttrs("Seed", "Picks the starting weights. Same seed, same picture.")}>
+          <NumberField label="Seed" value={net.seed} digits={0} onCommit={(seed) => void reseed(Math.round(seed))} />
+          <IconButton title="New random seed" onClick={() => void reseed(newSeed())}>
+            <DiceIcon />
+          </IconButton>
+          <LockButton lockKey={`${id}/seed`} what="Seed" />
+        </div>
+        <Setting spec={NETWORK.zoom} value={net.coord_scale} lockKey={`${id}/zoom`} onChange={(coord_scale, g) => set({ coord_scale }, g)} />
       </Section>
     </>
   );

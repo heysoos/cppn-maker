@@ -23,7 +23,8 @@ type Props<T extends string | number> = {
   help?: string;
 };
 
-const asBackground = (p: string) => (/^(url|var|linear-|radial-|conic-|repeating-)/.test(p) ? p : `url("${p}")`);
+/** An image path or data URL is drawn to cover the box; anything else is a CSS background as it is. */
+const asBackground = (p: string) => (/^(url\(|var\(|linear-|radial-|conic-|repeating-)/.test(p) ? p : `url("${p}") center / cover`);
 
 export function Choice<T extends string | number>({ options, value, onPick, onReset, look = "chips", columns, aspect, label, help }: Props<T>) {
   const on = (v: T) => (Array.isArray(value) ? (value as readonly T[]).includes(v) : value === v);
@@ -53,7 +54,7 @@ export function Choice<T extends string | number>({ options, value, onPick, onRe
           {...helpAttrs(o.help ? o.label : label, o.help ?? help)}
         >
           {o.swatch !== undefined && <i className="kit-swatch" style={{ background: o.swatch }} />}
-          {o.picture !== undefined && <i className="kit-picture" style={{ background: `${asBackground(o.picture)} center / cover` }} />}
+          {o.picture !== undefined && <i className="kit-picture" style={{ background: asBackground(o.picture) }} />}
           {o.icon !== undefined && <i className="kit-icon">{o.icon}</i>}
           <span>{o.label}</span>
         </button>

@@ -1,0 +1,141 @@
+// The network at a glance: inputs, hidden layers (height = units), activations, output. Each part
+// has the same data-link as its setting below, so hovering one lights up the other.
+import type { CPPNLayer } from "../protocol";
+import { paramCount } from "../randomize";
+import { useApp } from "../state/store";
+import { helpAttrs } from "../kit/help";
+import { activationPath } from "../kit/glyphs";
+import { netGeometry, OUT_X_FROM_RIGHT, PILL_W, type Bar } from "../kit/netGeometry";
+import { InputThumb } from "./InputsEditor";
+
+const W = 376;
+const H = 196;
+const defaultAct = (i: number) => (i === 0 ? "none" : "tanh");
+
+const OUT_CHANNELS = {
+  rgb: [["R", "var(--c-chan-r)"], ["G", "var(--c-chan-g)"], ["B", "var(--c-chan-b)"]],
+  rgba: [["R", "var(--c-chan-r)"], ["G", "var(--c-chan-g)"], ["B", "var(--c-chan-b)"], ["A", "url(#net-chk)"]],
+  hsv: [["H", "var(--c-series-5)"], ["S", "var(--c-series-4)"], ["V", "var(--c-ink-dim)"]],
+} as const;
+const OUT_NAME = { rgb: "RGB", hsv: "HSV", mono: "Gradient", rgba: "RGBA" } as const;
+
+function band(a: { top: number; h: number }, b: { top: number; h: number }, ax: number, bx: number, key: string) {
+  const wires = [];
+  for (let k = 0; k < 4; k++)
+    for (let m = 0; m < 4; m += 2) wires.push(<line key={`${key}-${k}-${m}`} className="net-wire" x1={ax} y1={a.top + (a.h * (k + 0.5)) / 4} x2={bx} y2={b.top + (b.h * (m + 0.5)) / 4} />);
+  return (
+    <g key={key}>
+      <polygon className="net-band" points={`${ax},${a.top} ${bx},${b.top} ${bx},${b.top + b.h} ${ax},${a.top + a.h}`} />
+      {wires}
+    </g>
+  );
+}
+
+export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct: (i: number) => void }) {
+  const canvas = useApp((s) => s.doc!.canvas);
+  const net = layer.net;
+  const g = netGeometry({ inputs: net.inputs, images: net.image_inputs.length, zDim: net.z_dim, widths: net.widths, width: W, height: H });
+  const first = g.layers[0];
+  const last = g.layers[g.layers.length - 1];
+  const act = (i: number) => net.activations?.[i] ?? defaultAct(i);
+  const ox = W - OUT_X_FROM_RIGHT;
+  const chans = net.output === "mono" ? null : OUT_CHANNELS[net.output];
+  const out = chans ? { top: g.mid - (chans.length * 22 - 4) / 2, h: chans.length * 22 - 4 } : { top: g.mid - 34, h: 68 };
+  const weights = paramCount(net.widths, net.inputs.length + net.image_inputs.length, net.z_dim, net.output === "mono" ? 1 : net.output === "rgba" ? 4 : 3);
+  const zMax = Math.max(1, ...layer.z.map(Math.abs));
+
+  return (
+    <svg className="net-diagram" width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
+      <defs>
+        <pattern id="net-chk" width="6" height="6" patternUnits="userSpaceOnUse">
+          <rect width="6" height="6" style={{ fill: "var(--c-check-a)" }} />
+          <rect width="3" height="3" style={{ fill: "var(--c-check-b)" }} />
+          <rect x="3" y="3" width="3" height="3" style={{ fill: "var(--c-check-b)" }} />
+        </pattern>
+        <linearGradient id="net-mono" x1="0" y1="1" x2="0" y2="0">
+          {net.gradient.map(([p, c], i) => (
+            <stop key={i} offset={p} stopColor={c} />
+          ))}
+        </linearGradient>
+      </defs>
+      {g.pills.map((p, k) => {
+        const yb = first.top + (first.h * (k + 0.5)) / g.pills.length;
+        return <path key={p.link} className="net-wire" d={`M${PILL_W + 2} ${p.y} C ${PILL_W + 22} ${p.y}, ${PILL_W + 17} ${yb}, ${first.x - 9} ${yb}`} strokeDasharray={p.kind === "z" ? "2 2" : undefined} />;
+      })}
+      {g.layers.slice(1).map((b, i) => band(g.layers[i], b, g.layers[i].x + 9, b.x - 9, `b${i}`))}
+      {band(last, out, last.x + 9, ox, "out")}
+      <g className="net-out" data-link="out" {...helpAttrs("Output", `${OUT_NAME[net.output]}: what the last layer's values become. Change it under Output.`)}>
+        {chans ? (
+          chans.map(([l, c], k) => (
+            <g key={l}>
+              <rect x={ox} y={out.top + k * 22} width="18" height="18" rx="3" style={{ fill: c }} />
+              <text className="net-out-letter" x={ox + 9} y={out.top + k * 22 + 12.5} textAnchor="middle">
+                {l}
+              </text>
+            </g>
+          ))
+        ) : (
+          <rect x={ox} y={out.top} width="18" height={out.h} rx="3" fill="url(#net-mono)" />
+        )}
+        <rect x={ox - 4} y={g.mid - 52} width="28" height="104" fill="transparent" />
+        <text x={ox + 9} y={g.mid + 62} textAnchor="middle">
+          {OUT_NAME[net.output]}
+        </text>
+      </g>
+      {g.pills.map((p) => {
+        const help =
+          p.kind === "z"
+            ? helpAttrs("Latent", "Extra values fed to every pixel. Changing them morphs the picture without changing its character.")
+            : p.kind === "image"
+              ? helpAttrs("Image input", "An image's brightness fed in as one more input.")
+              : helpAttrs("Input", "A picture made from x, y and r that the network gets as one input. Edit it under Inputs.");
+        const label = p.kind === "z" ? `latent ×${net.z_dim}` : p.kind === "image" ? `image ${p.index + 1}` : net.inputs[p.index];
+        return (
+          <g key={p.link} className="net-pill" data-link={p.link} {...help}>
+            <rect className="net-pill-bg" x="2" y={p.y - 10} width={PILL_W} height="20" rx="3" />
+            {p.kind === "input" && (
+              <foreignObject x="4" y={p.y - 8} width="24" height="16">
+                <InputThumb source={net.inputs[p.index]} aspect={canvas.width_px / canvas.height_px} scale={net.coord_scale} normalize={net.normalize_inputs} size={16} />
+              </foreignObject>
+            )}
+            {p.kind === "image" && <rect x="4" y={p.y - 8} width="24" height="16" rx="2" className="net-image" />}
+            {p.kind === "z" &&
+              layer.z.slice(0, 8).map((v, k) => <rect key={k} x={4 + k * 3} y={p.y - Math.max(0, v / zMax) * 7} width="2" height={Math.max(1, (Math.abs(v) / zMax) * 7)} className="net-zbar" />)}
+            <text x="32" y={p.y + 3.5}>
+              {label.length > 11 ? `${label.slice(0, 10)}…` : label}
+            </text>
+          </g>
+        );
+      })}
+      {g.layers.map((b: Bar) => (
+        <g key={b.link}>
+          <g className="net-layer" data-link={b.link} {...helpAttrs(`Layer ${b.index + 1}`, `${b.units} units. Taller means more. Change it in the rows below; the diagram follows.`)}>
+            <rect className="net-bar" x={b.x - 9} y={b.top} width="18" height={b.h} rx="4" />
+            {Array.from({ length: Math.min(b.units, 24) }, (_, k) => {
+              const y = b.top + 4 + ((b.h - 8) * (k + 0.5)) / Math.min(b.units, 24);
+              return <line key={k} className="net-tick" x1={b.x - 5} x2={b.x + 5} y1={y} y2={y} />;
+            })}
+            <text className="net-units" x={b.x} y={b.top - 5} textAnchor="middle">
+              {b.units}
+            </text>
+          </g>
+          {net.activation === "tanh" && (
+            <g
+              className="net-glyph"
+              data-link={`act:${b.index}`}
+              role="button"
+              onClick={() => onCycleAct(b.index)}
+              {...helpAttrs("Activation", `Layer ${b.index + 1}'s activation, drawn as its curve: ${act(b.index) === "none" ? "linear" : act(b.index)}. Click for the next one. The weights stay.`)}
+            >
+              <rect x={b.x - 15} y={b.top + b.h + 5} width="30" height="18" rx="3" />
+              <path d={activationPath(act(b.index), b.x - 12, b.top + b.h + 6, 24, 16)} />
+            </g>
+          )}
+        </g>
+      ))}
+      <text className="net-count" x={W - 2} y={H - 2} textAnchor="end">
+        {weights >= 1000 ? `${(weights / 1000).toFixed(1)}k` : weights} weights
+      </text>
+    </svg>
+  );
+}
