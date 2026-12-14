@@ -1,0 +1,111 @@
+"""Where a training step looks, as the Train tab's Sampling picture shows it: the grid, the box
+Area fits to the target, the points Scatter draws."""
+
+import io
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from cppn_maker.app.server import create_app
+from cppn_maker.app.session import CommandError, Session
+
+
+def _left_third():
+    """Opaque orange on the left third, fully transparent elsewhere."""
+    arr = np.zeros((40, 60, 4), np.uint8)
+    arr[..., :3] = (200, 60, 30)
+    arr[:, :20, 3] = 255
+    buf = io.BytesIO()
+    Image.fromarray(arr).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def session(device, tmp_path):
+    s = Session(device, tmp_path / "work", tmp_path / "home", seed=4)
+    layer = s.doc.layers[0].id
+    s.apply({"op": "set_canvas", "props": {"width_px": 300, "height_px": 200}})
+    s.apply({"op": "set_net", "id": layer, "props": {"widths": [8], "output": "rgba"}})
+    asset = s.import_asset(_left_third(), "third.png")["id"]
+    objective = {"id": "img", "kind": "image", "asset": asset, "fit": "stretch", "channels": "rgb", "outside": "clear"}
+    s.apply({"op": "set_train", "id": layer, "props": {"objectives": [objective], "resolution": 64}})
+    return s
+
+
+def _train(session, **props):
+    session.apply({"op": "set_train", "id": session.doc.layers[0].id, "props": props})
+
+
+def test_grid_is_the_whole_canvas_one_dot_a_pixel(session):
+    got = session.training_samples(session.doc.layers[0].id)
+    assert got["sampling"] == "grid"
+    assert got["grid"] == [64, 43] and got["count"] == 64 * 43
+    assert got["box"] == [0.0, 0.0, 1.0, 1.0]
+    assert got["points"] == []
+
+
+def test_area_fits_its_grid_to_the_target(session):
+    _train(session, sampling="area")
+    got = session.training_samples(session.doc.layers[0].id)
+    assert got["sampling"] == "area"
+    x0, y0, x1, y1 = got["box"]
+    assert x0 < 0.05 and 0.3 < x1 < 0.45  # the left third, a pixel or so to spare
+    assert y0 < 0.05 and y1 > 0.95
+    w, h = got["grid"]
+    assert got["count"] == w * h and h > w  # a tall box: the grid follows its shape
+
+
+def test_area_of_a_fading_target_is_the_whole_canvas(session):
+    _train(session, sampling="area")
+    o = session.doc.layers[0].train.objectives[0]
+    session.apply({"op": "set_train", "id": session.doc.layers[0].id, "props": {"objectives": [{"id": o.id, "kind": "image", "asset": o.asset, "fit": "stretch", "channels": "rgba", "outside": "fade"}]}})
+    assert session.training_samples(session.doc.layers[0].id)["box"] == [0.0, 0.0, 1.0, 1.0]
+
+
+def test_scatter_draws_its_points_on_the_target(session):
+    _train(session, sampling="scatter", points=300)
+    got = session.training_samples(session.doc.layers[0].id)
+    assert got["sampling"] == "scatter" and got["count"] == 300
+    points = np.array(got["points"])
+    assert points.shape == (300, 2)
+    assert points[:, 0].max() < 0.4 and points.min() >= 0.0 and points[:, 1].max() <= 1.0
+
+
+def test_scatter_shows_at_most_the_points_asked_for(session):
+    _train(session, sampling="scatter", points=0)  # 0: as many as the grid has pixels
+    got = session.training_samples(session.doc.layers[0].id, most=100)
+    assert got["count"] == 64 * 43 and len(got["points"]) == 100
+
+
+def test_scatter_with_nothing_to_scatter_trains_on_the_grid(session):
+    o = session.doc.layers[0].train.objectives[0]
+    session.apply({"op": "set_train", "id": session.doc.layers[0].id, "props": {"sampling": "scatter", "objectives": [{"id": o.id, "kind": "image", "asset": o.asset, "fit": "stretch", "channels": "rgb", "outside": "clear", "metric": "ssim"}]}})
+    got = session.training_samples(session.doc.layers[0].id)
+    assert got["sampling"] == "grid" and got["points"] == []
+
+
+def test_a_layer_that_does_not_train_has_no_samples(session):
+    with pytest.raises(CommandError):
+        session.training_samples("nope")
+
+
+def test_the_samples_route(session):
+    _train(session, sampling="scatter", points=50)
+    app = create_app(session, None, mads_per_sec=1e15)
+    try:
+        with TestClient(app, base_url="http://127.0.0.1") as client:
+            got = client.get(f"/api/layers/{session.doc.layers[0].id}/samples").json()
+            assert got["sampling"] == "scatter" and len(got["points"]) == 50
+            assert client.get("/api/layers/nope/samples").status_code == 404
+    finally:
+        app.state.worker.stop()
+
+
+def test_a_layer_not_set_up_to_train_shows_the_default_grid(device, tmp_path):
+    s = Session(device, tmp_path / "work", tmp_path / "home", seed=4)
+    layer = s.doc.layers[0]
+    layer.train = None
+    got = s.training_samples(layer.id)
+    assert got["sampling"] == "grid" and got["box"] == [0.0, 0.0, 1.0, 1.0] and got["count"] > 0

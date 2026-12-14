@@ -42,7 +42,8 @@ from ..document.model import (
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
 from ..factory import new_cppn_layer, new_fill_layer, new_image_layer
 from ..net.cppn import CPPNNet, NetRegistry, load_matching, seeded_z, shape_signature
-from ..train.trainer import Trainer
+from ..train import sampling as S
+from ..train.trainer import Trainer, pointwise
 from ..net.presets import PRESETS
 from .presets import PresetStore
 from ..project.file import load_project, save_project
@@ -467,6 +468,44 @@ class Session:
         except ValueError as e:  # nothing to aim at, a layer that is gone
             raise CommandError(str(e)) from e
         return (rgba.clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()
+
+    def training_samples(self, layer_id: str, most: int = 2000) -> dict:
+        """Where a training step looks, as fractions of the canvas from its top-left: the box its
+        grid covers (Area fits it to the targets), the grid's size, how many pixels or points a
+        step compares, and for Scatter up to `most` of the points one step draws. Works the
+        layout out as the trainer does, on a trainer of its own, without changing anything."""
+        layer = self._layer_by_id(layer_id)
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("this layer does not train")
+        doc, spec, canvas = self.doc, layer.train if layer.train is not None else TrainSpec(), self.doc.canvas
+        aspect = canvas.width_px / canvas.height_px
+        width = spec.resolution if aspect >= 1 else max(8, round(spec.resolution * aspect))
+        height = spec.resolution if aspect < 1 else max(8, round(spec.resolution / aspect))
+        whole = canvas_region(canvas, width, height)
+        objectives = [o for o in spec.objectives if o.enabled and o.weight > 0]
+        pictures = [o for o in objectives if o.kind == "image"]
+        scattered = [o for o in pictures if spec.sampling == "scatter" and pointwise(o)]
+
+        def box(r) -> list[float]:
+            return [round((r.x0 + aspect) / (2 * aspect), 4), round((r.y0 + 1) / 2, 4), round((r.x1 + aspect) / (2 * aspect), 4), round((r.y1 + 1) / 2, 4)]
+
+        trainer, keys = Trainer(layer.id, self.ctx), {}
+        try:
+            with torch.no_grad():
+                if scattered:
+                    trainer._look(doc, layer, whole, None, keys)
+                    cloud = trainer._gather(doc, layer, spec, scattered, whole, keys)
+                    count = spec.points or width * height
+                    xy = S.to_document(cloud["region"], S.draw(cloud["density"], min(count, max(1, int(most))))).cpu()
+                    fx, fy = (xy[:, 0] + aspect) / (2 * aspect), (xy[:, 1] + 1) / 2
+                    points = [[round(float(x), 4), round(float(y), 4)] for x, y in zip(fx, fy)]
+                    return {"sampling": "scatter", "grid": [width, height], "box": box(cloud["region"]), "count": count, "points": points}
+                if spec.sampling == "area" and pictures:
+                    region, _ = trainer._fitted(doc, layer, spec, pictures, whole, keys, width, height)
+                    return {"sampling": "area", "grid": [region.width, region.height], "box": box(region), "count": region.width * region.height, "points": []}
+        except ValueError as e:  # a target that is gone
+            raise CommandError(str(e)) from e
+        return {"sampling": "grid", "grid": [width, height], "box": box(whole), "count": width * height, "points": []}
 
     def _open_segment(self) -> None:
         layer = self._layer_by_id(self.trainer.layer_id)

@@ -605,6 +605,15 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
             return JSONResponse({"message": str(e)}, status_code=404)
         return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/layers/{layer_id}/samples")
+    async def training_samples(layer_id: str, most: int = 2000):
+        """Where a training step looks: the grid, Area's box, Scatter's points."""
+        try:
+            data = await asyncio.wrap_future(worker.submit(lambda: session.training_samples(layer_id, max(1, min(most, 5000))), priority=FAST))
+        except CommandError as e:
+            return JSONResponse({"message": str(e)}, status_code=404)
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/layers/{layer_id}/mask")
     async def layer_mask(layer_id: str, size: int = 64):
         """A layer's mask over the whole canvas, white where the layer shows: the thumbnail in the layer list."""

@@ -966,3 +966,39 @@ path.net-wire {
   border: 1px solid var(--c-line-soft);
   border-radius: var(--r-1);
 }
+
+/* the Sampling picture: where a training step looks, over the target */
+.kit-samples-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.kit-samples {
+  background: var(--checker);
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-1);
+  overflow: hidden;
+}
+.kit-samples svg {
+  display: block;
+}
+.kit-samples-dots circle {
+  fill: var(--c-accent);
+  stroke: var(--c-well);
+  stroke-width: 0.6;
+  opacity: 0.9;
+}
+.kit-samples-hidden circle {
+  opacity: 0.15;
+}
+.kit-samples-box {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-dasharray: 4 3;
+}
+.kit-samples-wrap > .hint {
+  align-self: stretch;
+  margin: 0;
+}

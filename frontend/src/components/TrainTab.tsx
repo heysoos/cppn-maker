@@ -12,6 +12,7 @@ import { TrashIcon } from "./icons";
 import { useWidth } from "../kit/useWidth";
 import { lrPlan } from "../kit/lr";
 import { coarseSize, trainingGrid } from "../kit/coarse";
+import { gridDots, samplingHint, type Samples } from "../kit/samples";
 import { mapChannels, wireWidth, type MapChannel } from "../kit/objMap";
 import { Thumb } from "./LayersPanel";
 import { AnchorIcon, Bars, Block, Card, CategoryLegend, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
@@ -969,7 +970,8 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         <Setting spec={TRAIN.freeze_readout} value={spec.trainable === "freeze_readout"} onChange={(on) => set({ trainable: on ? "freeze_readout" : "all" })} />
       </Section>
 
-      <Section title="Sampling" folded>
+      <Section title="Sampling">
+        <SamplingPicture layer={layer} spec={spec} />
         <Setting spec={TRAIN.resolution} value={spec.resolution} onChange={(resolution) => set({ resolution })} />
         <Setting spec={TRAIN.sampling} value={spec.sampling} onChange={(sampling) => set({ sampling: sampling as TrainSpec["sampling"] })} />
         {spec.sampling === "scatter" && (
@@ -984,6 +986,75 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         <NumberField label="Repaint every" resetTo={DEFAULT_TRAIN.preview_every} value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
       </Section>
     </>
+  );
+}
+
+/** Where a training step looks, drawn over the target: the even grid, the box Area fits it to,
+ * or the points Scatter draws, dimmed where a mask hides them. Asked of the engine, so it is
+ * what the trainer will really do. */
+function SamplingPicture({ layer, spec }: { layer: CPPNLayer; spec: TrainSpec }) {
+  const o = spec.objectives.find((x) => x.kind === "image" && x.enabled && x.weight > 0);
+  return o ? <SamplingOnAim layer={layer} spec={spec} objective={o} /> : <SamplingView layer={layer} spec={spec} src={null} />;
+}
+
+function SamplingOnAim({ layer, spec, objective }: { layer: CPPNLayer; spec: TrainSpec; objective: Objective }) {
+  return <SamplingView layer={layer} spec={spec} src={useAimSrc(layer.id, objective, 320, "clear")} />;
+}
+
+function SamplingView({ layer, spec, src }: { layer: CPPNLayer; spec: TrainSpec; src: string | null }) {
+  const canvas = useApp((s) => s.doc!.canvas);
+  const others = useApp((s) => JSON.stringify(Object.entries(s.renderKeys).filter(([id]) => id !== layer.id)));
+  const aspect = canvas.width_px / canvas.height_px;
+  const masked = spec.mask_aware && !!layer.mask;
+  const maskKey = hashKey(JSON.stringify([layer.mask, layer.transform]));
+  const key = JSON.stringify([spec.resolution, spec.sampling, spec.emphasis, spec.points, spec.mask_aware, spec.objectives, layer.mask, layer.transform, layer.net.output, canvas.width_px, canvas.height_px, others]);
+  const [samples, setSamples] = useState<Samples | null>(null);
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      fetch(`/api/layers/${layer.id}/samples?most=600`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((got) => live && setSamples(got))
+        .catch(() => live && setSamples(null));
+    }, 200);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [layer.id, key]);
+  const [ref, W] = useWidth<HTMLDivElement>(300);
+  const H = Math.min(200, Math.round(W / aspect));
+  const w = Math.round(H * aspect);
+  const g = trainingGrid(spec.resolution, aspect);
+  const s: Samples = samples ?? { sampling: "grid", grid: [g.w, g.h], box: [0, 0, 1, 1], count: 0, points: [] };
+  const { dots, every } = s.sampling === "scatter" ? { dots: s.points, every: 1 } : gridDots(s.box, s.grid[0], s.grid[1], spec.coord_noise);
+  const cell = ((s.box[2] - s.box[0]) * w) / Math.ceil(s.grid[0] / every);
+  const r = s.sampling === "scatter" ? 1.1 : Math.min(2.2, Math.max(0.8, cell / 5));
+  const id = `kit-sample-mask-${layer.id}`;
+  const drawn = dots.map(([x, y], i) => <circle key={i} cx={x * w} cy={y * H} r={r} />);
+  const [x0, y0, x1, y1] = s.box;
+  const help = "Where each training step compares the layer with its targets, drawn over the first picture goal. Resolution sets how many pixels, Look at where they go, Position noise how much they move, and the mask option hides what the mask hides.";
+  return (
+    <div ref={ref} className="kit-samples-wrap">
+      <div className="kit-samples" style={{ width: w, height: H }} {...helpAttrs("Sampling", help)}>
+        <svg width={w} height={H}>
+          {src && <image href={src} width={w} height={H} preserveAspectRatio="none" />}
+          {masked && (
+            <mask id={id} maskUnits="userSpaceOnUse" x={0} y={0} width={w} height={H}>
+              <image href={`/api/layers/${layer.id}/mask?size=256&v=${maskKey}`} width={w} height={H} preserveAspectRatio="none" />
+            </mask>
+          )}
+          {s.sampling === "area" && <rect className="kit-samples-box" x={x0 * w} y={y0 * H} width={(x1 - x0) * w} height={(y1 - y0) * H} />}
+          <g className={masked ? "kit-samples-dots kit-samples-hidden" : "kit-samples-dots"}>{drawn}</g>
+          {masked && (
+            <g className="kit-samples-dots" mask={`url(#${id})`}>
+              {drawn}
+            </g>
+          )}
+        </svg>
+      </div>
+      {samples && <p className="hint">{samplingHint(samples, every, masked)}</p>}
+    </div>
   );
 }
 
