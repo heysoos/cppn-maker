@@ -13,7 +13,7 @@ import { BrushIcon, CopyIcon, EyeIcon, FillIcon, ImageIcon, StopIcon, PlusIcon, 
 const THUMB = 40;
 let thumbReq = 1_000_000;
 
-function Thumb({ layer }: { layer: Layer }) {
+export function Thumb({ layer }: { layer: Layer }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const key = useApp((s) => s.renderKeys[layer.id]);
   const busy = useApp((s) => s.gestures > 0);

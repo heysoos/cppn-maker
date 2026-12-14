@@ -413,14 +413,54 @@ svg [data-lit] {
   margin: 2px 0 6px;
 }
 
-.kit-lr path {
+.kit-lr-line {
   fill: none;
   stroke: var(--c-accent);
-  stroke-width: 1.5;
+  stroke-width: 1.6;
 }
 
-.kit-lr-axis {
-  stroke: var(--c-line-soft);
+.kit-lr-fill {
+  fill: var(--c-accent);
+  opacity: 0.1;
+}
+
+.kit-lr-grid {
+  stroke: var(--c-line);
+}
+
+.kit-lr-stop {
+  stroke: var(--c-ink-dim);
+  stroke-dasharray: 3 2;
+}
+
+/* The schedule floats over the section above the learning-rate settings while one is in use. */
+.kit-lr-group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+.kit-lr-pop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  padding: 8px;
+  background: var(--c-raised);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+}
+
+.kit-lr-title {
+  margin-bottom: 4px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--c-ink-dim);
 }
 
 .kit-fourier-tiles {
@@ -790,4 +830,102 @@ path.net-wire {
 .kit-wheel-mark {
   position: absolute; width: 12px; height: 12px; margin: -6px; border-radius: 50%; pointer-events: none;
   border: 2px solid var(--c-paper); box-shadow: 0 0 0 1px var(--c-well);
+}
+
+/* ------------------------------------------------------------ objective map */
+.kit-omap {
+  position: relative;
+  margin: 2px 0 8px;
+}
+.kit-omap-wires {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+.kit-omap-wires path {
+  fill: none;
+}
+.kit-omap-feed {
+  stroke: var(--c-line);
+  stroke-width: 1;
+}
+.kit-omap-goal path {
+  opacity: 0.85;
+}
+.kit-omap-goal[data-off] path {
+  opacity: 0.12;
+}
+.kit-omap-goal[data-lit] path {
+  opacity: 1;
+}
+.kit-omap-layer {
+  position: absolute;
+  left: 0;
+  width: 64px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+.kit-omap-layer canvas {
+  max-width: 64px;
+  max-height: 44px;
+  border-radius: 2px;
+}
+.kit-omap-chan {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--c-well);
+  background: var(--c-raised);
+}
+.kit-omap-chan[data-chan="r"] { background: var(--c-chan-r); }
+.kit-omap-chan[data-chan="g"] { background: var(--c-chan-g); }
+.kit-omap-chan[data-chan="b"] { background: var(--c-chan-b); }
+.kit-omap-chan[data-chan="a"] { background: var(--c-chan-a); }
+.kit-omap-chan[data-chan="w"] { border-radius: 4px; color: var(--c-ink-dim); }
+.kit-omap-tile {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-1);
+  background: var(--c-bench-2);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.kit-omap-tile:hover,
+.kit-omap-goal[data-lit] .kit-omap-tile {
+  border-color: var(--c-accent);
+}
+.kit-omap-goal[data-off] .kit-omap-tile {
+  opacity: 0.45;
+}
+.kit-omap-tile span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.kit-omap-tile small {
+  display: block;
+  color: var(--c-ink-faint);
+  font-size: 10px;
+}
+.kit-omap-thumb {
+  width: 30px;
+  height: 22px;
+  border-radius: 2px;
+  background: var(--c-well);
 }

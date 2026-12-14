@@ -10,6 +10,9 @@ import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
 import { TrashIcon } from "./icons";
 import { useWidth } from "../kit/useWidth";
+import { lrPlan } from "../kit/lr";
+import { mapChannels, wireWidth, type MapChannel } from "../kit/objMap";
+import { Thumb } from "./LayersPanel";
 import { AnchorIcon, Card, CategoryLegend, CheckedPicture, FadeProfile, helpAttrs, Setting } from "../kit";
 import { TRAIN } from "../settings/train";
 import { ADD_ITEMS, CATEGORIES, describeObjective, OBJECTIVE, weightBar, type AddItem, type Category } from "../settings/objectives";
@@ -416,6 +419,66 @@ function useThumb(o: Objective, layerId: string): string | undefined {
   return undefined;
 }
 
+/** The goals at a glance: this layer, its channels, and a wire from each channel to every goal
+ * that trains it, coloured by the goal's category and as thick as its weight. Clicking a goal
+ * opens its card; hovering lights the card too (they share the goal's link). */
+function ObjectiveMap({ layer, objectives, hasAlpha, onOpen }: { layer: CPPNLayer; objectives: Objective[]; hasAlpha: boolean; onOpen: (id: string) => void }) {
+  const [ref, W] = useWidth<HTMLDivElement>(300);
+  const chans: MapChannel[] = [...(hasAlpha ? ["r", "g", "b", "a"] : ["r", "g", "b"]), ...(objectives.some((o) => o.kind === "anchor") ? ["w"] : [])] as MapChannel[];
+  const ROW = 26;
+  const TILE = 34;
+  const GAP = 6;
+  const H = Math.max(chans.length * ROW + 4, objectives.length * (TILE + GAP) - GAP, 72);
+  const cy = (k: number) => H / 2 + (k - (chans.length - 1) / 2) * ROW;
+  const DOT = 86;
+  const tileX = Math.max(DOT + 70, Math.round(W * 0.45));
+  const ty = (k: number) => H / 2 + (k - (objectives.length - 1) / 2) * (TILE + GAP);
+  const thumbH = 44;
+  return (
+    <div ref={ref} className="kit-omap" style={{ height: H }}>
+      <svg className="kit-omap-wires" width={W} height={H}>
+        {chans.map((c, k) => (
+          <path key={c} className="kit-omap-feed" d={`M66 ${H / 2} C 76 ${H / 2}, 70 ${cy(k)}, ${DOT - 9} ${cy(k)}`} strokeDasharray={c === "w" ? "2 2" : undefined} />
+        ))}
+        {objectives.map((o, k) => (
+          <g key={o.id} data-link={`obj:${o.id}`} className="kit-omap-goal" data-off={!o.enabled || undefined}>
+            {mapChannels(o, hasAlpha).map((c) => {
+              const y0 = cy(chans.indexOf(c));
+              const x0 = DOT + 9;
+              return <path key={c} d={`M${x0} ${y0} C ${x0 + 40} ${y0}, ${tileX - 40} ${ty(k)}, ${tileX} ${ty(k)}`} style={{ stroke: describeObjective(o).colour, strokeWidth: wireWidth(o.weight) }} strokeDasharray={c === "w" ? "4 3" : undefined} />;
+            })}
+            <foreignObject x={tileX} y={ty(k) - TILE / 2} width={W - tileX} height={TILE}>
+              <button type="button" className="kit-omap-tile" onClick={() => onOpen(o.id)} {...helpAttrs(title(o), "Click to open this goal's settings below. Its wires show which of the layer's channels it trains; thicker is heavier.")}>
+                <i className="kit-dot" style={{ background: describeObjective(o).colour }} />
+                <GoalThumb o={o} layerId={layer.id} />
+                <span>
+                  {title(o)}
+                  <small>
+                    {describeObjective(o).anchor ? "strength" : "weight"} {fmt(o.weight)}
+                  </small>
+                </span>
+              </button>
+            </foreignObject>
+          </g>
+        ))}
+      </svg>
+      <div className="kit-omap-layer" style={{ top: H / 2 - thumbH / 2 }} {...helpAttrs("This layer", "The layer being trained. Its colours come out of the channels to the right.")}>
+        <Thumb layer={layer} />
+      </div>
+      {chans.map((c, k) => (
+        <span key={c} className="kit-omap-chan" data-chan={c} style={{ left: DOT - 9, top: cy(k) - 9 }} {...helpAttrs(c === "w" ? "Weights" : "Channel", c === "w" ? "The network's own weights: weight anchors act on these, not on the picture." : "One of the layer's channels. A wire goes to every goal that trains it.")}>
+          {c.toUpperCase()}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function GoalThumb({ o, layerId }: { o: Objective; layerId: string }) {
+  const thumb = useThumb(o, layerId);
+  return <i className="kit-omap-thumb" style={thumb ? { background: thumb } : undefined} />;
+}
+
 function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, onToggle, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; layerId: string; hasAlpha: boolean; open: boolean; onToggle: () => void; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
   const setTargetView = useApp((s) => s.setTargetView);
   const layers = useApp((s) => s.doc!.layers);
@@ -590,34 +653,68 @@ function AddGrid({ onAdd, disabled }: { onAdd: (item: AddItem) => void; disabled
   );
 }
 
-/** The learning rate over a run: where it starts, how it steps down, and where this run is.
- * Fills the panel's width; its labels sit on a line of their own under the steps. */
+/** The learning rate over a run on a log scale: where it starts, how it steps down, where it
+ * stops and where this layer is. Lays out in real pixels at the panel's width; the powers of ten
+ * sit in a gutter at the left and the steps on a line of their own under the plot. */
 function LrSchedule({ lr, decay, every, maxSteps, step }: { lr: number; decay: number; every: number; maxSteps: number; step: number }) {
-  const [ref, W] = useWidth<SVGSVGElement>();
-  const PLOT = 40;
+  const [ref, width] = useWidth<SVGSVGElement>();
+  const GUT = 30;
+  const PLOT = 76;
   const H = PLOT + 14;
-  const span = Math.max(maxSteps || 0, every * 5, step * 1.2, 10);
-  const end = lr * decay ** Math.floor(span / every);
-  const lo = Math.log10(Math.min(end, lr) * 0.8);
-  const hi = Math.log10(lr * 1.25);
-  const y = (v: number) => 3 + (PLOT - 6) * (1 - (Math.log10(v) - lo) / (hi - lo || 1));
-  const x = (s: number) => (s / span) * W;
-  let d = `M0 ${y(lr)}`;
-  for (let k = 1; k * every <= span && k < 400; k++) d += ` H${x(k * every)} V${y(lr * decay ** k)}`;
-  d += ` H${W}`;
-  const fmt = (v: number) => (v >= 0.01 ? String(+v.toPrecision(2)) : v.toExponential(0));
+  const p = lrPlan({ lr, decay, every, maxSteps });
+  const W = width - GUT;
+  const x = (s: number) => GUT + (s / p.span) * W;
+  const y = (v: number) => 4 + (PLOT - 8) * (1 - (Math.log10(v) - p.lo) / (p.hi - p.lo || 1));
+  const end = p.stop ?? p.span;
+  let d = `M${x(0)} ${y(lr)}`;
+  for (const s of p.steps.slice(1)) d += ` H${x(s.at)} V${y(s.lr)}`;
+  d += ` H${x(end)}`;
+  const steps = (n: number) => (n >= 1000 ? `${+(n / 1000).toPrecision(2)}k` : String(Math.round(n)));
   return (
-    <svg ref={ref} className="kit-lr" width="100%" height={H} viewBox={`0 0 ${W} ${H}`} {...helpAttrs("Learning-rate schedule", "The learning rate across a run, on a log scale: it starts at the rate above and is multiplied by the decay every so many steps. The mark is this layer's step.")}>
-      <line className="kit-lr-axis" x1={0} x2={W} y1={PLOT} y2={PLOT} />
-      <path d={d} />
-      {step > 0 && <line className="kit-lr-now" x1={x(step)} x2={x(step)} y1={0} y2={PLOT} />}
-      <text x={0} y={H - 2}>
-        {fmt(lr)} at step 0
+    <svg ref={ref} className="kit-lr" width="100%" height={H} viewBox={`0 0 ${width} ${H}`}>
+      {p.decades.map((e) => (
+        <g key={e}>
+          <line className="kit-lr-grid" x1={GUT} x2={width} y1={y(10 ** e)} y2={y(10 ** e)} />
+          <text x={GUT - 4} y={y(10 ** e) + 3} textAnchor="end">
+            1e{e}
+          </text>
+        </g>
+      ))}
+      <path className="kit-lr-fill" d={`${d} V${PLOT} H${x(0)} Z`} />
+      <path className="kit-lr-line" d={d} />
+      {p.stop && <line className="kit-lr-stop" x1={x(p.stop)} x2={x(p.stop)} y1={0} y2={PLOT} />}
+      {step > 0 && step < end && <line className="kit-lr-now" x1={x(step)} x2={x(step)} y1={0} y2={PLOT} />}
+      <text x={GUT} y={H - 2}>
+        0
       </text>
-      <text x={W} y={H - 2} textAnchor="end">
-        {fmt(end)} at {Math.round(span).toLocaleString()}
+      <text x={width} y={H - 2} textAnchor="end">
+        {p.stop ? `stop at ${steps(p.stop)} steps` : `${steps(p.span)} steps, then on until you stop it`}
       </text>
     </svg>
+  );
+}
+
+/** The settings the schedule explains, with the schedule over them while one is under the mouse or
+ * being dragged (docs/ui-style.md: a picture of several settings together shows when it helps). */
+function LrGroup({ children, chart }: { children: ReactNode; chart: ReactNode }) {
+  const [hover, setHover] = useState(false);
+  const [drag, setDrag] = useState(false);
+  useEffect(() => {
+    if (!drag) return;
+    const up = () => setDrag(false);
+    window.addEventListener("pointerup", up);
+    return () => window.removeEventListener("pointerup", up);
+  }, [drag]);
+  return (
+    <div className="kit-lr-group" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onPointerDown={() => setDrag(true)}>
+      {(hover || drag) && (
+        <div className="kit-lr-pop">
+          <div className="kit-lr-title">Learning rate over the run</div>
+          {chart}
+        </div>
+      )}
+      {children}
+    </div>
   );
 }
 
@@ -726,7 +823,18 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         {spec.objectives.length === 0 ? (
           <p className="hint">Choose what this layer should learn. Several goals are added together by their weights.</p>
         ) : (
-          <CategoryLegend only={[...new Set(spec.objectives.map((o) => describeObjective(o).category))]} />
+          <>
+            <ObjectiveMap
+              layer={layer}
+              objectives={spec.objectives}
+              hasAlpha={layer.net.output === "rgba"}
+              onOpen={(id) => {
+                setOpenIds((ids) => ({ ...ids, [id]: true }));
+                requestAnimationFrame(() => document.querySelector(`.kit-card[data-link="obj:${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+              }}
+            />
+            <CategoryLegend only={[...new Set(spec.objectives.map((o) => describeObjective(o).category))]} />
+          </>
         )}
         {spec.objectives.map((o, i) => (
           <ObjectiveCard
@@ -746,10 +854,14 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section title="Learning">
-        <Setting spec={TRAIN.lr} value={spec.lr} onChange={(lr, g) => set({ lr }, g)} />
-        <Setting spec={TRAIN.lr_decay} value={spec.lr_decay} onChange={(lr_decay, g) => set({ lr_decay }, g)} />
-        {spec.lr_decay < 1 && <Setting spec={TRAIN.decay_every} value={spec.decay_every} onChange={(decay_every, g) => set({ decay_every: Math.max(1, Math.round(decay_every)) }, g)} />}
-        {spec.lr_decay < 1 && <LrSchedule lr={spec.lr} decay={spec.lr_decay} every={spec.decay_every} maxSteps={spec.max_steps} step={status?.step ?? leftOff} />}
+        <LrGroup chart={<LrSchedule lr={spec.lr} decay={spec.lr_decay} every={spec.decay_every} maxSteps={spec.max_steps} step={status?.step ?? leftOff} />}>
+          <Setting spec={TRAIN.lr} value={spec.lr} onChange={(lr, g) => set({ lr }, g)} />
+          <Setting spec={TRAIN.lr_decay} value={spec.lr_decay} onChange={(lr_decay, g) => set({ lr_decay }, g)} />
+          {spec.lr_decay < 1 && <Setting spec={TRAIN.decay_every} value={spec.decay_every} onChange={(decay_every, g) => set({ decay_every: Math.max(1, Math.round(decay_every)) }, g)} />}
+          <div {...helpAttrs("Stop after", "How many steps a run takes. 0 trains until you stop it.")}>
+            <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
+          </div>
+        </LrGroup>
         <Setting spec={TRAIN.optimizer} value={spec.optimizer} onChange={(optimizer) => set({ optimizer: optimizer as TrainSpec["optimizer"] })} />
         <Setting spec={TRAIN.grad_norm} value={spec.grad_norm} onChange={(grad_norm) => set({ grad_norm })} />
         <Setting spec={TRAIN.freeze_readout} value={spec.trainable === "freeze_readout"} onChange={(on) => set({ trainable: on ? "freeze_readout" : "all" })} />
@@ -767,9 +879,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         <Setting spec={TRAIN.z_noise} value={spec.z_noise} onChange={(z_noise, g) => set({ z_noise }, g)} />
         <Setting spec={TRAIN.coord_noise} value={spec.coord_noise} onChange={(coord_noise, g) => set({ coord_noise }, g)} />
         <Setting spec={TRAIN.mask_aware} value={spec.mask_aware} onChange={(mask_aware) => set({ mask_aware })} />
-        <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
         <NumberField label="Repaint every" resetTo={DEFAULT_TRAIN.preview_every} value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
-        <p className="hint">"Stop after 0" trains until you stop it.</p>
       </Section>
     </>
   );
