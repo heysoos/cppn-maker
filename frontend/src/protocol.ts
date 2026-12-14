@@ -171,6 +171,9 @@ export function newObjective(kind: Objective["kind"], asset: string | null, sour
 
 /** step, total loss, each objective's loss, learning rate */
 export type HistoryRow = [number, number, Record<string, number>, number?];
+/** A setting changed during a run, at the step it had reached (see app/events.py). */
+export type TrainEventKind = "train" | "goal" | "network" | "layer" | "target" | "canvas";
+export type TrainEvent = { step: number; kind: TrainEventKind; key: string; label: string; from?: unknown; to?: unknown; text: string };
 export type TrainStatus = {
   layer: string | null;
   status: "idle" | "running" | "paused" | "stopped";
@@ -241,7 +244,7 @@ export type StateMessage = {
 export type ServerMessage =
   | StateMessage
   | { type: "meta"; presets: Preset[]; blendModes: string[]; train?: { style: boolean; text: boolean } }
-  | ({ type: "train_status"; history: HistoryRow[]; reset: boolean } & Partial<TrainStatus>)
+  | ({ type: "train_status"; history: HistoryRow[]; reset: boolean; events?: TrainEvent[] } & Partial<TrainStatus>)
   | { type: "keys"; renderKeys: Record<string, string>; maskKeys: Record<string, string | null> }
   | { type: "error"; message: string; ack?: number }
   | { type: "picked"; purpose: string; req: number | null; path: string | null }

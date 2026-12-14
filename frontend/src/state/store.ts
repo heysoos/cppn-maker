@@ -3,7 +3,7 @@
 import { fanOut, pickLayers, type PickMode } from "../multi";
 import type { TargetView } from "../targetView";
 import { create } from "zustand";
-import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, ServerMessage, StateMessage, TrainStatus, UndoInfo } from "../protocol";
+import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, ServerMessage, StateMessage, TrainEvent, TrainStatus, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
 
 export type Tool = "move" | "rotate" | "scale" | "hand" | "brush";
@@ -40,6 +40,7 @@ export type AppState = {
   blendModes: string[];
   training: TrainStatus | null;
   trainHistory: HistoryRow[];
+  trainEvents: TrainEvent[]; // settings changed during the current run
   trainCaps: { style: boolean; text: boolean };
   /** Values Randomize must leave alone, keyed "<layer id>/<setting>". Not part of the document. */
   locks: Record<string, true>;
@@ -144,6 +145,7 @@ export const useApp = create<AppState>()((set, get) => ({
   blendModes: [],
   training: null,
   trainHistory: [],
+  trainEvents: [],
   trainCaps: { style: false, text: false },
   locks: {},
   clearLocks: (layerId) => set((state) => ({ locks: Object.fromEntries(Object.entries(state.locks).filter(([key]) => !key.startsWith(`${layerId}/`))) })),
@@ -182,10 +184,11 @@ export const useApp = create<AppState>()((set, get) => ({
         set({ presets: msg.presets, blendModes: msg.blendModes, trainCaps: msg.train ?? { style: false, text: false } });
         break;
       case "train_status": {
-        const { type: _type, history, reset, ...status } = msg;
+        const { type: _type, history, reset, events, ...status } = msg;
         set((state) => ({
           training: status.status === "idle" || !status.layer ? null : ({ ...state.training, ...status } as TrainStatus),
           trainHistory: reset ? history : state.trainHistory.concat(history),
+          trainEvents: events ?? state.trainEvents,
         }));
         break;
       }

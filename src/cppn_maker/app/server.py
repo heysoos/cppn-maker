@@ -118,6 +118,7 @@ class Engine:
         self._train_ticking = False
         self._train_sent = 0  # history rows already sent to train_conn
         self._train_reported = 0.0
+        self._events_sent = -1  # session.events_version last sent to train_conn
 
     # --------------------------------------------------------------- helpers
 
@@ -173,6 +174,8 @@ class Engine:
                 if isinstance(msg.get("seq"), int):
                     conn.last_seq = max(conn.last_seq, msg["seq"])
                 created = s.apply(msg["cmd"], msg.get("gesture"))
+                if s.events_version != self._events_sent:  # the run's event log gained a change
+                    self._train_status()
                 return {"created": created} if created else None
 
             self._run(conn, run_cmd, ack=msg.get("seq"))
@@ -281,13 +284,17 @@ class Engine:
         if conn is None:
             return
         if trainer is None:
-            conn.send({"type": "train_status", "layer": None, "status": "idle", "reset": True, "history": []})
+            conn.send({"type": "train_status", "layer": None, "status": "idle", "reset": True, "history": [], "events": []})
             return
         if reset or self._train_sent > len(trainer.history):  # thinned since the last report: resend it all
             reset, self._train_sent = True, 0
         rows = trainer.history[self._train_sent :]
         self._train_sent = len(trainer.history)
-        conn.send({"type": "train_status", **trainer.info(), "history": rows, "reset": reset})
+        msg = {"type": "train_status", **trainer.info(), "history": rows, "reset": reset}
+        if reset or self.session.events_version != self._events_sent:  # the whole log, only when it changed
+            self._events_sent = self.session.events_version
+            msg["events"] = self.session.train_events_of(trainer.layer_id)
+        conn.send(msg)
 
     def _pick(self, conn: Connection, msg: dict) -> None:
         def run():

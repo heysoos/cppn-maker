@@ -44,6 +44,7 @@ from ..factory import new_cppn_layer, new_fill_layer, new_image_layer
 from ..net.cppn import CPPNNet, NetRegistry, load_matching, seeded_z, shape_signature
 from ..train.trainer import Trainer
 from ..net.presets import PRESETS
+from . import events
 from .presets import PresetStore
 from ..project.file import load_project, save_project
 from ..net.coords import canvas_region, compose, inverse, pixel_size, region_grid, to_layer_space
@@ -187,6 +188,9 @@ class Session:
         self._recovery = self._read_recovery_meta()
         self.trainer: Trainer | None = None
         self._segment: dict | None = None  # weights and step count when the current run segment began
+        # layer id -> what was changed while it trained: [{step, kind, key, label, from?, to?, text, gesture}]
+        self.train_events: dict[str, list[dict]] = {}
+        self.events_version = 0
 
     # ------------------------------------------------------------------ state
 
@@ -256,6 +260,7 @@ class Session:
         except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
             raise CommandError(f"bad command: {e}") from e
         self._commit(new_doc, before, label, gesture, copy_from)
+        self._log_changes(before, gesture)
         for layer in self.doc.layers:  # a copy keeps the original of the layer it was made from
             if layer.id in self._originals:
                 self.ctx.nets.set_anchor(layer, self._originals[layer.id])
@@ -369,6 +374,40 @@ class Session:
 
     # --------------------------------------------------------------- training
 
+    def _log_changes(self, before: str, gesture: str | None) -> None:
+        """Note what an edit changed for the run going on, at the step it reached. The edits of one
+        gesture (a drag) to one setting are one event, from where it began to where it ended."""
+        trainer = self.trainer
+        if trainer is None or trainer.status == "stopped":
+            return
+        found = events.changes(json.loads(before), json.loads(doc_to_json(self.doc)), trainer.layer_id)
+        if not found:
+            return
+        log = self.train_events.setdefault(trainer.layer_id, [])
+        for e in found:
+            same = None
+            if gesture is not None:
+                for old in reversed(log):
+                    if old.get("gesture") != gesture:
+                        break
+                    if old["key"] == e["key"]:
+                        same = old
+                        break
+            if same is not None:
+                same.update({k: v for k, v in e.items() if k != "from"})
+                if "from" in same and same["from"] == same["to"]:
+                    log.remove(same)
+                else:
+                    same["text"] = events.describe(same)
+                continue
+            log.append({"step": trainer.step, **e, "text": events.describe(e), "gesture": gesture})
+        del log[:-500]
+        self.events_version += 1
+
+    def train_events_of(self, layer_id: str) -> list[dict]:
+        return [{k: v for k, v in e.items() if k != "gesture"} for e in self.train_events.get(layer_id, [])]
+
+
     def _layer_by_id(self, layer_id: str) -> Layer | None:
         return next((l for l in self.doc.layers if l.id == layer_id), None)
 
@@ -410,14 +449,17 @@ class Session:
         layer = self._layer_by_id(layer_id)
         if isinstance(layer, CPPNLayer):  # an empty state, so that the steps it has had do not bring the schedule back
             self.ctx.nets.set_training(layer, {"step": 0, "optimizer": None, "trainable": None, "opt": None, "history": [], "keep_every": 1})
+        if self.train_events.pop(layer_id, None):
+            self.events_version += 1
         self.dirty = True
 
     def train_history(self, layer_id: str) -> dict:
-        """{"step", "history"} of the layer's training so far, running or not."""
+        """{"step", "history", "events"} of the layer's training so far, running or not."""
         self._keep_training()
         layer = self._layer_by_id(layer_id)
         state = self.ctx.nets.training(layer) if isinstance(layer, CPPNLayer) else None
-        return {"step": state["step"], "history": state["history"]} if state else {"step": 0, "history": []}
+        events_ = self.train_events_of(layer_id)
+        return {"step": state["step"], "history": state["history"], "events": events_} if state else {"step": 0, "history": [], "events": events_}
 
     def train_anchor(self, layer_id: str) -> None:
         """Make the layer's picture as it is now its "original"."""
@@ -891,6 +933,8 @@ class Session:
     def new(self, width: int, height: int, dpi: float, background: str | None = None) -> None:
         self.train_stop()
         self.trainer = None
+        self.train_events.clear()
+        self.events_version += 1
         doc = Document(Canvas(int(width), int(height), float(dpi), background), [new_cppn_layer("Layer 1", self._seed(None))])
         try:
             validate(doc)
@@ -905,6 +949,8 @@ class Session:
     def open(self, path: Path) -> None:
         self.train_stop()
         self.trainer = None
+        self.train_events.clear()
+        self.events_version += 1
         self._projects_opened += 1
         doc, nets, assets = load_project(Path(path), self.device, self.workdir / f"project-{self._projects_opened}")
         self.doc = doc

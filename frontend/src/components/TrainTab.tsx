@@ -4,7 +4,8 @@
 import type { ReactNode } from "react";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
-import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainSpec } from "../protocol";
+import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainEvent, type TrainSpec } from "../protocol";
+import { EVENT_KINDS, eventMarks, markHelp, type EventMark } from "../kit/events";
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
@@ -76,13 +77,21 @@ function short(step: number): string {
 /**
  * Loss against step on a log scale: the total, and each objective's own (unweighted) loss.
  * Vertical marks show where the learning rate changed, by decay or by hand. Hover to read a step.
+ * Under it, a strip marks where settings were changed during the run, coloured by kind.
  */
-function LossChart({ history, objectives }: { history: HistoryRow[]; objectives: Objective[] }) {
+function LossChart({ history, objectives, events }: { history: HistoryRow[]; objectives: Objective[]; events: TrainEvent[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const theme = useApp((s) => s.theme);
   const [hover, setHover] = useState<number | null>(null); // x in CSS pixels
   const [readout, setReadout] = useState<HistoryRow | null>(null);
+  const [pointed, setPointed] = useState<EventMark | null>(null); // the strip's mark under the pointer
   const pad = { l: 40, r: 8, t: 14, b: 20 };
+  const [stripRef, stripWidth] = useWidth<HTMLDivElement>();
+  const drawn = history.length >= 2;
+  const x0 = drawn ? history[0][0] : 0;
+  const x1 = drawn ? Math.max(history[history.length - 1][0], x0 + 1) : 1;
+  const marks = drawn ? eventMarks(events, x0, x1, pad.l, stripWidth - pad.r) : [];
+  const kinds = (Object.keys(EVENT_KINDS) as (keyof typeof EVENT_KINDS)[]).filter((k) => events.some((e) => e.kind === k));
 
   useEffect(() => {
     const canvas = ref.current;
@@ -126,8 +135,6 @@ function LossChart({ history, objectives }: { history: HistoryRow[]; objectives:
     const l0 = Math.floor(Math.log10(lo));
     let l1 = Math.ceil(Math.log10(hi));
     if (l1 === l0) l1 += 1;
-    const x0 = history[0][0];
-    const x1 = Math.max(history[history.length - 1][0], x0 + 1);
     const left = pad.l;
     const right = w - pad.r;
     const top = pad.t;
@@ -226,6 +233,20 @@ function LossChart({ history, objectives }: { history: HistoryRow[]; objectives:
       g.stroke();
     }
 
+    // the steps of the event mark under the pointer
+    if (pointed) {
+      g.strokeStyle = cssVar(`--c-event-${pointed.kinds[0]}`);
+      g.lineWidth = 1.5;
+      for (const step of new Set(pointed.events.map((e) => e.step))) {
+        const x = crisp(X(Math.min(Math.max(step, x0), x1)));
+        g.beginPath();
+        g.moveTo(x, top);
+        g.lineTo(x, bottom);
+        g.stroke();
+      }
+      g.lineWidth = 1;
+    }
+
     // the step under the pointer
     if (hover !== null && hover >= left && hover <= right) {
       const want = x0 + ((hover - left) / (right - left)) * (x1 - x0);
@@ -248,7 +269,7 @@ function LossChart({ history, objectives }: { history: HistoryRow[]; objectives:
       }
       setReadout(best);
     } else setReadout(null);
-  }, [history, objectives, theme, hover]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [history, objectives, theme, hover, pointed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>
@@ -258,8 +279,31 @@ function LossChart({ history, objectives }: { history: HistoryRow[]; objectives:
         onPointerMove={(e) => setHover(e.clientX - e.currentTarget.getBoundingClientRect().left)}
         onPointerLeave={() => setHover(null)}
       />
+      <div ref={stripRef} className="kit-events" {...helpAttrs("Changes", "Where settings were changed during the run. Point at a mark to read what changed.")}>
+        {marks.map((m) => {
+          const help = markHelp(m);
+          return (
+            <span
+              key={`${m.events[0].step}-${m.events[0].key}`}
+              className="kit-event"
+              style={{ left: m.x }}
+              onPointerEnter={() => setPointed(m)}
+              onPointerLeave={() => setPointed(null)}
+              {...helpAttrs(help.title, help.text)}
+            >
+              {m.kinds.map((k) => (
+                <b key={k} style={{ background: EVENT_KINDS[k].colour }} />
+              ))}
+            </span>
+          );
+        })}
+      </div>
       <div className="legend">
-        {readout ? (
+        {pointed ? (
+          <span className="kit-event-read">
+            <b>{markHelp(pointed).title}</b> {markHelp(pointed).text}
+          </span>
+        ) : readout ? (
           <>
             <span>
               Step <b>{readout[0]}</b>
@@ -271,6 +315,16 @@ function LossChart({ history, objectives }: { history: HistoryRow[]; objectives:
           <span className="legend-hint">Point at the chart to read a step. Dashed lines mark learning-rate changes.</span>
         )}
       </div>
+      {kinds.length > 0 && (
+        <div className="kit-legend kit-events-legend">
+          {kinds.map((k) => (
+            <span key={k}>
+              <b style={{ background: EVENT_KINDS[k].colour }} />
+              {EVENT_KINDS[k].name}
+            </span>
+          ))}
+        </div>
+      )}
     </>
   );
 }
@@ -828,22 +882,24 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const status = useApp((s) => (s.training && s.training.layer === layer.id ? s.training : null));
   const other = useApp((s) => (s.training && s.training.layer !== layer.id && s.training.status === "running" ? s.training.layer : null));
   const live = useApp((s) => (s.training?.layer === layer.id ? s.trainHistory : null));
+  const liveEvents = useApp((s) => (s.training?.layer === layer.id ? s.trainEvents : null));
   const leftOff = useApp((s) => s.trainStates[layer.id] ?? 0);
   // The chart of a layer that is not the one training (another layer is, or the project was just
   // opened) comes from the engine, which keeps every layer's history with its training state.
-  const [kept, setKept] = useState<HistoryRow[]>(EMPTY);
+  const [kept, setKept] = useState<{ history: HistoryRow[]; events: TrainEvent[] }>(KEPT_NONE);
   useEffect(() => {
-    if (live || !leftOff) return setKept(EMPTY);
+    if (live || !leftOff) return setKept(KEPT_NONE);
     let current = true;
     fetch(`/api/layers/${layer.id}/history`)
       .then((r) => r.json())
-      .then((got: { history: HistoryRow[] }) => current && setKept(got.history))
+      .then((got: { history: HistoryRow[]; events?: TrainEvent[] }) => current && setKept({ history: got.history, events: got.events ?? [] }))
       .catch(() => {});
     return () => {
       current = false;
     };
   }, [layer.id, leftOff, live === null]);
-  const history = live ?? kept;
+  const history = live ?? kept.history;
+  const events = liveEvents ?? kept.events;
   const caps = useApp((s) => s.trainCaps);
   const spec: TrainSpec = layer.train ?? DEFAULT_TRAIN;
   const set = (props: Partial<TrainSpec>, gesture?: string) => sendCmd({ op: "set_train", id: layer.id, props }, gesture);
@@ -912,7 +968,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         </div>
         {status?.message && <p className="hint run-message">{status.message}</p>}
         {other && <p className="hint">Another layer is training. Starting here stops that run.</p>}
-        <LossChart history={history} objectives={spec.objectives} />
+        <LossChart history={history} objectives={spec.objectives} events={events} />
         <div className="legend">
           <span>
             <span className="series-dot" style={{ background: "var(--c-ink)" }} />
@@ -1084,4 +1140,4 @@ function SamplingView({ layer, spec, src }: { layer: CPPNLayer; spec: TrainSpec;
   );
 }
 
-const EMPTY: HistoryRow[] = [];
+const KEPT_NONE: { history: HistoryRow[]; events: TrainEvent[] } = { history: [], events: [] };

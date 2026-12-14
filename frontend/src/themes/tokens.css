@@ -24,6 +24,13 @@
   --c-cat-texture: var(--c-series-4);
   --c-cat-weights: var(--c-series-3);
   --c-cat-meaning: var(--c-series-5);
+  /* kinds of change marked under the loss chart */
+  --c-event-train: var(--c-series-1);
+  --c-event-goal: var(--c-series-4);
+  --c-event-network: var(--c-series-2);
+  --c-event-layer: var(--c-series-3);
+  --c-event-target: var(--c-series-5);
+  --c-event-canvas: var(--c-ink-dim);
   --checker: repeating-conic-gradient(var(--c-check-a) 0% 25%, var(--c-check-b) 0% 50%) 0 0 / 8px 8px;
   /* The colour wheel, for hue pictures. */
   --g-hue-wheel: conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);

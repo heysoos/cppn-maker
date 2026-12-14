@@ -1064,3 +1064,49 @@ path.net-wire {
     outline-offset: 2px;
   }
 }
+
+/* ------------------------------------------------------------ train: the run's event strip */
+/* Under the loss chart, on its step axis (inset by the chart's 1px border): one mark per change. */
+.kit-events {
+  position: relative;
+  height: 10px;
+  margin: 3px 1px 0;
+  background: var(--c-field);
+  border-radius: 2px;
+}
+
+.kit-event {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 4px;
+  margin-left: -2px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  cursor: help;
+}
+
+.kit-event::before {
+  /* a wider target to point at than the mark itself */
+  content: "";
+  position: absolute;
+  inset: -3px -3px;
+}
+
+.kit-event b {
+  flex: 1;
+  border-radius: 1px;
+}
+
+.kit-event:hover b {
+  outline: 1px solid var(--c-ink);
+}
+
+.kit-event-read b {
+  color: var(--c-ink);
+}
+
+.kit-events-legend {
+  margin-top: 0;
+}

@@ -431,7 +431,22 @@ def test_a_layers_training_history_can_be_fetched_and_its_training_reset(served)
         assert recv_json(ws, "state")["trainStates"] == {layer.id: 7}
         ws.send_json({"type": "train", "action": "reset", "layer": layer.id})
         assert recv_json(ws, "state")["trainStates"] == {}
-    assert client.get(f"/api/layers/{layer.id}/history").json() == {"step": 0, "history": []}
+    assert client.get(f"/api/layers/{layer.id}/history").json() == {"step": 0, "history": [], "events": []}
+
+
+def test_a_setting_changed_during_a_run_is_reported_with_its_step(served):
+    client, session, _ = served
+    layer = session.doc.layers[0]
+    session.apply({"op": "set_train", "id": layer.id, "props": {"resolution": 64, "objectives": [{"id": "v", "kind": "image", "source": "vignette"}]}})
+    session.train_start(layer.id)
+    session.train_run(5.0, until_step=4)
+    session.train_pause()
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello"})
+        assert recv_json(ws, "train_status")["events"] == []
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_train", "id": layer.id, "props": {"lr": 0.002}}})
+        (event,) = recv_json(ws, "train_status")["events"]
+    assert event["step"] == 4 and event["kind"] == "train" and event["text"] == "Learning rate 0.001 → 0.002"
 
 
 def test_requests_from_other_sites_are_refused(served):
