@@ -7,11 +7,12 @@ import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainSpec } from "../protocol";
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
-import { Button, IconButton, NumberField, Section, Segmented, Select, Toggle } from "./controls";
+import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
 import { TrashIcon } from "./icons";
 import { useWidth } from "../kit/useWidth";
 import { lrPlan } from "../kit/lr";
 import { coarseSize, trainingGrid } from "../kit/coarse";
+import { maxPoints, shownPoints, storedPoints } from "../training";
 import { gridDots, samplingHint, type Samples } from "../kit/samples";
 import { mapChannels, wireWidth, type MapChannel } from "../kit/objMap";
 import { Thumb } from "./LayersPanel";
@@ -977,7 +978,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         {spec.sampling === "scatter" && (
           <>
             <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
-            <Setting spec={TRAIN.points} value={spec.points} onChange={(points) => set({ points })} />
+            <PointsPerStep layer={layer} spec={spec} onChange={(points, g) => set({ points }, g)} />
           </>
         )}
         <Setting spec={TRAIN.z_noise} value={spec.z_noise} onChange={(z_noise, g) => set({ z_noise }, g)} />
@@ -985,6 +986,31 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         <Setting spec={TRAIN.mask_aware} value={spec.mask_aware} onChange={(mask_aware) => set({ mask_aware })} />
         <NumberField label="Repaint every" resetTo={DEFAULT_TRAIN.preview_every} value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
       </Section>
+    </>
+  );
+}
+
+/** How many scattered points a step compares: a slider that ends at what the video memory holds,
+ * with the even grid's count as its resting place. */
+function PointsPerStep({ layer, spec, onChange }: { layer: CPPNLayer; spec: TrainSpec; onChange: (points: number, gesture?: string) => void }) {
+  const canvas = useApp((s) => s.doc!.canvas);
+  const vramTotal = useApp((s) => s.status?.vramTotal ?? 0);
+  const g = trainingGrid(spec.resolution, canvas.width_px / canvas.height_px);
+  const evenGrid = g.w * g.h;
+  const shown = shownPoints(spec.points, evenGrid);
+  const top = Math.max(maxPoints(layer.net, vramTotal), shown);
+  const times = shown / evenGrid;
+  return (
+    <>
+      <Slider label={TRAIN.scatter_points.label} help={TRAIN.scatter_points.help} value={shown} min={TRAIN.scatter_points.min} max={top} log digits={0} resetTo={evenGrid} onChange={(v, gesture) => onChange(storedPoints(v, evenGrid), gesture)} />
+      <div className="row points-note">
+        <Button onClick={() => onChange(0)} disabled={spec.points === 0} help="Use as many points as the even grid has pixels at this resolution, and keep following it when the resolution changes.">
+          Same as the grid
+        </Button>
+        <span className="hint">
+          {spec.points === 0 ? `${evenGrid.toLocaleString()} points, as many as the ${g.w} × ${g.h} grid` : `${times >= 10 ? times.toFixed(0) : times.toFixed(1)}× the grid's ${evenGrid.toLocaleString()}`}
+        </span>
+      </div>
     </>
   );
 }

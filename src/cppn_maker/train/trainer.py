@@ -460,7 +460,7 @@ class Trainer:
         except torch.OutOfMemoryError:
             if ctx.device.type == "cuda":
                 torch.cuda.empty_cache()
-            self._stop("Not enough video memory to train at this resolution. Lower the training resolution.")
+            self._stop("Not enough video memory to train with this many pixels a step. Lower the training resolution, or the points per step.")
         except Exception as e:  # a bad target, a missing model file: say so instead of dying silently
             self._stop(f"Training stopped: {e}")
         elapsed = time.perf_counter() - started

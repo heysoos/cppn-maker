@@ -9,6 +9,35 @@ export function trainingMark(run: Run, layerId: string): "running" | "paused" | 
   return run.status === "running" || run.status === "paused" ? run.status : null;
 }
 
+/** The most points a step may be asked for: the engine refuses more. */
+export const MAX_POINTS = 1 << 22;
+
+type NetSize = { widths: number[]; fourier: boolean; fourier_dim: number };
+
+/** About how many bytes of video memory one training point takes: what every layer keeps of it
+ * for the backward pass. From measurements on the engine, rounded up. */
+export function pointBytes(net: NetSize): number {
+  return 8 * net.widths.reduce((sum, w) => sum + w, 0) + (net.fourier ? 30 * net.fourier_dim : 0) + 256;
+}
+
+/** The top of the points-per-step slider: what fits in half the card's video memory, within
+ * what the engine accepts. Without a graphics card it is a fixed, modest number. */
+export function maxPoints(net: NetSize, vramTotal: number): number {
+  if (vramTotal <= 0) return 262144;
+  return Math.min(MAX_POINTS, Math.max(65536, Math.floor(vramTotal / 2 / pointBytes(net))));
+}
+
+/** Points per step as shown: 0 is stored for "as many as the even grid has". */
+export function shownPoints(points: number, evenGrid: number): number {
+  return points || evenGrid;
+}
+
+/** The reverse: set to exactly the grid's count, it goes on following the grid. */
+export function storedPoints(shown: number, evenGrid: number): number {
+  const points = Math.round(shown);
+  return points === evenGrid ? 0 : points;
+}
+
 /** Whether there is a run to stop. */
 export function liveRun(run: Run): boolean {
   return !!run && (run.status === "running" || run.status === "paused");

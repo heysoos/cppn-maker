@@ -45,7 +45,7 @@ FITS = ("cover", "contain", "stretch")
 MAX_OBJECTIVES = 16
 TRAIN_RESOLUTION = (64, 512)
 TRAIN_SAMPLING = ("grid", "area", "scatter")
-MAX_TRAIN_POINTS = 1 << 20
+MAX_TRAIN_POINTS = 1 << 22
 
 
 class DocumentError(ValueError):

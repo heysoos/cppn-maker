@@ -70,17 +70,15 @@ export const TRAIN = {
     max: 1,
     default: 0.5,
   }),
-  points: choice<number>({
+  // stored as `points`, where 0 means "as many as the even grid has": see training.ts
+  scatter_points: amount({
     label: "Points per step",
-    help: "How many scattered points each step uses. Fewer makes steps faster and the loss noisier; more does the opposite. Grid uses as many as the even grid has at this resolution.",
-    default: 0,
-    options: [
-      { value: 0, label: "Grid" },
-      { value: 4096, label: "4k" },
-      { value: 16384, label: "16k" },
-      { value: 65536, label: "65k" },
-      { value: 262144, label: "262k" },
-    ],
+    help: "How many scattered points each step compares. Fewer makes steps faster and the loss noisier; more does the opposite. The slider ends at what fits in your video memory with this network. Right-click for as many as the even grid has.",
+    min: 1000,
+    max: 4194304,
+    log: true,
+    digits: 0,
+    default: 65536,
   }),
   z_noise: amount({
     label: "Latent noise",

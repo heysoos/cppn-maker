@@ -236,3 +236,25 @@ def test_a_goal_that_needs_a_whole_picture_is_still_trained_on_the_grid(session)
 def test_sampling_settings_are_checked(session, props):
     with pytest.raises(CommandError):
         session.apply({"op": "set_train", "id": session.doc.layers[0].id, "props": props})
+
+
+def test_points_per_step_can_go_up_to_about_four_million(session):
+    layer = session.doc.layers[0].id
+    session.apply({"op": "set_train", "id": layer, "props": {"points": 4_000_000}})
+    assert session.doc.layers[0].train.points == 4_000_000
+    with pytest.raises(CommandError):
+        session.apply({"op": "set_train", "id": layer, "props": {"points": 5_000_000}})
+
+
+def test_running_out_of_memory_says_what_to_lower(session, monkeypatch):
+    def too_much(*args, **kwargs):
+        raise torch.OutOfMemoryError()
+
+    layer = session.doc.layers[0].id
+    asset = session.import_asset(_half_busy_png(), "target.png")["id"]
+    session.apply({"op": "set_train", "id": layer, "props": {"resolution": 64, "sampling": "scatter", "objectives": [{"id": "img", "kind": "image", "asset": asset}]}})
+    monkeypatch.setattr(S, "draw", too_much)
+    session.train_start(layer)
+    session.train_run(60.0, until_step=2)
+    assert session.trainer.status == "stopped"
+    assert "points per step" in session.trainer.message and "resolution" in session.trainer.message
