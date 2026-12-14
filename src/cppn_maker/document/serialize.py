@@ -44,6 +44,8 @@ IMAGE_METRICS = ("mse", "luma", "ssim")
 FITS = ("cover", "contain", "stretch")
 MAX_OBJECTIVES = 16
 TRAIN_RESOLUTION = (64, 512)
+TRAIN_SAMPLING = ("grid", "area", "scatter")
+MAX_TRAIN_POINTS = 1 << 20
 
 
 class DocumentError(ValueError):
@@ -168,6 +170,42 @@ def _finite(*values) -> bool:
     return all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values)
 
 
+def _validate_curves(curves, fail) -> None:
+    from ..composite.adjust import CURVE_CHANNELS
+
+    if not isinstance(curves, dict):
+        fail("curves must be an object by channel")
+    for channel, curve in curves.items():
+        if channel not in CURVE_CHANNELS:
+            fail(f"curve channel must be one of {CURVE_CHANNELS}, got {channel!r}")
+        if not isinstance(curve, dict):
+            fail(f"the {channel} curve must be an object")
+        unknown = set(curve) - {"exposure", "contrast", "points"}
+        if unknown:
+            fail(f"unknown curve setting {sorted(unknown)[0]!r}")
+        exposure, contrast = curve.get("exposure", 0.0), curve.get("contrast", 0.0)
+        if not _finite(exposure, contrast):
+            fail("curve exposure and contrast must be finite numbers")
+        if channel == "all" and (exposure or contrast):
+            fail("the All curve takes the layer's own exposure and contrast")
+        points = curve.get("points") or []
+        if not isinstance(points, list):
+            fail("curve points must be a list")
+        if not points:
+            continue
+        if len(points) < 2:
+            fail("a curve needs at least two points")
+        for p in points:
+            if not isinstance(p, (list, tuple)) or len(p) != 6 or not _finite(*p):
+                fail("a curve point is [x, y, l, r, ml, mr], all finite numbers")
+            if not (0.0 <= p[0] <= 1.0 and 0.0 <= p[1] <= 1.0):
+                fail("curve points must lie between 0 and 1")
+            if not (0.0 <= p[2] <= 1.0 and 0.0 <= p[3] <= 1.0):
+                fail("curve handle lengths must be between 0 and 1")
+        if any(b[0] <= a[0] for a, b in zip(points, points[1:])):
+            fail("curve points must run left to right")
+
+
 def _validate_transform(t: Transform, what: str, fail) -> None:
     if not _finite(t.scale) or t.scale <= 0:
         fail(f"{what} scale must be a number greater than 0")
@@ -259,6 +297,12 @@ def _validate_train(spec: TrainSpec, fail) -> None:
         bad(f"unknown trainable setting {spec.trainable!r}")
     if not _finite(spec.freeze_fraction) or not 0 <= spec.freeze_fraction < 1:
         bad("the frozen fraction must be at least 0 and less than 1")
+    if spec.sampling not in TRAIN_SAMPLING:
+        bad(f"sampling must be one of {TRAIN_SAMPLING}, got {spec.sampling!r}")
+    if not _finite(spec.emphasis) or not 0 <= spec.emphasis <= 1:
+        bad("the emphasis must be between 0 and 1")
+    if not _whole(spec.points, 0) or spec.points > MAX_TRAIN_POINTS:
+        bad(f"points per step must be a whole number from 0 (as many as the grid) to {MAX_TRAIN_POINTS}")
     if spec.scope not in ("layer", "composite"):
         bad(f"scope must be layer or composite, got {spec.scope!r}")
     if len(spec.objectives) > MAX_OBJECTIVES:
@@ -341,6 +385,7 @@ def validate(doc: Document) -> None:
         a = layer.adjust
         if not _finite(a.exposure, a.contrast, a.saturation, a.hue):
             fail("colour adjustments must be finite numbers")
+        _validate_curves(a.curves, fail)
         if layer.mask is not None:
             _validate_transform(layer.mask.transform, "mask transform", fail)
             if not _finite(layer.mask.fill) or not 0.0 <= layer.mask.fill <= 1.0:

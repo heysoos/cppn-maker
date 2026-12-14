@@ -697,3 +697,45 @@ path.net-wire {
   flex: 1;
   min-width: 0;
 }
+
+/* ------------------------------------------------------------ layer: curves, wheel, before and after */
+.kit-stack { display: flex; flex-direction: column; gap: 3px; }
+.kit-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+
+.kit-ba { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 6px; }
+.kit-ba > div { position: relative; border-radius: var(--r-1); overflow: hidden; background: var(--checker); }
+.kit-ba canvas { display: block; width: 100%; height: auto; }
+.kit-ba span {
+  position: absolute; left: 4px; top: 4px; padding: 0 4px; border-radius: 2px;
+  font-size: var(--fs-small); color: var(--c-ink);
+  background: color-mix(in srgb, var(--c-well) 70%, transparent);
+}
+
+.kit-curve { display: block; width: 100%; height: auto; margin-top: 6px; border-radius: var(--r-1); touch-action: none; cursor: crosshair; overflow: visible; }
+.kit-curve-bg { fill: var(--c-field); }
+.kit-curve-grid line { stroke: var(--c-line-soft); stroke-width: 1; }
+.kit-curve-diag { stroke: var(--c-line); stroke-dasharray: 3 3; fill: none; }
+.kit-curve-other { fill: none; stroke-width: 1; opacity: 0.35; pointer-events: none; }
+.kit-curve-line { fill: none; stroke-width: 2; pointer-events: none; }
+.kit-curve-node { fill: var(--c-field); stroke: var(--c-ink); stroke-width: 1.5; cursor: move; }
+.kit-curve-node[data-selected] { fill: var(--c-ink); }
+.kit-curve-node[data-out] { stroke: var(--c-danger); fill: var(--c-danger); }
+.kit-curve-tanline { stroke: var(--c-ink-dim); stroke-width: 1; pointer-events: none; }
+.kit-curve-tanline[data-corner] { stroke-dasharray: 2 2; }
+.kit-curve-tan { fill: var(--c-ink-dim); stroke: var(--c-field); stroke-width: 1; cursor: grab; }
+.kit-curve-knob { fill: var(--c-accent); stroke: var(--c-accent-ink); stroke-width: 1.5; cursor: ns-resize; }
+.kit-curve-knob:hover, [data-lit] > .kit-curve-knob { fill: var(--c-accent-strong); r: 7; }
+.kit-curve text { font-size: 10px; fill: var(--c-ink-faint); pointer-events: none; user-select: none; }
+.kit-curve-hint { margin: 4px 0 6px; min-height: 2.6em; }
+
+.kit-wheelrow { display: grid; grid-template-columns: 100px 1fr; gap: 10px; align-items: center; margin-top: 10px; }
+.kit-wheel {
+  position: relative; width: 100px; height: 100px; border-radius: 50%; cursor: crosshair; touch-action: none;
+  background: radial-gradient(closest-side, var(--c-ink-faint), transparent), var(--g-hue-wheel);
+}
+.kit-wheel[data-lit] { box-shadow: 0 0 0 2px var(--c-accent); }
+.kit-wheel-ring { position: absolute; inset: 25px; border-radius: 50%; border: 1px dashed color-mix(in srgb, var(--c-paper) 60%, transparent); pointer-events: none; }
+.kit-wheel-mark {
+  position: absolute; width: 12px; height: 12px; margin: -6px; border-radius: 50%; pointer-events: none;
+  border: 2px solid var(--c-paper); box-shadow: 0 0 0 1px var(--c-well);
+}

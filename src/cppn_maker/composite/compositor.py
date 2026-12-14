@@ -24,7 +24,7 @@ from ..color import parse_hex
 from ..document.model import Canvas, Document, Layer
 from ..net.coords import Region
 from ..render.layer import RenderContext, render_layer, render_mask
-from .adjust import apply_adjust
+from .adjust import adjust_alpha, apply_adjust
 from .blend import BLEND_FUNCS
 
 __all__ = ["composite_region", "flatten", "groups", "layer_rgba", "parse_hex"]
@@ -60,7 +60,7 @@ def layer_rgba(
     """(H, W, 4): colour after adjustments; alpha = layer alpha * mask (* opacity when bake_opacity)."""
     rgba = render_layer(layer, canvas, region, ctx, should_cancel)
     rgb = apply_adjust(rgba[..., :3], layer.adjust)
-    alpha = rgba[..., 3]
+    alpha = adjust_alpha(rgba[..., 3], layer.adjust)
     mask = render_mask(layer, canvas, region, ctx)
     if mask is not None:
         alpha = alpha * mask

@@ -1,7 +1,8 @@
 // Composites cached layer rasters on the GPU. Nothing here talks to the engine: opacity, blend,
 // masks, order, colour adjustments and in-flight transforms are all resolved from what is cached.
 import { layerGroups } from "../targetView";
-import type { Affine, Doc, Frame, Layer, Region } from "../protocol";
+import type { Affine, ColorAdjust, CurveChannel, Doc, Frame, Layer, Region } from "../protocol";
+import { adjustActive, curveLut, CURVE_LUT_SIZE, DEFAULT_POINTS } from "./curves";
 import type { Cached, View } from "../render/scheduler";
 import { layerLookup, maskLookup, toMat3 } from "./affine";
 import type { PendingStrokes } from "../render/strokes";
@@ -76,6 +77,8 @@ export class Compositor {
   pending: PendingStrokes | null = null;
   private pendingTex: { over: WebGLTexture; cut: WebGLTexture } | null = null;
   private readback: Target | null = null;
+  /** Each layer's curve lookup table, made again when its curves change. */
+  private curveTex = new Map<string, { key: string; tex: WebGLTexture }>();
   private size = { width: 0, height: 0 };
   private readonly layers = new Map<string, Raster>();
   private readonly masks = new Map<string, Raster>();
@@ -140,6 +143,12 @@ export class Compositor {
       if (!live.has(id)) {
         this.gl.deleteTexture(raster.tex);
         this.layers.delete(id);
+      }
+    }
+    for (const [id, curves] of this.curveTex) {
+      if (!live.has(id)) {
+        this.gl.deleteTexture(curves.tex);
+        this.curveTex.delete(id);
       }
     }
     for (const [id, raster] of this.masks) {
@@ -237,14 +246,43 @@ export class Compositor {
     gl.uniform1f(p.loc("uOpacity"), layer.opacity);
     gl.uniform1i(p.loc("uBlend"), BLEND_INDEX[layer.blend] ?? 0);
     const a = layer.adjust;
-    const active = a.invert || a.exposure !== 0 || a.contrast !== 0 || a.saturation !== 0 || a.hue !== 0;
+    const active = adjustActive(a);
     gl.uniform1i(p.loc("uAdjust"), active ? 1 : 0);
+    const curves = a.curves ?? {};
+    const has = (ch: CurveChannel) => (curves[ch]?.points?.length ?? 0) > 0;
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, active ? this.curvesFor(layer.id, curves) : this.white);
+    gl.uniform1i(p.loc("uCurves"), 7);
+    gl.uniform1i(p.loc("uCurveAll"), has("all") ? 1 : 0);
+    gl.uniform4i(p.loc("uCurveOn"), has("r") ? 1 : 0, has("g") ? 1 : 0, has("b") ? 1 : 0, has("a") ? 1 : 0);
+    const chan = (["r", "g", "b", "a"] as const).map((ch) => curves[ch]);
+    gl.uniform4fv(p.loc("uChanExposure"), chan.map((c) => Math.pow(2, c?.exposure ?? 0)));
+    gl.uniform4fv(p.loc("uChanContrast"), chan.map((c) => c?.contrast ?? 0));
     gl.uniform1i(p.loc("uInvert"), a.invert ? 1 : 0);
     gl.uniform1f(p.loc("uExposure"), Math.pow(2, a.exposure));
     gl.uniform1f(p.loc("uContrast"), a.contrast);
     gl.uniform1f(p.loc("uSaturation"), a.saturation);
     gl.uniformMatrix3fv(p.loc("uHue"), false, hueMatrix(a.hue));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  /** A layer's curves as a 257 x 2 float texture: row 0 the r, g, b, a curves, row 1 the All curve. */
+  private curvesFor(id: string, curves: ColorAdjust["curves"]): WebGLTexture {
+    const key = JSON.stringify(curves);
+    const old = this.curveTex.get(id);
+    if (old?.key === key) return old.tex;
+    if (old) this.gl.deleteTexture(old.tex);
+    const n = CURVE_LUT_SIZE;
+    const data = new Float32Array(n * 2 * 4);
+    (["r", "g", "b", "a"] as const).forEach((ch, c) => {
+      const lut = curveLut(curves[ch]?.points?.length ? curves[ch]!.points! : DEFAULT_POINTS);
+      for (let k = 0; k < n; k++) data[k * 4 + c] = lut[k];
+    });
+    const all = curveLut(curves.all?.points?.length ? curves.all.points : DEFAULT_POINTS);
+    for (let k = 0; k < n; k++) data[(n + k) * 4] = all[k];
+    const tex = this.texture(n, 2, this.gl.RGBA16F, this.gl.RGBA, this.gl.FLOAT, data);
+    this.curveTex.set(id, { key, tex });
+    return tex;
   }
 
   /** Composite the visible layers for `view`; returns the target holding the straight-alpha result. */

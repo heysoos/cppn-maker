@@ -1,28 +1,80 @@
 // Properties every layer has: where it sits, how its colours are adjusted, and its mask.
-import { chooseImage } from "../net/socket";
-import type { Command, Layer } from "../protocol";
-import { useApp } from "../state/store";
-import { Button, NumberField, Section, Segmented, Slider, Toggle } from "./controls";
+import { useEffect, useRef, useState } from "react";
+import { chooseImage, onFrame, send } from "../net/socket";
+import type {
+  ColorAdjust,
+  Command,
+  CurveChannel,
+  CurvePoint,
+  Layer,
+  Transform,
+} from "../protocol";
+import { canvasRect } from "../render/scheduler";
+import { LAYER, type Channel } from "../settings/layer";
+import { newGestureId, useApp } from "../state/store";
+import { adjustActive, adjustPixels } from "../gl/curves";
+import { helpAttrs, Setting } from "../kit";
+import { Button, Section } from "./controls";
+import { CurveEditor } from "./CurveEditor";
 import { FillSection } from "./FillSection";
 
 type LayerProps = Extract<Command, { op: "set_layer" }>["props"];
 type MaskProps = Extract<Command, { op: "set_mask_props" }>["props"];
 
-const DEG = 180 / Math.PI;
+const SUFFIX: Record<Channel, string> = {
+  all: "",
+  r: " · R",
+  g: " · G",
+  b: " · B",
+  a: " · A",
+};
 
 export function LayerTab({ layer }: { layer: Layer }) {
   const sendCmd = useApp((s) => s.sendCmd);
-  const set = (props: LayerProps, gesture?: string) => sendCmd({ op: "set_layer", id: layer.id, props }, gesture);
+  const set = (props: LayerProps, gesture?: string) =>
+    sendCmd({ op: "set_layer", id: layer.id, props }, gesture);
+  const [channel, setChannel] = useState<Channel>("all");
   const t = layer.transform;
   const a = layer.adjust;
   const moved = t.tx !== 0 || t.ty !== 0 || t.rotation !== 0 || t.scale !== 1;
-  const adjusted = a.invert || a.exposure !== 0 || a.contrast !== 0 || a.saturation !== 0 || a.hue !== 0;
 
   const importMask = async () => {
     const asset = await chooseImage();
-    if (asset) sendCmd({ op: "set_mask", id: layer.id, mask: { asset: asset.id, channel: asset.hasAlpha ? "alpha" : "luma" } });
+    if (asset)
+      sendCmd({
+        op: "set_mask",
+        id: layer.id,
+        mask: { asset: asset.id, channel: asset.hasAlpha ? "alpha" : "luma" },
+      });
   };
-  const setMask = (props: MaskProps) => sendCmd({ op: "set_mask_props", id: layer.id, props });
+  const setMask = (props: MaskProps, gesture?: string) =>
+    sendCmd({ op: "set_mask_props", id: layer.id, props }, gesture);
+
+  // the whole curves object goes with every change: the engine replaces it as one value.
+  // The All curve's exposure and contrast are the layer's own.
+  const setCurve = (
+    ch: CurveChannel,
+    patch: {
+      exposure?: number;
+      contrast?: number;
+      points?: CurvePoint[] | null;
+    },
+    gesture?: string,
+  ) => {
+    if (ch === "all" && patch.points === undefined)
+      return set({ adjust: patch as Partial<ColorAdjust> }, gesture);
+    const next = { ...a.curves };
+    const own: Record<string, unknown> = { ...next[ch], ...patch };
+    for (const k of ["points", "exposure", "contrast"])
+      if (!own[k]) delete own[k];
+    if (Object.keys(own).length) next[ch] = own;
+    else delete next[ch];
+    set({ adjust: { curves: next } }, gesture);
+  };
+  const exposure =
+    channel === "all" ? a.exposure : (a.curves[channel]?.exposure ?? 0);
+  const contrast =
+    channel === "all" ? a.contrast : (a.curves[channel]?.contrast ?? 0);
 
   return (
     <>
@@ -31,43 +83,110 @@ export function LayerTab({ layer }: { layer: Layer }) {
         title="Position"
         actions={
           moved && (
-            <Button onClick={() => set({ transform: { tx: 0, ty: 0, rotation: 0, scale: 1 } })} title="Put the layer back where it started">
+            <Button
+              onClick={() =>
+                set({ transform: { tx: 0, ty: 0, rotation: 0, scale: 1 } })
+              }
+              title="Put the layer back where it started"
+            >
               Reset
             </Button>
           )
         }
       >
-        <div className="grid-2">
-          <NumberField label="X" value={t.tx} digits={3} resetTo={0} onCommit={(tx) => set({ transform: { tx } })} />
-          <NumberField label="Y" value={t.ty} digits={3} resetTo={0} onCommit={(ty) => set({ transform: { ty } })} />
-          <NumberField label="Rotation" value={t.rotation * DEG} digits={1} suffix="°" resetTo={0} onCommit={(d) => set({ transform: { rotation: d / DEG } })} />
-          <NumberField label="Scale" value={t.scale * 100} digits={1} suffix="%" resetTo={100} onCommit={(s) => set({ transform: { scale: s / 100 } })} />
-        </div>
-        <p className="hint">Drag on the canvas with the move, rotate and scale tools. The canvas is 2 units tall, centred on 0.</p>
+        <TransformGrid
+          transform={t}
+          onChange={(transform, g) => set({ transform }, g)}
+        />
       </Section>
 
       <Section
         title="Colour"
         actions={
-          adjusted && (
-            <Button onClick={() => set({ adjust: { exposure: 0, contrast: 0, saturation: 0, hue: 0, invert: false } })} title="Clear all colour adjustments">
+          adjustActive(a) && (
+            <Button
+              onClick={() =>
+                set({
+                  adjust: {
+                    exposure: 0,
+                    contrast: 0,
+                    saturation: 0,
+                    hue: 0,
+                    invert: false,
+                    curves: {},
+                  },
+                })
+              }
+              title="Clear all colour adjustments, curves included"
+            >
               Reset
             </Button>
           )
         }
       >
-        <Slider label="Exposure" resetTo={0} value={a.exposure} min={-3} max={3} suffix=" st" onChange={(exposure, g) => set({ adjust: { exposure } }, g)} />
-        <Slider label="Contrast" resetTo={0} value={a.contrast} min={-1} max={1} onChange={(contrast, g) => set({ adjust: { contrast } }, g)} />
-        <Slider label="Saturation" resetTo={0} value={a.saturation} min={-1} max={1} onChange={(saturation, g) => set({ adjust: { saturation } }, g)} />
-        <Slider label="Hue" resetTo={0} value={a.hue} min={-180} max={180} digits={0} suffix="°" onChange={(hue, g) => set({ adjust: { hue } }, g)} />
-        <Toggle label="Invert" resetTo={false} checked={a.invert} onChange={(invert) => set({ adjust: { invert } })} />
+        <BeforeAfter layer={layer} />
+        <Setting spec={LAYER.channel} value={channel} onChange={setChannel} />
+        <CurveEditor
+          adjust={a}
+          channel={channel}
+          onPoints={(points, g) => setCurve(channel, { points }, g)}
+          onTone={(patch, g) => setCurve(channel, patch, g)}
+        />
+        <div className="kit-stack">
+          <Setting
+            spec={LAYER.exposure}
+            label={LAYER.exposure.label + SUFFIX[channel]}
+            link="col:e"
+            value={exposure}
+            onChange={(v, g) => setCurve(channel, { exposure: v }, g)}
+          />
+          <Setting
+            spec={LAYER.contrast}
+            label={LAYER.contrast.label + SUFFIX[channel]}
+            link="col:c"
+            value={contrast}
+            onChange={(v, g) => setCurve(channel, { contrast: v }, g)}
+          />
+        </div>
+        <div className="kit-wheelrow">
+          <HueWheel
+            hue={a.hue}
+            saturation={a.saturation}
+            onChange={(p, g) => set({ adjust: p }, g)}
+          />
+          <div className="kit-stack">
+            <Setting
+              spec={LAYER.hue}
+              link="col:hs"
+              value={a.hue}
+              onChange={(hue, g) => set({ adjust: { hue } }, g)}
+            />
+            <Setting
+              spec={LAYER.saturation}
+              link="col:hs"
+              value={a.saturation}
+              onChange={(saturation, g) => set({ adjust: { saturation } }, g)}
+            />
+            <Setting
+              spec={LAYER.invert}
+              value={a.invert}
+              onChange={(invert) => set({ adjust: { invert } })}
+            />
+          </div>
+        </div>
       </Section>
 
       <Section
         title="Mask"
         actions={
           layer.mask ? (
-            <Button onClick={() => sendCmd({ op: "set_mask", id: layer.id, mask: null })}>Remove</Button>
+            <Button
+              onClick={() =>
+                sendCmd({ op: "set_mask", id: layer.id, mask: null })
+              }
+            >
+              Remove
+            </Button>
           ) : (
             <Button onClick={importMask}>Import mask</Button>
           )
@@ -75,29 +194,233 @@ export function LayerTab({ layer }: { layer: Layer }) {
       >
         {layer.mask ? (
           <>
-            <Segmented
-              label="Read from"
+            <Setting
+              spec={LAYER.mask_channel}
               value={layer.mask.channel}
-              options={[
-                { value: "alpha", label: "Transparency" },
-                { value: "luma", label: "Brightness" },
-              ]}
               onChange={(channel) => setMask({ channel })}
             />
-            <Toggle label="Invert" checked={layer.mask.invert} onChange={(invert) => setMask({ invert })} />
-            <Toggle label="Move with the layer" checked={layer.mask.linked} onChange={(linked) => setMask({ linked })} />
-            <div className="grid-2">
-              <NumberField label="X" value={layer.mask.transform.tx} digits={3} onCommit={(tx) => setMask({ transform: { tx } })} />
-              <NumberField label="Y" value={layer.mask.transform.ty} digits={3} onCommit={(ty) => setMask({ transform: { ty } })} />
-              <NumberField label="Rotation" value={layer.mask.transform.rotation * DEG} digits={1} suffix="°" onCommit={(d) => setMask({ transform: { rotation: d / DEG } })} />
-              <NumberField label="Scale" value={layer.mask.transform.scale * 100} digits={1} suffix="%" onCommit={(s) => setMask({ transform: { scale: s / 100 } })} />
-            </div>
+            <Setting
+              spec={LAYER.mask_invert}
+              value={layer.mask.invert}
+              onChange={(invert) => setMask({ invert })}
+            />
+            <Setting
+              spec={LAYER.mask_linked}
+              value={layer.mask.linked}
+              onChange={(linked) => setMask({ linked })}
+            />
+            <TransformGrid
+              transform={layer.mask.transform}
+              onChange={(transform, g) => setMask({ transform }, g)}
+            />
             <Button onClick={importMask}>Replace image</Button>
           </>
         ) : (
-          <p className="hint">Import a greyscale image, or a PNG or TIFF with transparency, to choose where this layer shows. A mask the size of the canvas lines up exactly.</p>
+          <p className="hint">
+            Import a greyscale image, or a PNG or TIFF with transparency, to
+            choose where this layer shows. A mask the size of the canvas lines
+            up exactly.
+          </p>
         )}
       </Section>
     </>
+  );
+}
+
+function TransformGrid({
+  transform: t,
+  onChange,
+}: {
+  transform: Transform;
+  onChange: (patch: Partial<Transform>, gesture?: string) => void;
+}) {
+  return (
+    <div className="kit-grid-2">
+      <Setting
+        spec={LAYER.tx}
+        value={t.tx}
+        onChange={(tx, g) => onChange({ tx }, g)}
+      />
+      <Setting
+        spec={LAYER.ty}
+        value={t.ty}
+        onChange={(ty, g) => onChange({ ty }, g)}
+      />
+      <Setting
+        spec={LAYER.rotation}
+        value={t.rotation}
+        onChange={(rotation, g) => onChange({ rotation }, g)}
+      />
+      <Setting
+        spec={LAYER.scale}
+        value={t.scale}
+        onChange={(scale, g) => onChange({ scale }, g)}
+      />
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ before and after
+
+const PIC = 160;
+let picReq = 1_000_000; // apart from the layer list's thumbnail requests
+
+/** The layer's own picture before the colour settings and after them, side by side. */
+function BeforeAfter({ layer }: { layer: Layer }) {
+  const before = useRef<HTMLCanvasElement>(null);
+  const after = useRef<HTMLCanvasElement>(null);
+  const raw = useRef<ImageData | null>(null);
+  const [got, setGot] = useState(0);
+  const key = useApp((s) => s.renderKeys[layer.id]);
+  const busy = useApp((s) => s.gestures > 0);
+  const doc = useApp((s) => s.doc);
+  const aspect = doc ? doc.canvas.width_px / doc.canvas.height_px : 1;
+  const width = aspect >= 1 ? PIC : Math.max(8, Math.round(PIC * aspect));
+  const height = aspect >= 1 ? Math.max(8, Math.round(PIC / aspect)) : PIC;
+
+  useEffect(() => {
+    if (!doc || busy) return;
+    const req = ++picReq;
+    const off = onFrame("thumb", (frame) => {
+      if (frame.header.req !== req) return;
+      raw.current = new ImageData(
+        new Uint8ClampedArray(frame.pixels),
+        frame.header.width,
+        frame.header.height,
+      );
+      setGot((n) => n + 1);
+    });
+    const timer = window.setTimeout(
+      () =>
+        send({
+          type: "render",
+          layer: layer.id,
+          kind: "thumb",
+          region: { ...canvasRect(doc), width, height },
+          req,
+        }),
+      350,
+    );
+    return () => {
+      window.clearTimeout(timer);
+      off();
+    };
+  }, [layer.id, key, busy, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // colour edits are drawn here, without asking the engine
+  useEffect(() => {
+    const src = raw.current;
+    if (!src || !before.current || !after.current) return;
+    before.current.getContext("2d")!.putImageData(src, 0, 0);
+    after.current
+      .getContext("2d")!
+      .putImageData(
+        new ImageData(
+          adjustPixels(src.data, layer.adjust),
+          src.width,
+          src.height,
+        ),
+        0,
+        0,
+      );
+  }, [got, layer.adjust]);
+
+  return (
+    <div
+      className="kit-ba"
+      {...helpAttrs(
+        "Before and after",
+        "This layer's own picture before the colour settings below, and after them.",
+      )}
+    >
+      {(["before", "after"] as const).map((k) => (
+        <div key={k}>
+          <canvas
+            ref={k === "before" ? before : after}
+            width={width}
+            height={height}
+          />
+          <span>{k}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ hue and saturation wheel
+
+const HELP_WHEEL =
+  "Around the wheel is hue: where red ends up. Out from the centre is saturation: the centre is grey (−100), the dashed ring is unchanged (0), the edge is more vivid (+100). Same as the two sliders. Right-click resets both.";
+
+function HueWheel({
+  hue,
+  saturation,
+  onChange,
+}: {
+  hue: number;
+  saturation: number;
+  onChange: (
+    p: { hue?: number; saturation?: number },
+    gesture?: string,
+  ) => void;
+}) {
+  const el = useRef<HTMLDivElement>(null);
+  const gesture = useRef("");
+  const [local, setLocal] = useState<{
+    hue: number;
+    saturation: number;
+  } | null>(null);
+  const h = local?.hue ?? hue;
+  const s = local?.saturation ?? saturation;
+  const at = (ev: React.PointerEvent) => {
+    const r = el.current!.getBoundingClientRect();
+    const dx = ev.clientX - r.left - r.width / 2;
+    const dy = ev.clientY - r.top - r.height / 2;
+    const v = {
+      hue: Math.round((Math.atan2(dy, dx) * 180) / Math.PI),
+      saturation:
+        Math.round(
+          Math.min(
+            1,
+            Math.max(-1, (Math.hypot(dx, dy) / (r.width / 2)) * 2 - 1),
+          ) * 100,
+        ) / 100,
+    };
+    setLocal(v);
+    onChange(v, gesture.current);
+  };
+  const angle = (h * Math.PI) / 180;
+  const radius = ((s + 1) / 2) * 50;
+  return (
+    <div
+      ref={el}
+      className="kit-wheel"
+      data-link="col:hs"
+      {...helpAttrs("Hue and saturation", HELP_WHEEL)}
+      onPointerDown={(ev) => {
+        if (ev.button !== 0) return;
+        gesture.current = newGestureId();
+        el.current!.setPointerCapture(ev.pointerId);
+        at(ev);
+      }}
+      onPointerMove={(ev) =>
+        el.current!.hasPointerCapture(ev.pointerId) && at(ev)
+      }
+      onPointerUp={() => setLocal(null)}
+      onPointerCancel={() => setLocal(null)}
+      onContextMenu={(ev) => {
+        ev.preventDefault();
+        onChange({ hue: 0, saturation: 0 }, newGestureId());
+      }}
+    >
+      <span className="kit-wheel-ring" />
+      <span
+        className="kit-wheel-mark"
+        style={{
+          left: `${50 + Math.cos(angle) * radius}%`,
+          top: `${50 + Math.sin(angle) * radius}%`,
+        }}
+      />
+    </div>
   );
 }

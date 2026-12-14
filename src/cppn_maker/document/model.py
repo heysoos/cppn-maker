@@ -59,6 +59,10 @@ class ColorAdjust:
     saturation: float = 0.0  # -1..1
     hue: float = 0.0  # degrees
     invert: bool = False
+    # Point curves by channel ("all", "r", "g", "b", "a"), each {"exposure", "contrast", "points"};
+    # a missing channel or key is unchanged. "all" takes the exposure and contrast above. Points are
+    # [x, y, l, r, ml, mr]: see composite/adjust.py.
+    curves: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -156,6 +160,11 @@ class TrainSpec:
     freeze_fraction: float = 0.0  # random fraction of hidden layers that stay fixed
     scope: str = "layer"  # the loss sees this layer alone, or the whole "composite"
     mask_aware: bool = False
+    # Where a step looks: "grid" (an even grid over the whole canvas), "area" (that grid fitted to the
+    # part the targets cover) or "scatter" (points drawn afresh every step, more where the targets have detail).
+    sampling: str = "grid"
+    emphasis: float = 0.5  # scatter: 0 spreads the points evenly, 1 follows the targets' detail
+    points: int = 0  # scatter: points per step; 0 = as many as the even grid has
     max_steps: int = 0  # 0 = until stopped
     preview_every: int = 20
     snapshot_every: int = 250

@@ -113,18 +113,35 @@ uniform float uContrast;
 uniform float uSaturation;
 uniform mat3 uHue;
 uniform bool uAdjust;
+uniform sampler2D uCurves;  // 257 x 2: row 0 the r, g, b and a curves, row 1 the All curve (in red)
+uniform bool uCurveAll;     // the All curve has points
+uniform bvec4 uCurveOn;     // the r, g, b and a curves have points
+uniform vec4 uChanExposure; // each channel's own exposure, already 2^stops
+uniform vec4 uChanContrast;
 out vec4 outColor;
 ${BLEND_LIB}
 bool inside(vec2 uv) { return uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0; }
+vec4 curveRow(float v, float row) { return texture(uCurves, vec2((clamp(v, 0.0, 1.0) * 256.0 + 0.5) / 257.0, row)); }
 vec3 adjust(vec3 c) {
   if (!uAdjust) return c;
   if (uInvert) c = 1.0 - c;
   c *= uExposure;
   c = (c - 0.5) * (1.0 + uContrast) + 0.5;
+  if (uCurveAll) c = vec3(curveRow(c.r, 0.75).r, curveRow(c.g, 0.75).r, curveRow(c.b, 0.75).r);
+  c = (c * uChanExposure.rgb - 0.5) * (1.0 + uChanContrast.rgb) + 0.5;
+  if (uCurveOn.r) c.r = curveRow(c.r, 0.25).r;
+  if (uCurveOn.g) c.g = curveRow(c.g, 0.25).g;
+  if (uCurveOn.b) c.b = curveRow(c.b, 0.25).b;
   float g = lum(c);
   c = g + (c - g) * (1.0 + uSaturation);
   c = uHue * c;
   return clamp(c, 0.0, 1.0);
+}
+float adjustAlpha(float a) {
+  if (!uAdjust) return a;
+  a = (a * uChanExposure.a - 0.5) * (1.0 + uChanContrast.a) + 0.5;
+  if (uCurveOn.a) a = curveRow(a, 0.25).a;
+  return clamp(a, 0.0, 1.0);
 }
 void main() {
   vec4 back = texture(uBackdrop, vScreen);
@@ -156,7 +173,7 @@ void main() {
   }
   if (uStrokeMode == 3) src.a *= 1.0 - sc;
   vec3 cs = adjust(src.rgb);
-  float as = src.a * uOpacity;
+  float as = adjustAlpha(src.a) * uOpacity;
   float shown = 1.0; // the layer's own mask
   if (uHasMask) {
     vec2 muv = (uMaskUv * vec3(vDoc, 1.0)).xy;
