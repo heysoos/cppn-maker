@@ -26,6 +26,7 @@ from PIL import Image
 from ..assets.sample import image_extent
 from ..assets.store import AssetStore, decode_image
 from ..color import parse_hex
+from ..composite.adjust import apply_adjust
 from ..composite.compositor import thumbnail
 from ..document.model import (
     Canvas,
@@ -507,7 +508,8 @@ class Session:
         self.dirty = True
 
     def original_image(self, layer_id: str, long_side: int = 160) -> np.ndarray | None:
-        """(h, w, 3) uint8: the layer drawn with its kept original weights, or None when none are kept."""
+        """(h, w, 3) uint8: the layer drawn with its kept original weights and its colour settings,
+        as it would look on the canvas; None when no original is kept."""
         layer = self._layer_by_id(layer_id)
         anchor = self.ctx.nets.anchor(layer) if isinstance(layer, CPPNLayer) else None
         if anchor is None:
@@ -522,7 +524,8 @@ class Session:
         with torch.no_grad():
             inputs = build_inputs(layer.net, flat, self.ctx, canvas.width_px / canvas.height_px, pixel_size(region) / layer.transform.scale)
             rgba = to_rgba(original(inputs, torch.tensor(layer.z, dtype=torch.float32, device=device)), layer.net)
-        return (rgba[:, :3].clamp(0, 1) * 255).round().to(torch.uint8).reshape(region.height, region.width, 3).cpu().numpy()
+        rgb = apply_adjust(rgba[:, :3].clamp(0, 1), layer.adjust)
+        return (rgb * 255).round().to(torch.uint8).reshape(region.height, region.width, 3).cpu().numpy()
 
     def objective_aim(self, layer_id: str, objective_id: str, long_side: int = 160, outside: str | None = None) -> np.ndarray:
         """(h, w, 4) uint8: what a picture objective trains the layer toward, its fade included.

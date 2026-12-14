@@ -228,3 +228,13 @@ def test_a_layer_clipped_onto_a_target_changes_what_is_trained_toward_when_it_ch
     assert changed
     red, green, blue = composite_region(session.doc, canvas_region(session.doc.canvas, 48, 32), session.ctx)[16, 24, :3].tolist()
     assert red > 0.6 and green > 0.6 and blue < 0.4
+
+
+def test_the_original_picture_shows_the_layers_colour_settings(session):
+    """It is a picture of this layer, so it looks as the layer would on the canvas."""
+    layer = session.doc.layers[0]
+    _add_target(session)
+    _train(session, [{"id": "t", "kind": "image", "source": "layers"}], steps=5)
+    plain = session.original_image(layer.id, 48).astype(int)
+    session.apply({"op": "set_layer", "id": layer.id, "props": {"adjust": {"invert": True}}})
+    assert np.abs(session.original_image(layer.id, 48).astype(int) - (255 - plain)).max() <= 1

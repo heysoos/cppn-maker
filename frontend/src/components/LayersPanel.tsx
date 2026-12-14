@@ -5,6 +5,7 @@ import { chooseImages, onFrame, send } from "../net/socket";
 import { placeMenu } from "../place";
 import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
+import { drawOwnLook, rawPicture, type RawPicture } from "../render/ownLook";
 import { thumbAsk } from "../render/thumbs";
 import { soloLayer, toggleSolo } from "../solo";
 import { newGestureId, useApp } from "../state/store";
@@ -17,6 +18,9 @@ const THUMB = 40;
 /** The layer's small picture. `view` names where it is shown, so two views of one layer are both drawn. */
 export function Thumb({ layer, view = "list" }: { layer: Layer; view?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const raw = useRef<RawPicture | null>(null);
+  const [got, setGot] = useState(0);
+  const look = JSON.stringify(layer.adjust);
   const key = useApp((s) => s.renderKeys[layer.id]);
   const busy = useApp((s) => s.gestures > 0);
   const doc = useApp((s) => s.doc);
@@ -28,9 +32,9 @@ export function Thumb({ layer, view = "list" }: { layer: Layer; view?: string })
     if (!doc || !key || busy) return;
     const ask = thumbAsk(layer.id, view);
     const off = onFrame("thumb", (frame) => {
-      if (!ask.takes(frame.header) || !ref.current) return;
-      const ctx = ref.current.getContext("2d")!;
-      ctx.putImageData(new ImageData(new Uint8ClampedArray(frame.pixels), frame.header.width, frame.header.height), 0, 0);
+      if (!ask.takes(frame.header)) return;
+      raw.current = rawPicture(frame);
+      setGot((n) => n + 1);
     });
     // wait for the big render to go first; thumbnails are the least urgent thing on screen
     const timer = window.setTimeout(() => send({ type: "render", layer: layer.id, kind: "thumb", region: { ...canvasRect(doc), width, height }, req: ask.req, slot: ask.slot }), 300);
@@ -39,6 +43,9 @@ export function Thumb({ layer, view = "list" }: { layer: Layer; view?: string })
       off();
     };
   }, [key, busy, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the layer's colour settings are added here, as the canvas adds them: a colour edit shows at once
+  useEffect(() => drawOwnLook(ref.current, raw.current, layer.adjust), [got, look]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <canvas ref={ref} className="layer-thumb" width={width} height={height} />;
 }

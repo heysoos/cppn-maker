@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { onFrame, onMessage, send } from "../net/socket";
 import { lockedNames, presetRecipe, recipeMatches, type PresetRecipe } from "../presets";
 import type { CPPNLayer } from "../protocol";
+import { drawOwnLook, rawPicture, type RawPicture } from "../render/ownLook";
 import { useApp } from "../state/store";
 import { Button, pretty } from "./controls";
 import { LockIcon } from "./icons";
@@ -27,6 +28,10 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
   const clearLocks = useApp((s) => s.clearLocks);
   const canvas = useApp((s) => s.doc!.canvas);
   const canvases = useRef(new Map<string, HTMLCanvasElement>());
+  const raws = useRef(new Map<string, RawPicture>());
+  const adjust = useRef(layer.adjust);
+  adjust.current = layer.adjust;
+  const look = JSON.stringify(layer.adjust);
   const [naming, setNaming] = useState<string | null>(null);
   const locked = lockedNames(layer.id, locks);
   const lockKey = locked.join("|");
@@ -39,15 +44,15 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
   useEffect(() => {
     const req = ++presetReq;
     let order: string[] = [];
+    raws.current.clear();
     const offMessage = onMessage((message) => {
       if (message.type === "variations" && message.req === req) order = message.names ?? [];
     });
     const offFrame = onFrame("variation", (frame) => {
-      const canvas = canvases.current.get(order[frame.header.index ?? -1]);
-      if (frame.header.req !== req || !canvas) return;
-      canvas.width = frame.header.width;
-      canvas.height = frame.header.height;
-      canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(frame.pixels), frame.header.width, frame.header.height), 0, 0);
+      const name = order[frame.header.index ?? -1];
+      if (frame.header.req !== req || name === undefined) return;
+      raws.current.set(name, rawPicture(frame));
+      drawOwnLook(canvases.current.get(name), raws.current.get(name), adjust.current); // a tile shows what the preset gives on this layer
     });
     const timer = setTimeout(() => send({ type: "variations", layer: layer.id, mode: "preset", size: SIZE, req, items: JSON.parse(payload) }), SETTLE_MS);
     return () => {
@@ -56,6 +61,9 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
       offFrame();
     };
   }, [layer.id, own, payload]);
+
+  // the layer's colour settings changed: the tiles follow, as the canvas does
+  useEffect(() => raws.current.forEach((raw, name) => drawOwnLook(canvases.current.get(name), raw, layer.adjust)), [look]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = () => {
     const name = (naming ?? "").trim();

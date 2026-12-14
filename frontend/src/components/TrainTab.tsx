@@ -35,9 +35,14 @@ function title(o: Objective): string {
   return KIND_LABEL[o.kind];
 }
 
+/** What the original's picture changes with: the kept weights, and the layer's colour settings. */
+function useOriginalVersion(layerId: string): string | null {
+  return useApp((s) => (s.anchors[layerId] ? `${s.anchors[layerId]}-${hashKey(JSON.stringify(s.doc?.layers.find((l) => l.id === layerId)?.adjust))}` : null));
+}
+
 /** The layer's "original": the picture it made when training first began (until replaced), shown so it is clear what is being kept. */
 function Original({ layerId, children }: { layerId: string; children: ReactNode }) {
-  const version = useApp((s) => s.anchors[layerId]);
+  const version = useOriginalVersion(layerId);
   return (
     <div className="original">
       {version ? (
@@ -620,7 +625,7 @@ function hashKey(text: string): string {
 
 /** The small picture on an objective's card: what it trains toward, where there is one to show. */
 function useThumb(o: Objective, layerId: string): string | undefined {
-  const version = useApp((s) => s.anchors[layerId]);
+  const version = useOriginalVersion(layerId);
   const aim = useAimSrc(layerId, o, 64, "clear");
   if (o.kind === "image" && (o.source === "layers" || o.source === "layer")) return `center / cover no-repeat url(${aim}), var(--checker)`;
   if (o.asset && (o.source === "image" || o.spectrum === "image")) return `center / cover no-repeat url(/api/assets/${o.asset}/thumb?size=64)`;
