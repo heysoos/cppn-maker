@@ -170,3 +170,19 @@ def test_presets_contain_the_default_widths():
 def test_cpu_and_cuda_agree():
     spec = NetworkSpec(**SMALL)
     assert (_run(spec, "cpu") - _run(spec, "cuda").cpu()).abs().max() <= 1e-4
+
+
+def test_a_network_is_trainable_whenever_it_was_built(device):
+    """Networks are made on first use, which can be in the middle of a render (inference mode)."""
+    reg = NetRegistry(device)
+    layer = CPPNLayer(id=new_id(), name="a", net=NetworkSpec(**SMALL, seed=3), z=seeded_z(3, 4))
+    with torch.inference_mode():
+        built = reg.get(layer)
+        state = {k: v.clone() for k, v in built.state_dict().items()}
+        other = CPPNLayer(id=new_id(), name="b", net=NetworkSpec(**SMALL, seed=5), z=seeded_z(5, 4))
+        reg.load_state(other, state)
+        reg.set_anchor(layer)
+    for net in (built, reg.get(other)):
+        for p in net.parameters():
+            p.requires_grad_(True)  # raises on an inference tensor
+    assert not any(v.is_inference() for v in reg.anchor(layer).values())

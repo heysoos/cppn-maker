@@ -12,6 +12,8 @@ import heapq
 import itertools
 import threading
 from collections.abc import Callable
+
+import torch
 from concurrent.futures import Future
 
 COMMAND, FAST, RENDER, BACKGROUND = 0, 1, 2, 3
@@ -68,8 +70,11 @@ class Worker:
         """Run the edits that are waiting, now. Only for a job already running on the worker."""
         if threading.current_thread() is not self._thread:
             raise RuntimeError("run_commands is for jobs running on the worker")
-        while (item := self._take(commands_only=True, block=False)) is not None:
-            self._execute(*item)
+        # The job letting them through may be computing without gradients (a render is in
+        # inference mode). An edit must not inherit that: what it builds has to be trainable.
+        with torch.inference_mode(False), torch.enable_grad():
+            while (item := self._take(commands_only=True, block=False)) is not None:
+                self._execute(*item)
 
     def _run(self) -> None:
         while not self._stopped:

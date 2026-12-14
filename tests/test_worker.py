@@ -47,3 +47,21 @@ def test_a_failing_job_reports_through_its_future_and_the_worker_carries_on():
     assert isinstance(bad.exception(5), ZeroDivisionError)
     assert worker.submit(lambda: 7).result(5) == 7
     worker.stop()
+
+
+def test_edits_let_through_by_a_render_do_not_run_in_its_no_gradients_mode():
+    """A render computes in inference mode. A network built by an edit that ran in the middle of
+    one would hold weights that can never be trained."""
+    import torch
+
+    worker = Worker()
+    seen = {}
+
+    def render():
+        with torch.inference_mode():
+            worker.submit(lambda: seen.update(inference=torch.is_inference_mode_enabled(), grad=torch.is_grad_enabled()), command=True)
+            worker.run_commands()
+
+    worker.submit(render).result(timeout=5)
+    worker.stop()
+    assert seen == {"inference": False, "grad": True}

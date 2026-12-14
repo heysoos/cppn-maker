@@ -222,3 +222,13 @@ def test_coordinate_noise_still_builds_inputs_every_step(session, monkeypatch):
     session.train_start(layer)
     session.train_run(0.05)
     assert len(calls) == session.trainer.step > 1
+
+
+def test_a_layer_reseeded_while_a_render_was_running_can_still_be_trained(session):
+    layer = session.doc.layers[0].id
+    with torch.inference_mode():  # the edit was let through in the middle of a render
+        session.apply({"op": "reseed", "id": layer, "seed": 999})
+    session.apply({"op": "set_train", "id": layer, "props": {"objectives": [{"id": "an", "kind": "anchor"}, {"id": "sp", "kind": "spectral", "source": "original"}]}})
+    session.train_start(layer)
+    session.train_run(0.3)
+    assert session.trainer.status == "running", session.trainer.message

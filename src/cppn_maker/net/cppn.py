@@ -176,9 +176,12 @@ def load_matching(net: CPPNNet, state: dict[str, torch.Tensor]) -> int:
 
 
 def build_network(spec: NetworkSpec, device) -> CPPNNet:
-    net = CPPNNet(spec)
-    _init(net, spec)
-    return net.to(device)
+    # A network can be asked for in the middle of a render, which computes in inference mode.
+    # Weights made there could never be trained, so they are always made outside it.
+    with torch.inference_mode(False):
+        net = CPPNNet(spec)
+        _init(net, spec)
+        return net.to(device)
 
 
 class NetRegistry:
@@ -216,9 +219,10 @@ class NetRegistry:
         return self._nets[layer_id][1].state_dict()
 
     def load_state(self, layer: CPPNLayer, state: dict[str, torch.Tensor]) -> None:
-        net = CPPNNet(layer.net)
-        net.load_state_dict(state)
-        self._nets[layer.id] = (shape_signature(layer.net), net.to(self.device))
+        with torch.inference_mode(False):  # see build_network
+            net = CPPNNet(layer.net)
+            net.load_state_dict(state)
+            self._nets[layer.id] = (shape_signature(layer.net), net.to(self.device))
 
     def anchor(self, layer: CPPNLayer) -> dict[str, torch.Tensor] | None:
         entry = self._anchors.get(layer.id)
@@ -234,7 +238,9 @@ class NetRegistry:
         if state is None:
             state = self.get(layer).state_dict()
         self._anchor_count += 1
-        self._anchors[layer.id] = (shape_signature(layer.net), {k: v.detach().cpu().clone() for k, v in state.items()}, self._anchor_count)
+        with torch.inference_mode(False):  # see build_network
+            kept = {k: v.detach().cpu().clone() for k, v in state.items()}
+        self._anchors[layer.id] = (shape_signature(layer.net), kept, self._anchor_count)
 
     def ensure_anchor(self, layer: CPPNLayer) -> dict[str, torch.Tensor]:
         if self.anchor(layer) is None:
