@@ -17,10 +17,10 @@ loss chart) are kept.
 - [x] **Objective map**: this layer, its R G B A dots and a W node, wires coloured by category and
       as thick as their weight, one tile per goal; dimmed when off. Hover links tile and card;
       clicking a tile opens its card.
-- [ ] **Compare** as picture tiles: the target, its brightness, its structure map.
-- [ ] **Detail** with a thumbnail blurred as much as the setting.
-- [ ] **Target card**: a large picture of the target.
-- [ ] **Outside the target** as picture tiles.
+- [x] **Compare** as picture tiles: the target, its brightness, its structure map.
+- [x] **Detail** with a thumbnail blurred as much as the setting.
+- [x] **Target card**: a large picture of the target.
+- [x] **Outside the target** as picture tiles.
 - [ ] **Texture sizes** as five drag bars (Finest to Largest), open, not sliders in a fold.
 - [ ] **Trains** chips carry the channel colours; right-click selects all.
 

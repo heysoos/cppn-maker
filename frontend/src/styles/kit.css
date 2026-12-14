@@ -929,3 +929,32 @@ path.net-wire {
   border-radius: 2px;
   background: var(--c-well);
 }
+
+/* ------------------------------------------------------------ target pictures on goal cards */
+.kit-tiles .kit-icon > .kit-icon-img {
+  display: block;
+  width: 100%;
+  height: var(--tile-pic); /* a fixed height: a picture never sets the size of its tile */
+  object-fit: contain;
+  background: var(--checker);
+}
+
+.kit-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+/* a setting with its picture beside it: the setting takes the width, the picture its own */
+.kit-with-pic {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.kit-detail-pic {
+  background: var(--checker);
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-1);
+}

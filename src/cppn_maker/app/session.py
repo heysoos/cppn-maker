@@ -445,13 +445,18 @@ class Session:
             rgba = to_rgba(original(inputs, torch.tensor(layer.z, dtype=torch.float32, device=device)), layer.net)
         return (rgba[:, :3].clamp(0, 1) * 255).round().to(torch.uint8).reshape(region.height, region.width, 3).cpu().numpy()
 
-    def objective_aim(self, layer_id: str, objective_id: str, long_side: int = 160) -> np.ndarray:
-        """(h, w, 4) uint8: what a picture objective trains the layer toward, its fade included."""
+    def objective_aim(self, layer_id: str, objective_id: str, long_side: int = 160, outside: str | None = None) -> np.ndarray:
+        """(h, w, 4) uint8: what a picture objective trains the layer toward, its fade included.
+        `outside` shows it as another Outside choice would, without changing the document."""
         layer = self._layer_by_id(layer_id)
         objectives = layer.train.objectives if isinstance(layer, CPPNLayer) else []
         o = next((o for o in objectives if o.id == objective_id), None)
         if o is None or o.kind != "image":
             raise CommandError("this layer has no such picture objective")
+        if outside is not None:
+            if outside not in ("free", "clear", "fade"):
+                raise CommandError(f"unknown outside {outside!r}")
+            o = dataclasses.replace(o, outside=outside)
         if o.source == "original" and self.ctx.nets.anchor(layer) is None:
             raise CommandError("the original is taken when training starts")
         canvas = self.doc.canvas

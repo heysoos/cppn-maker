@@ -86,3 +86,27 @@ def test_the_aim_is_served_as_a_png(session):
         assert client.get(f"/api/layers/{layer}/aim/nope").status_code == 404
     finally:
         app.state.worker.stop()
+
+
+def test_the_aim_can_be_asked_for_another_outside_without_changing_the_document(session):
+    """The Outside tiles show each choice on the real target, so the aim takes an override."""
+    layer = session.doc.layers[0].id
+    before = session.doc.layers[0].train.objectives[0]
+    clear = session.objective_aim(layer, "img", 120, outside="clear")[40, :, 3].astype(int)
+    assert clear[:58].min() == 255 and clear[62:].max() == 0  # the target's own outline, no fade
+    assert session.doc.layers[0].train.objectives[0] == before
+    with pytest.raises(CommandError):
+        session.objective_aim(layer, "img", 120, outside="sideways")
+
+
+def test_the_aim_route_takes_the_override(session):
+    app = create_app(session, None, mads_per_sec=1e15)
+    try:
+        client = TestClient(app, base_url="http://127.0.0.1", headers={"host": "127.0.0.1"})
+        layer = session.doc.layers[0].id
+        r = client.get(f"/api/layers/{layer}/aim/img?size=120&outside=clear")
+        assert r.status_code == 200
+        alpha = np.asarray(Image.open(io.BytesIO(r.content)))[40, :, 3].astype(int)
+        assert alpha[62:].max() == 0
+    finally:
+        app.state.worker.stop()

@@ -11,6 +11,7 @@ import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, To
 import { TrashIcon } from "./icons";
 import { useWidth } from "../kit/useWidth";
 import { lrPlan } from "../kit/lr";
+import { coarseSize, trainingGrid } from "../kit/coarse";
 import { mapChannels, wireWidth, type MapChannel } from "../kit/objMap";
 import { Thumb } from "./LayersPanel";
 import { AnchorIcon, Card, CategoryLegend, CheckedPicture, FadeProfile, helpAttrs, Setting } from "../kit";
@@ -313,8 +314,7 @@ function Placement({ objective: o, onReplace }: { objective: Objective; onReplac
   });
   const size = useAssetSize(o.asset);
   const aspect = canvas.width_px / canvas.height_px;
-  const gridW = aspect >= 1 ? resolution : Math.max(8, Math.round(resolution * aspect));
-  const gridH = aspect >= 1 ? Math.max(8, Math.round(resolution / aspect)) : resolution;
+  const { w: gridW, h: gridH } = trainingGrid(resolution, aspect);
   const boxH = 76;
   const boxW = Math.min(132, Math.max(40, Math.round(boxH * aspect)));
   return (
@@ -389,12 +389,8 @@ function VignettePreview({ size, softness }: { size: number; softness: number })
  * transparency the fade. Beside it, the fade's profile across the outline. */
 function AimPreview({ layerId, objective: o }: { layerId: string; objective: Objective }) {
   const canvas = useApp((s) => s.doc!.canvas);
-  // anything that changes the aim: the objective, the canvas, the other layers, the kept original
-  const key = useApp((s) =>
-    JSON.stringify([o.source, o.asset, o.fit, o.layer, o.outside, o.feather, o.edge, o.channels, canvas.width_px, canvas.height_px, s.anchors[layerId], Object.entries(s.renderKeys).filter(([id]) => id !== layerId)]),
-  );
   const aspect = canvas.width_px / canvas.height_px;
-  const src = `/api/layers/${layerId}/aim/${o.id}?size=240&v=${hashKey(key)}`;
+  const src = useAimSrc(layerId, o, 240);
   const help = o.outside === "fade" ? "What this layer is trained toward: the target, fading out around its outline. The checks show where it is asked to be see-through; grey is where it keeps its own colours." : "What this layer is trained toward: the target, and see-through wherever the checks show.";
   return (
     <div className="kit-fade-row">
@@ -402,6 +398,101 @@ function AimPreview({ layerId, objective: o }: { layerId: string; objective: Obj
       {o.outside === "fade" && <FadeProfile feather={o.feather} edge={o.edge} />}
     </div>
   );
+}
+
+/** The aim picture's address. `outside` asks for it as that Outside choice would make it; the
+ * version part changes with anything that changes the picture: the objective, the canvas, the
+ * other layers and the kept original. */
+function useAimSrc(layerId: string, o: Objective, size: number, outside: Objective["outside"] = o.outside): string {
+  const key = useApp((s) =>
+    JSON.stringify([o.source, o.asset, o.fit, o.layer, outside, outside === "fade" ? [o.feather, o.edge] : 0, o.channels, s.doc!.canvas.width_px, s.doc!.canvas.height_px, s.anchors[layerId], Object.entries(s.renderKeys).filter(([id]) => id !== layerId)]),
+  );
+  return `/api/layers/${layerId}/aim/${o.id}?size=${size}&outside=${outside}&v=${hashKey(key)}`;
+}
+
+/** The target as this objective sees it, large: what the layer is trained toward. */
+function TargetPicture({ layerId, objective: o }: { layerId: string; objective: Objective }) {
+  const canvas = useApp((s) => s.doc!.canvas);
+  const aspect = canvas.width_px / canvas.height_px;
+  const src = useAimSrc(layerId, o, 320, "clear");
+  const width = aspect >= 1 ? 200 : Math.round(140 * aspect);
+  return <CheckedPicture src={src} aspect={aspect} width={width} help="The target as this goal sees it now, see-through where it is empty." />;
+}
+
+/** The Outside choices, each drawn on the real target: the layer's own colours, see-through, fading. */
+function outsideOptions(srcs: Record<Objective["outside"], string>) {
+  const ground = { free: "var(--c-well)", clear: "var(--checker)", fade: "var(--checker)" } as const;
+  return OBJECTIVE.outside.options.map((op) => ({ ...op, picture: `url("${srcs[op.value]}") center / contain no-repeat, ${ground[op.value]}` }));
+}
+
+/** The Compare choices, each drawn from the real target: its colours, its brightness, its structure. */
+function compareOptions(src: string) {
+  const filter = { mse: undefined, luma: "grayscale(1)", ssim: "url(#kit-structure)" } as const;
+  return OBJECTIVE.metric.options.map((op) => ({
+    ...op,
+    icon: <img className="kit-icon-img" src={src} alt="" style={{ filter: filter[op.value] }} onError={(e) => (e.currentTarget.style.visibility = "hidden")} />,
+  }));
+}
+
+/** Light and dark turned into where they change: a picture of what Structure (SSIM) compares. */
+function StructureFilter() {
+  return (
+    <svg width="0" height="0" className="kit-defs" aria-hidden>
+      <filter id="kit-structure" colorInterpolationFilters="sRGB">
+        <feColorMatrix type="matrix" values="0.3 0.59 0.11 0 0  0.3 0.59 0.11 0 0  0.3 0.59 0.11 0 0  0 0 0 1 0" />
+        <feConvolveMatrix order="3" kernelMatrix="-1 -1 -1 -1 8 -1 -1 -1 -1" preserveAlpha="true" />
+        <feComponentTransfer>
+          <feFuncR type="linear" slope="1.5" intercept="0.5" />
+          <feFuncG type="linear" slope="1.5" intercept="0.5" />
+          <feFuncB type="linear" slope="1.5" intercept="0.5" />
+        </feComponentTransfer>
+      </filter>
+    </svg>
+  );
+}
+
+/** The target shrunk as Detail shrinks both pictures before comparing them, then drawn back up:
+ * what is finer than this is left to the layer. */
+function DetailPicture({ src, detail }: { src: string; detail: number }) {
+  const canvas = useApp((s) => s.doc!.canvas);
+  const resolution = useApp((s) => {
+    const layer = s.doc!.layers.find((l) => l.id === s.selectedId);
+    return layer?.kind === "cppn" ? (layer.train?.resolution ?? DEFAULT_TRAIN.resolution) : DEFAULT_TRAIN.resolution;
+  });
+  const aspect = canvas.width_px / canvas.height_px;
+  const W = aspect >= 1 ? 56 : Math.max(12, Math.round(42 * aspect));
+  const H = Math.max(12, Math.round(W / aspect));
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const next = new Image();
+      next.onload = () => setImg(next);
+      next.src = src;
+    }, 150);
+    return () => clearTimeout(t);
+  }, [src]);
+  useEffect(() => {
+    const view = ref.current;
+    if (!view || !img) return;
+    const dpr = window.devicePixelRatio || 1;
+    view.width = Math.round(W * dpr);
+    view.height = Math.round(H * dpr);
+    const small = coarseSize(resolution, aspect, detail);
+    const sw = Math.min(small.w, view.width), sh = Math.min(small.h, view.height);
+    const tmp = document.createElement("canvas");
+    tmp.width = sw;
+    tmp.height = sh;
+    const t = tmp.getContext("2d")!;
+    t.imageSmoothingQuality = "high";
+    t.drawImage(img, 0, 0, sw, sh);
+    const g = view.getContext("2d")!;
+    g.clearRect(0, 0, view.width, view.height);
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(tmp, 0, 0, view.width, view.height);
+  }, [img, detail, resolution, aspect, W, H]);
+  return <canvas ref={ref} className="kit-detail-pic" style={{ width: W, height: H }} {...helpAttrs("Detail", "The target as finely as it is compared at this Detail. Anything finer is left to the layer.")} />;
 }
 
 function hashKey(text: string): string {
@@ -413,6 +504,8 @@ function hashKey(text: string): string {
 /** The small picture on an objective's card: what it trains toward, where there is one to show. */
 function useThumb(o: Objective, layerId: string): string | undefined {
   const version = useApp((s) => s.anchors[layerId]);
+  const aim = useAimSrc(layerId, o, 64, "clear");
+  if (o.kind === "image" && (o.source === "layers" || o.source === "layer")) return `center / cover no-repeat url(${aim}), var(--checker)`;
   if (o.asset && (o.source === "image" || o.spectrum === "image")) return `center / cover no-repeat url(/api/assets/${o.asset}/thumb?size=64)`;
   if ((o.source === "original" || o.kind === "anchor") && version) return `center / cover no-repeat url(/api/layers/${layerId}/original?size=64&v=${version})`;
   if (o.source === "vignette") return `radial-gradient(ellipse closest-side, var(--c-ink) ${Math.round(o.size * (1 - o.softness) * 100)}%, var(--c-well) ${Math.round(o.size * 100)}%)`;
@@ -486,6 +579,9 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
   const thumb = useThumb(o, layerId);
   const colours = o.kind === "image" ? trainedChannels(o.channels, hasAlpha).replace("a", "").length : 3;
   const fromFile = o.source === "image" && !!o.asset;
+  // the target as it is, and as each Outside choice would make it: the pictures on the choices
+  const targetSrc = useAimSrc(layerId, o, 96, "clear");
+  const fadeSrc = useAimSrc(layerId, o, 96, "fade");
   const replace = async () => {
     const asset = await chooseImage();
     if (asset) onChange({ asset: asset.id });
@@ -523,6 +619,7 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
         <div className="objective-fields">
           {o.source === "layers" && (
             <div className="objective-note">
+              <TargetPicture layerId={layerId} objective={o} />
               <p className="hint">Trains toward the layers marked as target (the target icon in the layer list), as you arranged them. Where they leave the canvas empty, this layer is free.</p>
               <Button onClick={() => setTargetView("target")} title="Show only the target layers on the canvas">
                 Show the target
@@ -541,7 +638,12 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
               onChange={(id) => onChange(id ? { source: "layer", layer: id } : { source: "original", layer: null })}
             />
           )}
-          {o.kind === "image" && o.source === "layer" && <p className="hint">Trains toward that layer as it looks now, whether or not it is showing.</p>}
+          {o.kind === "image" && o.source === "layer" && (
+            <div className="objective-note">
+              <TargetPicture layerId={layerId} objective={o} />
+              <p className="hint">Trains toward that layer as it looks now, whether or not it is showing.</p>
+            </div>
+          )}
           {o.kind === "image" && o.source === "original" && <Original layerId={layerId}>The picture this layer made before training. Unlike keeping its look, this holds every pixel in place.</Original>}
           {o.kind === "image" && o.source === "vignette" && (
             <>
@@ -567,8 +669,8 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
           {o.kind === "image" && <ChannelChips channels={o.channels} hasAlpha={hasAlpha} onChange={(channels) => onChange({ channels })} />}
           {o.kind === "image" && o.source !== "vignette" && trainedChannels(o.channels, hasAlpha).includes("a") && (
             <>
-              <Setting spec={OBJECTIVE.outside} value={o.outside} onChange={(outside) => onChange({ outside })} />
-              {o.outside !== "free" && <AimPreview layerId={layerId} objective={o} />}
+              <Setting spec={OBJECTIVE.outside} value={o.outside} options={outsideOptions({ free: targetSrc, clear: targetSrc, fade: fadeSrc })} onChange={(outside) => onChange({ outside })} />
+              {o.outside === "fade" && <AimPreview layerId={layerId} objective={o} />}
               {o.outside === "fade" && (
                 <>
                   <Setting spec={OBJECTIVE.feather} link="fade:feather" value={o.feather} onChange={(feather, g) => onChange({ feather }, g)} />
@@ -578,10 +680,16 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
             </>
           )}
           {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="hint">This layer has no transparency to train. Set its output to RGBA in the Network tab; that starts its network again.</p>}
-          {o.kind === "image" && <Setting spec={OBJECTIVE.detail} value={o.detail} onChange={(detail, g) => onChange({ detail }, g)} />}
+          {o.kind === "image" && (
+            <div className="kit-with-pic">
+              <Setting spec={OBJECTIVE.detail} value={o.detail} onChange={(detail, g) => onChange({ detail }, g)} />
+              <DetailPicture src={targetSrc} detail={o.detail} />
+            </div>
+          )}
           {o.kind === "image" && colours === 3 && (
             <>
-              <Setting spec={OBJECTIVE.metric} value={o.metric} onChange={(metric) => onChange({ metric })} />
+              <StructureFilter />
+              <Setting spec={OBJECTIVE.metric} value={o.metric} options={compareOptions(targetSrc)} onChange={(metric) => onChange({ metric })} />
               {o.metric !== "ssim" && <Setting spec={OBJECTIVE.match_contrast} value={o.match_contrast} onChange={(match_contrast) => onChange({ match_contrast })} />}
             </>
           )}

@@ -88,6 +88,7 @@ export const OBJECTIVE = {
     label: "Outside target",
     help: "The transparency this layer is trained to where the target is empty. Ignore: left free, like its colour there. Transparent: see-through. Feathered: opaque on the target, fading to see-through around its outline.",
     default: "free",
+    look: "tiles",
     options: [
       { value: "free", label: "Ignore" },
       { value: "clear", label: "Transparent" },
@@ -111,6 +112,7 @@ export const OBJECTIVE = {
     label: "Compare",
     help: "What counts as a match. Colour: every channel (MSE). Brightness: light and dark only, colours free. Structure: local patterns of light and dark (SSIM).",
     default: "mse",
+    look: "tiles",
     options: [
       { value: "mse", label: "Colour" },
       { value: "luma", label: "Brightness" },
