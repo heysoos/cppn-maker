@@ -1,11 +1,16 @@
-// The network at a glance: inputs, hidden layers (height = units), activations, output. Each part
-// has the same data-link as its setting below, so hovering one lights up the other.
-import type { CPPNLayer } from "../protocol";
+// The network at a glance, and a place to change it: inputs, hidden layers (height = units),
+// activations, output. Each part has the same data-link as its setting below, so hovering one
+// lights up the other. Click a pill to edit that input, drag a layer to change its units, click
+// a glyph or the output to step through the choices; right-click puts a part back.
+import { useState } from "react";
+import type { CPPNLayer, NetworkSpec } from "../protocol";
 import { paramCount } from "../randomize";
 import { useApp } from "../state/store";
 import { helpAttrs } from "../kit/help";
 import { activationPath, layerGlyph } from "../kit/glyphs";
 import { netGeometry, OUT_X_FROM_RIGHT, PILL_W, type Bar } from "../kit/netGeometry";
+import { addLayer, dragUnits, MOST_LAYERS, nextOutput } from "../kit/netEdit";
+import { NETWORK } from "../settings/network";
 import { InputThumb } from "./InputsEditor";
 
 const W = 376;
@@ -30,10 +35,21 @@ function band(a: { top: number; h: number }, b: { top: number; h: number }, ax: 
   );
 }
 
-export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct: (i: number) => void }) {
+export type DiagramEdits = {
+  onCycleAct: (i: number) => void;
+  onWidths: (widths: number[]) => void;
+  onOutput: (output: NetworkSpec["output"]) => void;
+  /** A pill was clicked: open the setting with this link. */
+  onPick: (link: string) => void;
+};
+
+export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { layer: CPPNLayer } & DiagramEdits) {
   const canvas = useApp((s) => s.doc!.canvas);
   const net = layer.net;
-  const g = netGeometry({ inputs: net.inputs, images: net.image_inputs.length, zDim: net.z_dim, widths: net.widths, width: W, height: H });
+  const [drag, setDrag] = useState<{ index: number; y: number; start: number; units: number } | null>(null);
+  const widths = drag ? net.widths.map((w, i) => (i === drag.index ? drag.units : w)) : net.widths;
+  const g = netGeometry({ inputs: net.inputs, images: net.image_inputs.length, zDim: net.z_dim, widths, width: W, height: H });
+  const setUnits = (i: number, units: number) => units !== net.widths[i] && onWidths(net.widths.map((w, j) => (j === i ? units : w)));
   const first = g.layers[0];
   const last = g.layers[g.layers.length - 1];
   const ox = W - OUT_X_FROM_RIGHT;
@@ -62,7 +78,17 @@ export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct
       })}
       {g.layers.slice(1).map((b, i) => band(g.layers[i], b, g.layers[i].x + 9, b.x - 9, `b${i}`))}
       {band(last, out, last.x + 9, ox, "out")}
-      <g className="net-out" data-link="out" {...helpAttrs("Output", `${OUT_NAME[net.output]}: what the last layer's values become. Change it under Output.`)}>
+      <g
+        className="net-out"
+        data-link="out"
+        role="button"
+        onClick={() => onOutput(nextOutput(net.output))}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (net.output !== NETWORK.output.default) onOutput(NETWORK.output.default);
+        }}
+        {...helpAttrs("Output", `${OUT_NAME[net.output]}: what the last layer's values become. Click for the next kind, right-click for RGB. Starts the network again.`)}
+      >
         {chans ? (
           chans.map(([l, c], k) => (
             <g key={l}>
@@ -83,13 +109,13 @@ export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct
       {g.pills.map((p) => {
         const help =
           p.kind === "z"
-            ? helpAttrs("Latent", "Extra values fed to every pixel. Changing them morphs the picture without changing its character.")
+            ? helpAttrs("Latent", "Extra values fed to every pixel. Changing them morphs the picture without changing its character. Click to change them.")
             : p.kind === "image"
               ? helpAttrs("Image input", "An image's brightness fed in as one more input, shown here as the network sees it: grey.")
-              : helpAttrs("Input", "A picture made from x, y and r that the network gets as one input. Edit it under Inputs.");
+              : helpAttrs("Input", "A picture made from x, y and r that the network gets as one input. Click to edit its formula.");
         const label = p.kind === "z" ? `latent ×${net.z_dim}` : p.kind === "image" ? `image ${p.index + 1}` : net.inputs[p.index];
         return (
-          <g key={p.link} className="net-pill" data-link={p.link} {...help}>
+          <g key={p.link} className="net-pill" data-link={p.link} role="button" onClick={() => onPick(p.link)} {...help}>
             <rect className="net-pill-bg" x="2" y={p.y - 10} width={PILL_W} height="20" rx="3" />
             {p.kind === "input" && (
               <foreignObject x="4" y={p.y - 8} width="24" height="16">
@@ -114,7 +140,30 @@ export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct
       })}
       {g.layers.map((b: Bar) => (
         <g key={b.link}>
-          <g className="net-layer" data-link={b.link} data-link-also={`act:${b.index}`} {...helpAttrs(`Layer ${b.index + 1}`, `${b.units} units. Taller means more. Change it in the rows below; the diagram follows.`)}>
+          <g
+            className="net-layer"
+            data-link={b.link}
+            data-link-also={`act:${b.index}`}
+            data-dragging={drag?.index === b.index || undefined}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setDrag({ index: b.index, y: e.clientY, start: net.widths[b.index], units: net.widths[b.index] });
+            }}
+            onPointerMove={(e) => drag?.index === b.index && setDrag({ ...drag, units: dragUnits(drag.start, e.clientY - drag.y, e.shiftKey) })}
+            onPointerUp={() => {
+              if (drag?.index !== b.index) return;
+              setDrag(null);
+              setUnits(b.index, drag.units);
+            }}
+            onPointerCancel={() => setDrag(null)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setUnits(b.index, NETWORK.width.default);
+            }}
+            {...helpAttrs(`Layer ${b.index + 1}`, `${b.units} units: taller means more. Drag up for more, down for fewer (40 px doubles them), Shift for fine, right-click for ${NETWORK.width.default}. Starts the network again.`)}
+          >
+            <rect className="net-bar-hit" x={b.x - 14} y={b.top - 16} width="28" height={b.h + 16} />
             <rect className="net-bar" x={b.x - 9} y={b.top} width="18" height={b.h} rx="4" />
             {Array.from({ length: Math.min(b.units, 24) }, (_, k) => {
               const y = b.top + 4 + ((b.h - 8) * (k + 0.5)) / Math.min(b.units, 24);
@@ -149,6 +198,16 @@ export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct
           })()}
         </g>
       ))}
+      <g className="net-addrm">
+        <g role="button" data-off={net.widths.length >= MOST_LAYERS || undefined} onClick={() => net.widths.length < MOST_LAYERS && onWidths(addLayer(net.widths))} {...helpAttrs("Add a layer", "One more layer at the end, as wide as the last. Starts the network again.")}>
+          <rect x={PILL_W + 30} y={H - 16} width="16" height="14" rx="3" />
+          <text x={PILL_W + 38} y={H - 5} textAnchor="middle">+</text>
+        </g>
+        <g role="button" data-off={net.widths.length <= 1 || undefined} onClick={() => net.widths.length > 1 && onWidths(net.widths.slice(0, -1))} {...helpAttrs("Remove a layer", "Takes away the last layer. Starts the network again.")}>
+          <rect x={PILL_W + 50} y={H - 16} width="16" height="14" rx="3" />
+          <text x={PILL_W + 58} y={H - 5} textAnchor="middle">−</text>
+        </g>
+      </g>
       <text className="net-count" x={W - 2} y={H - 2} textAnchor="end">
         {weights >= 1000 ? `${(weights / 1000).toFixed(1)}k` : weights} weights
       </text>

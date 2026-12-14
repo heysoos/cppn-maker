@@ -20,6 +20,8 @@ import { NetDiagram } from "./NetDiagram";
 import { ActivationGlyph, defaultAct, nextAct, ShapeRows } from "./ShapeRows";
 import { Variations } from "./Variations";
 import { FourierPicture } from "../kit/FourierPicture";
+import { setFold } from "../kit/fold";
+import { sectionFor } from "../kit/netEdit";
 
 type NetProps = Extract<Command, { op: "set_net" }>["props"];
 
@@ -85,6 +87,24 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
     const act = (j: number) => net.activations?.[j] ?? defaultAct(j);
     set({ activations: net.widths.map((_, j) => (j === i ? nextAct(act(i)) : act(j))) });
   };
+  /** A diagram pill was clicked: open its section, bring its setting into view and start editing it. */
+  const pick = (link: string) => {
+    setFold(sectionFor(link), true);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const el = [...document.querySelectorAll<HTMLElement>(`[data-link="${link}"]`)].find((e) => !e.closest(".net-diagram"));
+        if (!el) return;
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        const field = el.querySelector<HTMLInputElement | HTMLTextAreaElement>("input:not([type=range]), textarea");
+        field?.focus({ preventScroll: true });
+        field?.select();
+        el.removeAttribute("data-flash");
+        void el.offsetWidth; // restart the flash
+        el.setAttribute("data-flash", "");
+        setTimeout(() => el.removeAttribute("data-flash"), 1000);
+      }),
+    );
+  };
   const lockedWidths = () => new Map(net.widths.flatMap((w, i) => (useApp.getState().locks[`${id}/w${i}`] ? [[i, w] as [number, number]] : [])));
   const outputPictures: Record<NetworkSpec["output"], string> = {
     rgb: RGB_PICTURE + ", var(--c-well)",
@@ -106,7 +126,9 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
           </div>
         }
       >
-        <NetDiagram layer={layer} onCycleAct={cycleAct} />
+        <NetDiagram layer={layer} onCycleAct={cycleAct} onWidths={(widths) => void restart({ widths })} onOutput={(output) => void restart({ output })} onPick={pick} />
+        <Setting spec={NETWORK.zoom} value={net.coord_scale} lockKey={`${id}/zoom`} onChange={(coord_scale, g) => set({ coord_scale }, g)} />
+        <Setting spec={NETWORK.z_scale} label="Latent scale" link="z" value={net.z_scale} onChange={(z_scale, g) => set({ z_scale }, g)} />
         <div className="row seed-row" {...helpAttrs("Seed", "Picks the starting weights. Same seed, same picture.")}>
           <NumberField label="Seed" value={net.seed} digits={0} onCommit={(seed) => void reseed(Math.round(seed))} />
           <IconButton title="New random seed" onClick={() => void reseed(newSeed())}>
@@ -129,7 +151,6 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
 
       <Section title="Inputs" actions={<LockButton lockKey={`${id}/inputs`} what="All inputs" />}>
         <InputsEditor layer={layer} setNet={set} mayRestart={mayRestart} />
-        <Setting spec={NETWORK.zoom} value={net.coord_scale} lockKey={`${id}/zoom`} onChange={(coord_scale, g) => set({ coord_scale }, g)} />
         {net.image_inputs.map((input, i) => (
           <div className="row" key={`${input.asset}-${i}`} data-link={`image:${i}`}>
             <Setting spec={NETWORK.gain} label={`Image ${i + 1}`} link={`image:${i}`} value={input.gain} onChange={(gain, g) => set({ image_inputs: net.image_inputs.map((x, j) => (j === i ? { ...x, gain } : x)) }, g)} />
@@ -209,7 +230,6 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         }
       >
         <Bars values={layer.z} min={NETWORK.latent.min} max={NETWORK.latent.max} resetTo={NETWORK.latent.default} label="Latent" help="Each bar is one latent value: drag it up or down, Shift for fine, right-click to reset. Changing them morphs the picture without changing its character." link="z" onChange={setZ} />
-        <Setting spec={NETWORK.z_scale} value={net.z_scale} onChange={(z_scale, g) => set({ z_scale }, g)} />
         <Setting spec={NETWORK.z_dim} value={net.z_dim} onChange={(v) => void restart({ z_dim: Math.max(1, Math.round(v)) })} />
       </Section>
 

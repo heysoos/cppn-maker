@@ -18,20 +18,23 @@ let folds: Folds = (() => {
 })();
 const listeners = new Set<() => void>();
 
+/** Open or fold a section by its title, as clicking its heading would. */
+export function setFold(title: string, open: boolean): void {
+  folds = withFold(folds, title, open);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(folds));
+  } catch {
+    /* private mode: folds last this run only */
+  }
+  listeners.forEach((fn) => fn());
+}
+
 export function useFold(title: string, startFolded = false): [boolean, () => void] {
   const now = useSyncExternalStore(
     (fn) => (listeners.add(fn), () => listeners.delete(fn)),
     () => folds,
   );
   const open = isOpen(now, title, startFolded);
-  const toggle = () => {
-    folds = withFold(folds, title, !open);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(folds));
-    } catch {
-      /* private mode: folds last this run only */
-    }
-    listeners.forEach((fn) => fn());
-  };
+  const toggle = () => setFold(title, !open);
   return [open, toggle];
 }

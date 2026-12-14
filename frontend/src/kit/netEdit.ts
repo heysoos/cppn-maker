@@ -1,0 +1,32 @@
+// What the network diagram's direct edits do: click the output, drag a layer, add one.
+import type { NetworkSpec } from "../protocol";
+import { NETWORK } from "../settings/network";
+import { MAX_LAYERS, MAX_WIDTH, MIN_WIDTH } from "../randomize";
+
+/** As many layers as the Layers section allows. */
+export const MOST_LAYERS = MAX_LAYERS * 4;
+
+/** The output choice after this one, in the order the Output section shows them. */
+export function nextOutput(o: NetworkSpec["output"]): NetworkSpec["output"] {
+  const all = NETWORK.output.options.map((x) => x.value);
+  return all[(all.indexOf(o) + 1) % all.length];
+}
+
+/** A layer's units after dragging its bar `dy` pixels (up is negative): every 40 px doubles or
+ * halves them, every 160 with Shift, within what a layer may have. */
+export function dragUnits(start: number, dy: number, fine: boolean): number {
+  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(start * 2 ** (-dy / (fine ? 160 : 40)))));
+}
+
+/** The widths with one more layer at the end, as wide as the last. */
+export function addLayer(widths: number[]): number[] {
+  return [...widths, widths.length ? widths[widths.length - 1] : NETWORK.width.default];
+}
+
+/** The Network tab section that edits the diagram part with this link. */
+export function sectionFor(link: string): string {
+  if (link === "z") return "Latent";
+  if (link === "out") return "Output";
+  if (link.startsWith("layer:") || link.startsWith("act:")) return "Layers";
+  return "Inputs";
+}
