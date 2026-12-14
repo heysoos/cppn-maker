@@ -109,3 +109,26 @@ def test_a_layer_not_set_up_to_train_shows_the_default_grid(device, tmp_path):
     layer.train = None
     got = s.training_samples(layer.id)
     assert got["sampling"] == "grid" and got["box"] == [0.0, 0.0, 1.0, 1.0] and got["count"] > 0
+
+
+def test_the_trainer_gives_a_steps_points_in_document_coordinates(session):
+    from cppn_maker.train.trainer import Trainer
+
+    layer = session.doc.layers[0]
+    layer = session.doc.layers[0]
+    got = Trainer(layer.id, session.ctx).samples(session.doc, layer, 200)
+    assert got["sampling"] == "grid" and got["count"] == 64 * 43
+    assert tuple(got["points"].shape) == (64 * 43, 2)  # the whole grid, a point a pixel
+    assert float(got["points"][:, 0].abs().max()) < 1.5 and float(got["points"][:, 1].abs().max()) < 1.0
+
+    _train(session, sampling="area")
+    layer = session.doc.layers[0]
+    got = Trainer(layer.id, session.ctx).samples(session.doc, layer, 200)
+    r = got["region"]
+    assert got["sampling"] == "area" and r.x1 < -0.3 and tuple(got["points"].shape) == (r.width * r.height, 2)
+
+    _train(session, sampling="scatter", points=500)
+    layer = session.doc.layers[0]
+    got = Trainer(layer.id, session.ctx).samples(session.doc, layer, 200)
+    assert got["sampling"] == "scatter" and got["count"] == 500
+    assert tuple(got["points"].shape) == (200, 2) and float(got["points"][:, 0].max()) < -0.3  # on the left third

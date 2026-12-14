@@ -213,6 +213,34 @@ class Trainer:
         colours = torch.where(target[..., 3:4] > 0, target[..., :3], torch.full_like(target[..., :3], 0.5))
         return torch.cat([colours, target[..., 4:5]], dim=-1)
 
+    def samples(self, doc: Document, layer: CPPNLayer, n: int) -> dict:
+        """Where one training step of `layer` looks, chosen as run() chooses: "grid" (the even grid
+        over the canvas), "area" (that grid fitted to what the picture goals cover) or "scatter"
+        (`n` of the points a step draws). Returns the sampling, the region its grid covers, how
+        many pixels or points a step compares, and the points in document coordinates, (N, 2).
+        Uses this trainer's own slice and targets, so call it on a trainer that is not running."""
+        spec, canvas, device = layer.train, doc.canvas, self.ctx.device
+        aspect = canvas.width_px / canvas.height_px
+        width = spec.resolution if aspect >= 1 else max(8, round(spec.resolution * aspect))
+        height = spec.resolution if aspect < 1 else max(8, round(spec.resolution / aspect))
+        whole = canvas_region(canvas, width, height)
+        objectives = [o for o in spec.objectives if o.enabled and o.weight > 0]
+        pictures = [o for o in objectives if o.kind == "image"]
+        scattered = [o for o in pictures if spec.sampling == "scatter" and pointwise(o)]
+        keys: dict = {}
+        with torch.no_grad():
+            if scattered:
+                self._look(doc, layer, whole, None, keys)
+                cloud = self._gather(doc, layer, spec, scattered, whole, keys)
+                points = S.to_document(cloud["region"], S.draw(cloud["density"], max(1, int(n))))
+                return {"sampling": "scatter", "region": cloud["region"], "count": spec.points or width * height, "points": points}
+            region, sampling = whole, "grid"
+            if spec.sampling == "area" and pictures:
+                self._look(doc, layer, whole, None, keys)
+                region, _ = self._fitted(doc, layer, spec, pictures, whole, keys, width, height)
+                sampling = "area"
+            return {"sampling": sampling, "region": region, "count": region.width * region.height, "points": region_grid(region, device).reshape(-1, 2)}
+
     def _original_weights(self) -> dict:
         layer = self._slice["layer"]
         key = ("anchor", self.ctx.nets.anchor_version(layer))
