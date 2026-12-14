@@ -6,6 +6,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainEvent, type TrainSpec } from "../protocol";
 import { EVENT_KINDS, eventMarks, markHelp, type EventMark } from "../kit/events";
+import { panView, shownSteps, zoomView, type ChartView } from "../kit/chartView";
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
@@ -80,6 +81,8 @@ function short(step: number): string {
  * Loss against step on a log scale: the total, and each objective's own (unweighted) loss.
  * Vertical marks show where the learning rate changed, by decay or by hand. Hover to read a step.
  * Under it, a strip marks where settings were changed during the run, coloured by kind.
+ * The wheel zooms into the steps around the pointer, dragging moves along the run, and a middle- or
+ * right-click shows the whole run again. Zoomed at the end, the chart follows a run going on.
  */
 function LossChart({ history, objectives, events }: { history: HistoryRow[]; objectives: Objective[]; events: TrainEvent[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -90,9 +93,34 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
   const pad = { l: 40, r: 8, t: 14, b: 20 };
   const [stripRef, stripWidth] = useWidth<HTMLDivElement>();
   const drawn = history.length >= 2;
-  const x0 = drawn ? history[0][0] : 0;
-  const x1 = drawn ? Math.max(history[history.length - 1][0], x0 + 1) : 1;
-  const marks = drawn ? eventMarks(events, x0, x1, pad.l, stripWidth - pad.r) : [];
+  const first = drawn ? history[0][0] : 0;
+  const last = drawn ? history[history.length - 1][0] : 1;
+  const [view, setView] = useState<ChartView>(null);
+  useEffect(() => setView(null), [first]); // another layer's chart, or a run started over
+  const { x0, x1, follow } = shownSteps(view, first, last);
+  const shown = view ? events.filter((e) => e.step >= x0 && (follow || e.step <= x1)) : events;
+  const marks = drawn ? eventMarks(shown, x0, x1, pad.l, stripWidth - pad.r) : [];
+  // the wheel zooms around the step under the pointer; it must not scroll the panel meanwhile
+  const boxRef = useRef<HTMLDivElement>(null);
+  const span = useRef({ first, last, x0, x1 });
+  span.current = { first, last, x0, x1 };
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    const wheel = (e: WheelEvent) => {
+      const canvas = ref.current;
+      const { first, last, x0, x1 } = span.current;
+      if (!canvas || last - first < 2) return;
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      const t = Math.min(Math.max((e.clientX - r.left - pad.l) / Math.max(r.width - pad.l - pad.r, 1), 0), 1);
+      const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+      setView((v) => zoomView(v, first, last, x0 + t * (x1 - x0), Math.exp(delta * 0.002)));
+    };
+    box.addEventListener("wheel", wheel, { passive: false });
+    return () => box.removeEventListener("wheel", wheel);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const drag = useRef<{ x: number; view: ChartView } | null>(null);
   const kinds = (Object.keys(EVENT_KINDS) as (keyof typeof EVENT_KINDS)[]).filter((k) => events.some((e) => e.kind === k));
 
   useEffect(() => {
@@ -122,9 +150,15 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
       { colour: cssVar("--c-ink"), value: (row) => row[1], width: 1.6 },
       ...objectives.map((o, i) => ({ colour: cssVar(`--c-series-${(i % SERIES) + 1}`), value: (row: HistoryRow) => row[2][o.id], width: 1.1 })),
     ];
+    // the rows in view, and one either side so the lines run to the edges
+    const from = Math.max(0, history.findIndex((row) => row[0] >= x0) - 1);
+    let to = history.length;
+    for (let i = from; i < history.length; i++) if (history[i][0] > x1) { to = i + 1; break; }
+    const rows = history.slice(from, to);
+    const inView = rows.filter((row) => row[0] >= x0 && row[0] <= x1);
     let lo = Infinity;
     let hi = -Infinity;
-    for (const row of history) {
+    for (const row of inView.length ? inView : rows) {
       for (const s of series) {
         const v = s.value(row);
         if (v !== undefined && v > 0 && Number.isFinite(v)) {
@@ -194,10 +228,11 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
     // where the learning rate changed
     g.textBaseline = "alphabetic";
     let lastLabel = -Infinity;
-    for (let i = 1; i < history.length; i++) {
+    for (let i = Math.max(from, 1); i < to; i++) {
       const before = history[i - 1][3];
       const now = history[i][3];
       if (before === undefined || now === undefined || Math.abs(now - before) <= 1e-12 * Math.abs(before)) continue;
+      if (history[i][0] < x0 || history[i][0] > x1) continue;
       const x = crisp(X(history[i][0]));
       g.strokeStyle = accent;
       g.globalAlpha = 0.55;
@@ -217,12 +252,16 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
       }
     }
 
+    g.save();
+    g.beginPath();
+    g.rect(left, top - 2, right - left, bottom - top + 4);
+    g.clip();
     for (const s of [...series].reverse()) {
       g.strokeStyle = s.colour;
       g.lineWidth = s.width;
       g.beginPath();
       let pen = false;
-      for (const row of history) {
+      for (const row of rows) {
         const v = s.value(row);
         if (v === undefined || !(v > 0)) {
           pen = false;
@@ -234,12 +273,14 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
       }
       g.stroke();
     }
+    g.restore();
 
     // the steps of the event mark under the pointer
     if (pointed) {
       g.strokeStyle = cssVar(`--c-event-${pointed.kinds[0]}`);
       g.lineWidth = 1.5;
       for (const step of new Set(pointed.events.map((e) => e.step))) {
+        if (step < x0 && view) continue;
         const x = crisp(X(Math.min(Math.max(step, x0), x1)));
         g.beginPath();
         g.moveTo(x, top);
@@ -252,8 +293,9 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
     // the step under the pointer
     if (hover !== null && hover >= left && hover <= right) {
       const want = x0 + ((hover - left) / (right - left)) * (x1 - x0);
-      let best = history[0];
-      for (const row of history) if (Math.abs(row[0] - want) < Math.abs(best[0] - want)) best = row;
+      const pool = inView.length ? inView : rows;
+      let best = pool[0];
+      for (const row of pool) if (Math.abs(row[0] - want) < Math.abs(best[0] - want)) best = row;
       const x = crisp(X(best[0]));
       g.strokeStyle = cssVar("--c-ink-dim");
       g.lineWidth = 1;
@@ -271,15 +313,41 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
       }
       setReadout(best);
     } else setReadout(null);
-  }, [history, objectives, theme, hover, pointed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [history, objectives, theme, hover, pointed, x0, x1]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const zoomed = view !== null && drawn;
   return (
-    <>
+    <div ref={boxRef} className="loss-box">
       <canvas
         ref={ref}
         className="loss-chart"
-        onPointerMove={(e) => setHover(e.clientX - e.currentTarget.getBoundingClientRect().left)}
+        data-zoomed={zoomed || undefined}
+        data-dragging={drag.current ? true : undefined}
+        onPointerDown={(e) => {
+          if (e.button === 1) {
+            e.preventDefault(); // no autoscroll: the middle button shows the whole run
+            setView(null);
+          } else if (e.button === 0 && zoomed) {
+            drag.current = { x: e.clientX, view };
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (d) {
+            const width = Math.max(e.currentTarget.clientWidth - pad.l - pad.r, 1);
+            setView(panView(d.view, first, last, (-(e.clientX - d.x) / width) * (x1 - x0)));
+          }
+          setHover(e.clientX - e.currentTarget.getBoundingClientRect().left);
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onPointerCancel={() => (drag.current = null)}
         onPointerLeave={() => setHover(null)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setView(null);
+        }}
+        {...helpAttrs("Losses", "Wheel to zoom into the steps under the pointer, drag to move along the run. Middle- or right-click shows the whole run.")}
       />
       <div ref={stripRef} className="kit-events" {...helpAttrs("Changes", "Where settings were changed during the run. Point at a mark to read what changed.")}>
         {marks.map((m) => {
@@ -314,7 +382,11 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
             {readout[3] !== undefined && <span>lr {fmt(readout[3])}</span>}
           </>
         ) : (
-          <span className="legend-hint">Point at the chart to read a step. Dashed lines mark learning-rate changes.</span>
+          <span className="legend-hint">
+            {zoomed
+              ? `Steps ${short(Math.round(x0))}–${short(Math.round(x1))} of ${short(last)}${follow ? ", following the run" : ""}. Middle- or right-click to see it all.`
+              : "Point at the chart to read a step, wheel to zoom. Dashed lines mark learning-rate changes."}
+          </span>
         )}
       </div>
       {kinds.length > 0 && (
@@ -327,7 +399,7 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
           ))}
         </div>
       )}
-    </>
+    </div>
   );
 }
 
