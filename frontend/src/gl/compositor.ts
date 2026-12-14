@@ -4,6 +4,7 @@ import { layerGroups } from "../targetView";
 import type { Affine, Doc, Frame, Layer, Region } from "../protocol";
 import type { Cached, View } from "../render/scheduler";
 import { docToUv, localAffine, maskAffine, toMat3 } from "./affine";
+import type { PendingStrokes } from "../render/strokes";
 import { BLEND_INDEX, hueMatrix, LAYER_FRAGMENT, PRESENT_FRAGMENT, VERTEX } from "./shaders";
 
 /** The part of the document being drawn: its centre and half its width and height. */
@@ -71,6 +72,9 @@ export class Compositor {
   /** The brush stroke being drawn: its coverage (red channel of `canvas`, screen space) is applied to `layer` live. */
   stroke: LiveStroke | null = null;
   private strokeTex: WebGLTexture | null = null;
+  /** Strokes sent to the engine that its pictures do not hold yet: drawn on their layer until they do. */
+  pending: PendingStrokes | null = null;
+  private pendingTex: { over: WebGLTexture; cut: WebGLTexture } | null = null;
   private readback: Target | null = null;
   private size = { width: 0, height: 0 };
   private readonly layers = new Map<string, Raster>();
@@ -196,6 +200,14 @@ export class Compositor {
       gl.uniform1f(p.loc("uStrokeValue"), stroke.value);
       gl.uniform3fv(p.loc("uStrokeColour"), stroke.colour);
     }
+    const pending = live && this.pending && this.pending.layer === layer.id && this.pendingTex ? this.pending : null;
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, pending ? this.pendingTex!.over : this.white);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, pending ? this.pendingTex!.cut : this.white);
+    gl.uniform1i(p.loc("uPendOver"), 5);
+    gl.uniform1i(p.loc("uPendCut"), 6);
+    gl.uniform1i(p.loc("uPendMode"), pending ? (pending.kind === "mask" ? 1 : 2) : 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, backdrop);
     gl.activeTexture(gl.TEXTURE1);
@@ -247,6 +259,12 @@ export class Compositor {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.stroke.canvas);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       this.stroke.dirty = false;
+    }
+    if (live && this.pending?.dirty) {
+      const { over, cut, width: w, height: h } = this.pending;
+      if (this.pendingTex) [this.pendingTex.over, this.pendingTex.cut].forEach((tex) => gl.deleteTexture(tex));
+      this.pendingTex = { over: this.texture(w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, over), cut: this.texture(w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, cut) };
+      this.pending.dirty = false;
     }
     this.ensureTargets(width, height);
     gl.viewport(0, 0, width, height);

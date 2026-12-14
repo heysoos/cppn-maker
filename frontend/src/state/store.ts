@@ -58,6 +58,8 @@ export type AppState = {
   exporting: ExportState;
 
   lastSeq: number;
+  /** The newest edit the engine has answered. */
+  lastAck: number;
   gestures: number;
   settleAt: number;
 
@@ -106,6 +108,7 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
     undo: msg.undo,
     project: msg.project,
     recovery: msg.recovery ?? null,
+    lastAck: Math.max(state.lastAck, msg.ack ?? 0),
     selectedId,
     selectedIds,
     needsFit: state.needsFit || replaced,
@@ -154,6 +157,7 @@ export const useApp = create<AppState>()((set, get) => ({
   exporting: null,
 
   lastSeq: 0,
+  lastAck: 0,
   gestures: 0,
   settleAt: 0,
 
@@ -177,7 +181,7 @@ export const useApp = create<AppState>()((set, get) => ({
         set({ renderKeys: msg.renderKeys, maskKeys: msg.maskKeys });
         break;
       case "error":
-        set({ message: { text: msg.message, kind: "error" }, exporting: null });
+        set((state) => ({ message: { text: msg.message, kind: "error" }, exporting: null, lastAck: Math.max(state.lastAck, msg.ack ?? 0) }));
         break;
       case "export_progress":
         set({ exporting: { stage: msg.stage, done: msg.done, total: msg.total } });

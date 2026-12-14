@@ -101,6 +101,9 @@ uniform int uStrokeMode;   // 0 none, 1 on the mask, 2 paint on the pixels, 3 er
 uniform float uStrokeOpacity;
 uniform float uStrokeValue;   // mask strokes: 0 hides, 1 reveals
 uniform vec3 uStrokeColour;
+uniform sampler2D uPendOver; // strokes sent to the engine and not in its pictures yet: screen space, rows from the top
+uniform sampler2D uPendCut;  // how much of the layer's pixels those strokes erased
+uniform int uPendMode;       // 0 none, 1 on the mask, 2 on the pixels
 uniform float uOpacity;
 uniform int uBlend;
 uniform bool uInvert;
@@ -129,6 +132,17 @@ void main() {
 
   vec2 uv = (uLayerUv * vec3(vDoc, 1.0)).xy;
   vec4 src = inside(uv) ? texture(uLayer, uv) : vec4(0.0);
+  // Strokes the engine has not drawn yet come first, in the order they were made.
+  vec2 pv = vec2(vScreen.x, 1.0 - vScreen.y);
+  vec4 pend = uPendMode != 0 ? texture(uPendOver, pv) : vec4(0.0);
+  if (uPendMode == 2) {
+    src.a *= 1.0 - texture(uPendCut, pv).r;
+    if (inside(uv)) {
+      float pa = pend.a + src.a * (1.0 - pend.a);
+      if (pa > 0.0) src.rgb = (pend.rgb * pend.a + src.rgb * src.a * (1.0 - pend.a)) / pa;
+      src.a = pa;
+    }
+  }
   // The stroke in progress is applied here exactly as the engine will apply it on release, so
   // what is seen while drawing is what stays.
   float sc = uStrokeMode != 0 ? texture(uStroke, vScreen).r * uStrokeOpacity : 0.0;
@@ -146,6 +160,7 @@ void main() {
     float m = inside(muv) ? texture(uMask, muv).r : 0.0;
     shown = uMaskInvert ? 1.0 - m : m;
   }
+  if (uPendMode == 1) shown = mix(shown, pend.r, pend.a);
   if (uStrokeMode == 1) shown = mix(shown, uStrokeValue, sc);
   if (uMaskOnly) { outColor = vec4(vec3(shown), 1.0); return; }
   if (uMaskOverlay) {

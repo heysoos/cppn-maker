@@ -5,8 +5,9 @@ import { useEffect, useRef } from "react";
 import { Compositor, type Chrome } from "../gl/compositor";
 import { describe as describeTarget, isTextEntry } from "../input/keys";
 import { onFrame, onMessage, send } from "../net/socket";
-import type { Doc, Layer, Region } from "../protocol";
+import type { Doc, Frame, Layer, Region } from "../protocol";
 import { fitView, plan, RequestLedger, wantedRegion, type View } from "../render/scheduler";
+import { PendingStrokes } from "../render/strokes";
 import { placeGroup, type GroupMove } from "../multi";
 import { newGestureId, selectedLayer, selectedLayers, useApp, type Brush } from "../state/store";
 
@@ -29,8 +30,8 @@ function currentView(): View {
   return { ...viewport, width: viewSize.width, height: viewSize.height, dpr: window.devicePixelRatio || 1 };
 }
 
-/** A brush stroke being drawn (or sent and not painted yet), in document coordinates. */
-type Stroke = Brush & { id: string; points: [number, number][]; done: boolean; last: [number, number] };
+/** A brush stroke being drawn, in document coordinates. `box` is what it has covered so far, in canvas pixels. */
+type Stroke = Brush & { id: string; points: [number, number][]; last: [number, number]; box: [number, number, number, number] };
 
 /** One dab of the brush: opaque greys, white where the brush covers fully, falling off as the engine's does. */
 function brushDab(radius: number, feather: number): HTMLCanvasElement {
@@ -157,14 +158,30 @@ export function CanvasView() {
       ctx.globalCompositeOperation = "lighten";
       const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / Math.max(1, dab.width / 12)));
       for (let i = 0; i <= steps; i++) ctx.drawImage(dab, ax + ((bx - ax) * i) / steps - dab.width / 2, ay + ((by - ay) * i) / steps - dab.height / 2);
+      const r = dab.width / 2 + 1;
+      const b = stroke.box;
+      stroke.box = [Math.min(b[0], ax - r, bx - r), Math.min(b[1], ay - r, by - r), Math.max(b[2], ax + r, bx + r), Math.max(b[3], ay + r, by + r)];
       stroke.last = [x, y];
       if (compositor.stroke) compositor.stroke.dirty = true;
       invalidate();
     };
-    const endStroke = () => {
-      stroke = null;
-      compositor.stroke = null;
+    // Strokes that were sent and are not in the engine's pictures yet. They stay on screen, and a
+    // new stroke is drawn over them, until the picture holding all of them arrives.
+    let pending: PendingStrokes | null = null;
+    let pendingView = "";
+    const dropPending = () => {
+      pending = null;
+      compositor.pending = null;
       invalidate();
+    };
+    /** Whether a picture from the engine may be shown. One from before the last waiting stroke would show the earlier strokes twice. */
+    const settles = (kind: "mask" | "layer", frame: Frame): boolean => {
+      if (!pending || pending.kind !== kind || pending.layer !== frame.header.layer) return true;
+      const state = useApp.getState();
+      const key = kind === "mask" ? state.maskKeys[pending.layer] : state.renderKeys[pending.layer];
+      if (!pending.confirmedBy(frame.header.key, state.lastAck, key)) return false;
+      dropPending();
+      return true;
     };
     let hover: [number, number] | null = null;
     let strokeTimer = 0;
@@ -219,8 +236,8 @@ export function CanvasView() {
 
     const offLayer = onFrame("layer", (frame) => {
       if (!ledger.accepts(`layer:${frame.header.layer}`, frame.header.req, frame.header.final)) return; // superseded
+      if (!settles("layer", frame)) return;
       compositor.setLayerFrame(frame);
-      if (stroke?.done && stroke.id === frame.header.layer) endStroke(); // the engine's version has arrived
       invalidate();
     });
     const offNone = onMessage((message) => {
@@ -228,8 +245,8 @@ export function CanvasView() {
     });
     const offMask = onFrame("mask", (frame) => {
       if (!ledger.accepts(`mask:${frame.header.layer}`, frame.header.req, frame.header.final)) return;
+      if (!settles("mask", frame)) return;
       compositor.setMaskFrame(frame);
-      if (stroke?.done && stroke.id === frame.header.layer) endStroke();
       invalidate();
     });
 
@@ -294,7 +311,9 @@ export function CanvasView() {
         const [x, y] = toDoc(event);
         window.clearTimeout(strokeTimer);
         // CPPN layers have no pixels of their own to paint: the brush works on their mask
-        stroke = { ...state.brush, on: layer.kind === "cppn" ? "mask" : state.brush.on, id: layer.id, points: [[x, y]], done: false, last: [x, y] };
+        stroke = { ...state.brush, on: layer.kind === "cppn" ? "mask" : state.brush.on, id: layer.id, points: [[x, y]], last: [x, y], box: [Infinity, Infinity, -Infinity, -Infinity] };
+        // waiting strokes can only be drawn over where they were made: on the same layer, in the same view
+        if (pending && (pending.layer !== layer.id || pending.kind !== (stroke.on === "mask" ? "mask" : "layer") || pendingView !== JSON.stringify(currentView()))) dropPending();
         drag = { kind: "brush", startX: x, startY: y, start: null, gesture: "", id: layer.id };
         // from here the stroke is drawn into the picture as it grows; the engine paints the same thing on release
         const view = currentView();
@@ -333,7 +352,7 @@ export function CanvasView() {
       }
       if (!drag) return;
       if (drag.kind === "brush") {
-        if (!stroke || stroke.done) return;
+        if (!stroke) return;
         dabTo(hover![0], hover![1]);
         const last = stroke.points[stroke.points.length - 1];
         if (Math.hypot(hover![0] - last[0], hover![1] - last[1]) >= stroke.size / 16) stroke.points.push(hover!);
@@ -364,12 +383,24 @@ export function CanvasView() {
 
     const onPointerUp = (event: PointerEvent) => {
       if (!drag) return;
-      if (drag.kind === "brush" && stroke && !stroke.done) {
+      if (drag.kind === "brush" && stroke) {
         const s = stroke;
         if (s.points[s.points.length - 1] !== s.last) s.points.push(s.last);
-        s.done = true; // stays on screen until the engine's version arrives
         useApp.getState().sendCmd({ op: "paint", id: s.id, on: s.on, points: s.points, size: s.size, feather: s.feather, opacity: s.opacity, erase: s.erase, colour: s.colour });
-        strokeTimer = window.setTimeout(endStroke, 4000);
+        // the stroke joins the ones waiting for the engine, and stays on screen until its version arrives
+        const x0 = Math.max(0, Math.floor(s.box[0]));
+        const y0 = Math.max(0, Math.floor(s.box[1]));
+        const rect = { x: x0, y: y0, width: Math.min(strokeCanvas.width, Math.ceil(s.box[2])) - x0, height: Math.min(strokeCanvas.height, Math.ceil(s.box[3])) - y0 };
+        if (compositor.stroke && rect.width > 0 && rect.height > 0) {
+          pending ??= new PendingStrokes(s.id, s.on === "mask" ? "mask" : "layer", strokeCanvas.width, strokeCanvas.height);
+          pending.bake(strokeCanvas.getContext("2d")!.getImageData(rect.x, rect.y, rect.width, rect.height).data, rect, compositor.stroke, useApp.getState().lastSeq);
+          pendingView = JSON.stringify(currentView());
+          compositor.pending = pending;
+        }
+        stroke = null;
+        compositor.stroke = null;
+        strokeTimer = window.setTimeout(dropPending, 4000);
+        invalidate();
       }
       drag = null;
       wrap.releasePointerCapture(event.pointerId);
