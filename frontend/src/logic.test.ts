@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { apply, compose, docToUv, invert, localAffine, maskAffine, reproject, toMat3 } from "./gl/affine";
+import { apply, compose, docToUv, invert, layerLookup, localAffine, maskAffine, maskLookup, reproject, toMat3 } from "./gl/affine";
 import type { CPPNLayer, Doc, Layer, StateMessage, Transform } from "./protocol";
 import { decodeFrame, encodeFrame } from "./protocol";
 import { isTextEntry, keepsArrowKeys } from "./input/keys";
@@ -481,5 +481,61 @@ describe("brush strokes waiting for the engine", () => {
     useApp.getState().sendCmd({ op: "set_layer", id: "a", props: { opacity: 0.2 } });
     useApp.getState().receive({ type: "error", message: "no", ack: 2 }); // a refused edit is answered too
     expect(useApp.getState().lastAck).toBe(2);
+  });
+});
+
+describe("pictures made from an image that has since been replaced", () => {
+  const region = { x0: -1.5, y0: -1, x1: 1.5, y1: 1, width: 300, height: 200 };
+  const mask = { asset: "old", transform: { ...T0, ty: 0.1 }, invert: true, linked: true, channel: "luma" as const };
+  const before = cppn("a", { transform: { ...T0, tx: 0.5 }, mask });
+  const raster = { toLocal: maskAffine(before), region, asset: "old", invert: true };
+  const asRendered = docToUv(raster.toLocal, raster.toLocal, region);
+
+  it("shows a mask as it was rendered while a stroke's rebuilt mask is on its way", () => {
+    // the engine redrew the inverted mask the right way up, on the canvas: new image, new placement, no invert
+    const after = { ...before, mask: { ...mask, asset: "new", invert: false, transform: { ...T0, tx: -0.5 } } };
+    const look = maskLookup(after, raster);
+    expect(look.invert).toBe(true);
+    look.uv.forEach((v, i) => expect(v).toBeCloseTo(asRendered[i], 9));
+  });
+
+  it("follows the mask's switches and placement at once while the image is the same", () => {
+    const after = { ...before, mask: { ...mask, invert: false, transform: { ...T0, ty: 0.3 } } };
+    const look = maskLookup(after, raster);
+    expect(look.invert).toBe(false);
+    const moved = docToUv(raster.toLocal, maskAffine(after), region);
+    look.uv.forEach((v, i) => expect(v).toBeCloseTo(moved[i], 9));
+    expect(moved[5]).not.toBeCloseTo(asRendered[5], 6);
+  });
+
+  it("shows a paint layer where it was rendered until its redrawn picture arrives", () => {
+    const image = { ...cppn("p", { transform: { ...T0, tx: 0.5 } }), kind: "image" as const, asset: "old" } as unknown as Layer;
+    const shown = { toLocal: localAffine(image.transform), region, asset: "old" };
+    const redrawn = { ...image, asset: "new", transform: T0 } as Layer; // put back on the canvas by the stroke
+    layerLookup(redrawn, shown).forEach((v, i) => expect(v).toBeCloseTo(docToUv(shown.toLocal, shown.toLocal, region)[i], 9));
+    const dragged = { ...image, transform: { ...T0, tx: 0.75 } } as Layer;
+    layerLookup(dragged, shown).forEach((v, i) => expect(v).toBeCloseTo(docToUv(shown.toLocal, localAffine(dragged.transform), region)[i], 9));
+    // a network's picture has no image behind it: it always follows the layer
+    layerLookup(dragged, { toLocal: shown.toLocal, region }).forEach((v, i) => expect(v).toBeCloseTo(docToUv(shown.toLocal, localAffine(dragged.transform), region)[i], 9));
+  });
+});
+
+describe("strokes the engine will never draw", () => {
+  const full = new Uint8ClampedArray([255, 255, 255, 255]);
+  const hide = { mode: 1 as const, opacity: 1, value: 0, colour: [1, 1, 1] as [number, number, number] };
+  const waiting = () => {
+    const p = new PendingStrokes("a", "mask", 1, 1);
+    p.bake(full, { x: 0, y: 0, width: 1, height: 1 }, hide, 3);
+    return p;
+  };
+
+  it("keeps waiting while the engine has not answered, or a new picture is due", () => {
+    expect(waiting().nothingComing(2, "k0", "k0")).toBe(false); // not answered yet
+    expect(waiting().nothingComing(3, "k1", "k0")).toBe(false); // answered: the mask changed, its picture is coming
+  });
+
+  it("lets go when the stroke was undone or refused, since the picture on screen is already the right one", () => {
+    expect(waiting().nothingComing(3, "k0", "k0")).toBe(true);
+    expect(waiting().nothingComing(3, null, undefined)).toBe(true); // undone back to no mask at all
   });
 });

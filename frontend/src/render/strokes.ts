@@ -66,6 +66,15 @@ export class PendingStrokes {
   }
 
   /**
+   * Whether there is nothing to wait for: the engine has answered the last stroke, and the picture
+   * on screen (`cachedKey`) is already the one the document calls for. That is a stroke that was
+   * undone or refused, and no picture will arrive to take its place.
+   */
+  nothingComing(lastAck: number, currentKey: string | null | undefined, cachedKey: string | undefined): boolean {
+    return lastAck >= this.seq && (currentKey == null || currentKey === cachedKey);
+  }
+
+  /**
    * Whether an engine picture with this key holds every stroke: the engine has answered the last
    * stroke (`lastAck`), and the picture is the one the document now calls for (`currentKey`).
    */

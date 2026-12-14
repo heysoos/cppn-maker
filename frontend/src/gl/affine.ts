@@ -53,6 +53,27 @@ export function docToUv(rendered: Affine, current: Affine, region: Region): Affi
   return compose(regionUv(region), reproject(rendered, current));
 }
 
+/** What is known about a cached raster: where and under which placement it was rendered, and from which image. */
+export type Rendered = { toLocal: Affine; region: Region; asset?: string; invert?: boolean };
+
+// A brush stroke can make the engine replace an image and its placement in one go (a mask redrawn
+// the right way up, a paint layer put back on the canvas). The new document arrives before the new
+// raster, and the old raster only makes sense with the old placement: it is shown as it was
+// rendered until the new one is here. While the image is the same, a raster follows its layer.
+
+/** Document point -> texture coordinate of a layer's cached raster. */
+export function layerLookup(layer: Layer, raster: Rendered): Affine {
+  const replaced = layer.kind === "image" && raster.asset !== undefined && raster.asset !== layer.asset;
+  return docToUv(raster.toLocal, replaced ? raster.toLocal : localAffine(layer.transform), raster.region);
+}
+
+/** The same for a layer's cached mask raster, with whether to invert what is read from it. */
+export function maskLookup(layer: Layer, raster: Rendered): { uv: Affine; invert: boolean } {
+  const replaced = raster.asset !== undefined && raster.asset !== layer.mask?.asset;
+  if (replaced) return { uv: docToUv(raster.toLocal, raster.toLocal, raster.region), invert: raster.invert ?? false };
+  return { uv: docToUv(raster.toLocal, maskAffine(layer), raster.region), invert: layer.mask?.invert ?? false };
+}
+
 /** Column-major mat3 for a GLSL uniform. */
 export function toMat3(m: Affine): Float32Array {
   return new Float32Array([m[0], m[1], 0, m[2], m[3], 0, m[4], m[5], 1]);

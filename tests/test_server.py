@@ -378,6 +378,30 @@ def test_frames_carry_the_transform_they_were_rendered_under(served):
         assert header["toLocal"] == pytest.approx(compose_affine(local_affine(current.mask.transform), local_affine(current.transform)))
 
 
+def test_frames_say_which_image_they_show(served):
+    """A stroke can replace a mask (or a paint layer) and its placement in one go. Until the new
+    picture arrives, the UI has to know the one it holds was made from the old image."""
+    client, session, _ = served
+    layer = session.doc.layers[0]
+    buf = io.BytesIO()
+    Image.new("L", (8, 8), 128).save(buf, format="PNG")
+    asset = client.post("/api/assets?name=mask.png", content=buf.getvalue()).json()
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "set_mask", "id": layer.id, "mask": {"asset": asset["id"], "invert": True}}})
+        ws.send_json({"type": "cmd", "seq": 2, "cmd": {"op": "add_paint"}})
+        recv_json(ws, "state")
+        paint = recv_json(ws, "state")["created"]
+        ws.send_json({"type": "render", "layer": layer.id, "kind": "mask", "region": REGION, "req": 1})
+        _, header, _ = recv(ws)
+        assert (header["asset"], header["invert"]) == (asset["id"], True)
+        ws.send_json({"type": "render", "layer": paint, "kind": "layer", "region": REGION, "req": 2})
+        _, header, _ = recv(ws)
+        assert header["asset"] == session.doc.layers[-1].asset
+        ws.send_json({"type": "render", "layer": layer.id, "kind": "layer", "region": REGION, "req": 3})
+        _, header, _ = recv(ws)
+        assert "asset" not in header  # a network has no image behind it
+
+
 def test_requests_from_other_sites_are_refused(served):
     """A web page open in the user's browser must not be able to drive the engine."""
     client, _, _ = served

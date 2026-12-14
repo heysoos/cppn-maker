@@ -3,13 +3,13 @@
 import { layerGroups } from "../targetView";
 import type { Affine, Doc, Frame, Layer, Region } from "../protocol";
 import type { Cached, View } from "../render/scheduler";
-import { docToUv, localAffine, maskAffine, toMat3 } from "./affine";
+import { layerLookup, maskLookup, toMat3 } from "./affine";
 import type { PendingStrokes } from "../render/strokes";
 import { BLEND_INDEX, hueMatrix, LAYER_FRAGMENT, PRESENT_FRAGMENT, VERTEX } from "./shaders";
 
 /** The part of the document being drawn: its centre and half its width and height. */
 type Window = { cx: number; cy: number; halfX: number; halfY: number };
-type Raster = { tex: WebGLTexture; key: string; region: Region; toLocal: Affine; final: boolean };
+type Raster = { tex: WebGLTexture; key: string; region: Region; toLocal: Affine; final: boolean; asset?: string; invert?: boolean };
 type Target = { fbo: WebGLFramebuffer; tex: WebGLTexture };
 type RGB = [number, number, number];
 export type Chrome = { well: RGB; checkA: RGB; checkB: RGB };
@@ -121,7 +121,7 @@ export class Compositor {
     const old = map.get(header.layer);
     if (old) this.gl.deleteTexture(old.tex);
     const tex = this.texture(header.width, header.height, internal, format, this.gl.UNSIGNED_BYTE, pixels);
-    map.set(header.layer, { tex, key: header.key, region: header.region, toLocal: header.toLocal, final: header.final });
+    map.set(header.layer, { tex, key: header.key, region: header.region, toLocal: header.toLocal, final: header.final, asset: header.asset, invert: header.invert });
   }
 
   /** A layer raster from the engine: RGBA8, straight alpha, before mask, opacity and adjustments. */
@@ -226,11 +226,12 @@ export class Compositor {
     gl.uniform1i(p.loc("uHasClip"), clip ? 1 : 0);
     gl.uniform1i(p.loc("uMaskOnly"), maskOnly ? 1 : 0);
     gl.uniform1i(p.loc("uMaskOverlay"), live && this.overlay === layer.id ? 1 : 0);
-    gl.uniformMatrix3fv(p.loc("uLayerUv"), false, toMat3(docToUv(raster.toLocal, localAffine(layer.transform), raster.region)));
+    gl.uniformMatrix3fv(p.loc("uLayerUv"), false, toMat3(layerLookup(layer, raster)));
     gl.uniform1i(p.loc("uHasMask"), mask ? 1 : 0);
     if (mask && layer.mask) {
-      gl.uniformMatrix3fv(p.loc("uMaskUv"), false, toMat3(docToUv(mask.toLocal, maskAffine(layer), mask.region)));
-      gl.uniform1i(p.loc("uMaskInvert"), layer.mask.invert ? 1 : 0); // mask rasters arrive un-inverted
+      const look = maskLookup(layer, mask);
+      gl.uniformMatrix3fv(p.loc("uMaskUv"), false, toMat3(look.uv));
+      gl.uniform1i(p.loc("uMaskInvert"), look.invert ? 1 : 0); // mask rasters arrive un-inverted
     }
     gl.uniform1f(p.loc("uOpacity"), layer.opacity);
     gl.uniform1i(p.loc("uBlend"), BLEND_INDEX[layer.blend] ?? 0);

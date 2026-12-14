@@ -337,10 +337,14 @@ class Engine:
                     to_local = local_affine(layer.mask.transform)
                     if layer.mask.linked:
                         to_local = compose_affine(to_local, local_affine(layer.transform))
-                    head = {**header, "key": key, "width": region.width, "height": region.height, "final": True, "toLocal": to_local}
+                    # the image and the switch the raster was made with: a stroke can replace both at once
+                    made_from = {"asset": layer.mask.asset, "invert": layer.mask.invert}
+                    head = {**header, **made_from, "key": key, "width": region.width, "height": region.height, "final": True, "toLocal": to_local}
                     conn.send(encode_frame(head, _to_bytes(mask)))
                     return
                 header["toLocal"] = local_affine(layer.transform)  # lets the UI re-project this raster while the layer is dragged
+                if not isinstance(layer, CPPNLayer):
+                    header["asset"] = layer.asset
                 if kind == "thumb":
                     passes = iter([render_layer(layer, s.doc.canvas, region, s.ctx, should_cancel)])
                 else:

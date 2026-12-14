@@ -277,6 +277,12 @@ export function CanvasView() {
         return;
       }
       if (state.connected && !previous.connected) ledger.clear(); // nothing asked before the drop will be answered
+      if (pending) {
+        // a stroke that was undone or refused: no new picture will come to take its place
+        const mask = pending.kind === "mask";
+        const cached = compositor.cached()[mask ? "masks" : "layers"].get(pending.layer)?.key;
+        if (pending.nothingComing(state.lastAck, (mask ? state.maskKeys : state.renderKeys)[pending.layer], cached)) dropPending();
+      }
       if (state.theme !== previous.theme) {
         requestAnimationFrame(() => {
           chrome = { well: cssColour("--c-well"), checkA: cssColour("--c-check-a"), checkB: cssColour("--c-check-b") };
@@ -399,7 +405,7 @@ export function CanvasView() {
         }
         stroke = null;
         compositor.stroke = null;
-        strokeTimer = window.setTimeout(dropPending, 4000);
+        strokeTimer = window.setTimeout(dropPending, 30000); // a last resort: a slow render ahead of the mask can take seconds
         invalidate();
       }
       drag = null;

@@ -222,6 +222,10 @@ export type FrameHeader = {
   final: boolean;
   index?: number;
   toLocal?: Affine;
+  /** The image a mask raster, or an image layer's raster, was made from. */
+  asset?: string;
+  /** Mask rasters: the mask's invert switch when it was rendered (the raster itself is not inverted). */
+  invert?: boolean;
 };
 
 export type Frame = { header: FrameHeader; pixels: Uint8Array };
