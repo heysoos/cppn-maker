@@ -176,6 +176,8 @@ class Engine:
                 return {"created": created} if created else None
 
             self._run(conn, run_cmd, ack=msg.get("seq"))
+        elif kind == "copy":
+            self._run(conn, lambda: {"copied": s.copy_layers([str(i) for i in msg.get("layers") or []])})
         elif kind == "undo":
             self._run(conn, s.undo)
         elif kind == "redo":

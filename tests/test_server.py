@@ -402,6 +402,18 @@ def test_frames_say_which_image_they_show(served):
         assert "asset" not in header  # a network has no image behind it
 
 
+def test_layers_are_copied_and_pasted_over_the_socket(served):
+    client, session, _ = served
+    layer = session.doc.layers[0]
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "copy", "layers": [layer.id]})
+        assert recv_json(ws, "state")["copied"] == 1
+        ws.send_json({"type": "cmd", "seq": 1, "cmd": {"op": "paste_layers", "above": layer.id}})
+        state = recv_json(ws, "state")
+        assert state["created"] == state["doc"]["layers"][1]["id"] != layer.id
+        assert state["undo"]["undoLabel"] == "Paste layer"
+
+
 def test_requests_from_other_sites_are_refused(served):
     """A web page open in the user's browser must not be able to drive the engine."""
     client, _, _ = served

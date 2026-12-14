@@ -56,6 +56,7 @@ Every value is a one-line meter.
 | H or Space | pan |
 | Wheel, Ctrl+0 | zoom, fit |
 | Ctrl+Z, Ctrl+Y | undo, redo |
+| Ctrl+C, Ctrl+V | copy the selected layers, paste them above the selected layer |
 | Ctrl+S, Ctrl+E | save, export |
 
 ## Canvas and export

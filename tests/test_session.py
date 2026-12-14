@@ -346,3 +346,93 @@ def test_absurd_network_sizes_are_refused(session, props):
     with pytest.raises(CommandError):
         session.apply({"op": "set_net", "id": _first(session).id, "props": props})
     assert session.state() == before
+
+
+# ---- copies of layers: duplicate, and copy and paste ----
+
+
+def _trained(session, layer):
+    """Give the layer an original and weights that no seed reproduces, as a training run would."""
+    session.train_anchor(layer.id)
+    with torch.no_grad():
+        session.ctx.nets.get(layer).readout.weight.add_(0.5)
+    objectives = [{"id": "an", "kind": "anchor", "weight": 3}, {"id": "st", "kind": "spectral", "source": "original"}]
+    session.apply({"op": "set_train", "id": layer.id, "props": {"lr": 0.004, "objectives": objectives}})
+    return _first(session)
+
+
+def _same(a, b):
+    return a.keys() == b.keys() and all(torch.equal(a[k].cpu(), b[k].cpu()) for k in a)
+
+
+def test_a_duplicate_keeps_the_original_and_the_training_settings(session):
+    base = _trained(session, _first(session))
+    copy_id = session.apply({"op": "duplicate_layer", "id": base.id})
+    dup = session.doc.layers[1]
+    nets = session.ctx.nets
+    assert nets.anchor(dup) is not None and _same(nets.anchor(dup), nets.anchor(base))
+    assert not _same(nets.anchor(dup), nets.state(dup.id))  # the original, not the trained weights
+    assert copy_id in session.state()["anchors"]
+    assert dup.train == base.train and dup.train is not base.train
+
+
+def test_a_copied_layer_is_pasted_as_it_was_when_copied(session):
+    base = _trained(session, _first(session))
+    top = session.apply({"op": "add_cppn", "seed": 9, "preset": "tiny"})
+    weights = {k: v.clone() for k, v in session.ctx.nets.state(base.id).items()}
+    original = session.ctx.nets.anchor(base)
+    assert session.copy_layers([base.id]) == 1
+    session.apply({"op": "reseed", "id": base.id, "seed": 77})  # the source changes after the copy...
+    session.undo()  # ...and things are undone: neither touches what was copied
+    session.apply({"op": "remove_layer", "id": base.id})
+
+    pasted = session.apply({"op": "paste_layers", "above": top})
+    layer = session.doc.layers[-1]
+    assert layer.id == pasted and layer.id not in (base.id, top) and layer.name == f"{base.name} copy"
+    assert _same(session.ctx.nets.state(pasted), weights)
+    assert _same(session.ctx.nets.anchor(layer), original)
+    assert layer.train == base.train and layer.z == base.z and layer.net == base.net
+
+    again = session.apply({"op": "paste_layers"})  # nothing to go above: on top, and a layer of its own
+    assert again not in (pasted, base.id) and session.doc.layers[-1].id == again
+    assert session.ctx.nets.get(session.doc.layers[-1]) is not session.ctx.nets.get(layer)
+
+
+def test_pasting_is_one_undo_step_and_keeps_the_order_of_several_layers(session):
+    base = _trained(session, _first(session))
+    second = session.apply({"op": "add_cppn", "seed": 9, "preset": "tiny"})
+    assert session.copy_layers([second, base.id]) == 2  # whatever order they were picked in
+    before = _image(session)
+    session.apply({"op": "paste_layers", "above": base.id})
+    names = [l.name for l in session.doc.layers]
+    assert names == [base.name, f"{base.name} copy", f"{session.doc.layers[-1].name} copy", session.doc.layers[-1].name]
+    pasted = _image(session)
+    session.undo()
+    assert len(session.doc.layers) == 2 and torch.equal(_image(session), before)
+    session.redo()
+    assert torch.equal(_image(session), pasted)
+    assert session.ctx.nets.anchor(session.doc.layers[1]) is not None  # the original comes back with it
+
+
+def test_pasting_with_nothing_copied_says_so(session):
+    with pytest.raises(CommandError, match="copy a layer first"):
+        session.apply({"op": "paste_layers"})
+    assert session.copy_layers(["no-such-layer"]) == 0
+    with pytest.raises(CommandError, match="copy a layer first"):
+        session.apply({"op": "paste_layers"})
+    assert len(session.doc.layers) == 1 and not session.state()["undo"]["canUndo"]
+
+
+def test_a_copied_image_layer_can_be_pasted_into_another_project(session, tmp_path):
+    asset = session.import_asset(_png(), "photo.png")
+    image = session.apply({"op": "add_image", "asset": asset["id"]})
+    mask = session.import_asset(_png((90, 90, 90)), "mask.png")
+    session.apply({"op": "set_mask", "id": image, "mask": {"asset": mask["id"]}})
+    session.copy_layers([image])
+    session.new(300, 200, 72)
+    session.save(tmp_path / "other.cppn")
+    session.open(tmp_path / "other.cppn")  # a project with none of those images
+    pasted = session.apply({"op": "paste_layers"})
+    layer = session.doc.layers[-1]
+    assert (layer.id, layer.asset, layer.mask.asset) == (pasted, asset["id"], mask["id"])
+    assert float(_image(session)[..., 3].max()) > 0  # and it draws

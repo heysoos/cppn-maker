@@ -64,6 +64,21 @@ export function duplicateSelected(): void {
   for (const layer of selectedLayers(state)) state.sendCmd({ op: "duplicate_layer", id: layer.id }, step);
 }
 
+/** Remember the selected layers as they are now: weights, original, training settings and mask. */
+export function copySelected(): void {
+  const state = useApp.getState();
+  const layers = selectedLayers(state);
+  if (!layers.length) return;
+  state.send({ type: "copy", layers: layers.map((layer) => layer.id) });
+  state.notify(layers.length === 1 ? `Copied ${layers[0].name}` : `Copied ${layers.length} layers`, "info");
+}
+
+/** Add the copied layers above the selected one. The engine says so when nothing was copied. */
+export function pasteLayers(): void {
+  const state = useApp.getState();
+  state.sendCmd({ op: "paste_layers", above: state.selectedId });
+}
+
 export function deleteSelected(): void {
   const state = useApp.getState();
   const step = newGestureId();

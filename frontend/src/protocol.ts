@@ -174,6 +174,7 @@ export type Command =
   | { op: "add_image"; asset: string }
   | { op: "remove_layer"; id: string }
   | { op: "duplicate_layer"; id: string }
+  | { op: "paste_layers"; above?: string | null }
   | { op: "move_layer"; id: string; index: number }
   | { op: "set_canvas"; props: Partial<Canvas>; layers?: "fit" | "keep" };
 

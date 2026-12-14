@@ -1,5 +1,5 @@
 // Keyboard shortcuts. Typing in a field never triggers one.
-import { deleteSelected, duplicateSelected, newProject, nudgeSelected, openProject, redo, saveProject, saveProjectAs, undo, useUi } from "../actions";
+import { copySelected, deleteSelected, duplicateSelected, newProject, nudgeSelected, openProject, pasteLayers, redo, saveProject, saveProjectAs, undo, useUi } from "../actions";
 import { newGestureId, useApp, type Tool } from "../state/store";
 import { describe, isTextEntry, keepsArrowKeys } from "./keys";
 
@@ -26,6 +26,8 @@ export function onShortcut(event: KeyboardEvent): void {
   else if (mod && key === "n") void newProject();
   else if (mod && key === "e") ui.open("export");
   else if (mod && key === "d") duplicateSelected();
+  else if (mod && key === "c") copySelected();
+  else if (mod && key === "v") pasteLayers();
   else if (mod && key === "0") state.requestFit();
   else if (!mod && (key === "Delete" || key === "Backspace")) deleteSelected();
   else if (!mod && TOOLS[key]) state.setTool(TOOLS[key]);

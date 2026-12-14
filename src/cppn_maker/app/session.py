@@ -95,6 +95,16 @@ def mask_key(layer: Layer, canvas: Canvas | None = None) -> str | None:
 
 
 @dataclass
+class _Copied:
+    """A layer as it was when it was copied: nothing done to the document afterwards changes it."""
+
+    layer: Layer
+    weights: dict | None  # CPPN layers: the weights, and the kept original if there was one
+    original: dict | None
+    images: dict[str, Path]  # the image files it uses, to bring along into another project
+
+
+@dataclass
 class _Entry:
     label: str
     before: str
@@ -149,6 +159,8 @@ class Session:
         self.ctx = RenderContext(self.device, AssetStore(self.workdir / "assets"), NetRegistry(self.device))
         self.presets = PresetStore(self.home)
         self.doc = Document(Canvas(3000, 2000, 300.0), [new_cppn_layer("Layer 1", self._seed(seed))])
+        self._clipboard: list[_Copied] = []  # outlives undo, and opening another project
+        self._originals: dict[str, dict] = {}  # for the edit being applied: new layer id -> its original weights
         self.path: Path | None = None
         self.dirty = False
         self._undo: list[_Entry] = []
@@ -210,6 +222,7 @@ class Session:
             self.train_stop()  # the run ends, as its own undo step, before its network is replaced
         before = doc_to_json(self.doc)
         new_doc = doc_from_json(before)
+        self._originals = {}
         try:
             label, created, copy_from = handler(new_doc, cmd)
             validate(new_doc)
@@ -223,6 +236,9 @@ class Session:
         except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
             raise CommandError(f"bad command: {e}") from e
         self._commit(new_doc, before, label, gesture, copy_from)
+        for layer in self.doc.layers:  # a copy keeps the original of the layer it was made from
+            if layer.id in self._originals:
+                self.ctx.nets.set_anchor(layer, self._originals[layer.id])
         return created
 
     def apply_all(self, commands: list[dict]) -> list[str | None]:
@@ -624,7 +640,49 @@ class Session:
         dup = copy.deepcopy(source)
         dup.id, dup.name = new_id(), f"{source.name} copy"
         doc.layers.insert(doc.layers.index(source) + 1, dup)
+        original = self.ctx.nets.anchor(source) if isinstance(source, CPPNLayer) else None
+        if original is not None:
+            self._originals[dup.id] = original
         return "Duplicate layer", dup.id, ({dup.id: source.id} if isinstance(source, CPPNLayer) else {})
+
+    def copy_layers(self, layer_ids: list[str]) -> int:
+        """Remember these layers as they are now, for `paste_layers`: settings, weights, the kept
+        original, training settings and mask. Returns how many were copied; when none of the ids
+        is a layer, what was copied before is kept."""
+        copied = []
+        for layer in self.doc.layers:  # in stack order, however they were picked
+            if layer.id not in layer_ids:
+                continue
+            net = isinstance(layer, CPPNLayer)
+            original = self.ctx.nets.anchor(layer) if net else None
+            images = {a: self.ctx.assets.path(a) for a in referenced_assets(Document(self.doc.canvas, [layer]))}
+            copied.append(_Copied(copy.deepcopy(layer), self._clone_state(layer) if net else None, {k: v.clone() for k, v in original.items()} if original else None, images))
+        if copied:
+            self._clipboard = copied
+        return len(copied)
+
+    def _op_paste_layers(self, doc, cmd):
+        """Add what `copy_layers` remembered as new layers, above the layer `above` (default: on top)."""
+        if not self._clipboard:
+            raise CommandError("nothing to paste: copy a layer first (Ctrl+C)")
+        above = cmd.get("above")
+        at = doc.layers.index(_find(doc, above)) + 1 if above else len(doc.layers)
+        weights, created = {}, None
+        for item in self._clipboard:
+            for asset, path in item.images.items():
+                if asset not in self.ctx.assets.ids():  # copied in another project
+                    if not path.is_file():
+                        raise CommandError("an image this layer uses is no longer there, so it cannot be pasted")
+                    self.ctx.assets.add_file(path)
+            layer = copy.deepcopy(item.layer)
+            layer.id, layer.name = new_id(), f"{item.layer.name} copy"
+            doc.layers.insert(at, layer)
+            at, created = at + 1, layer.id
+            if item.weights is not None:
+                weights[layer.id] = item.weights
+            if item.original is not None:
+                self._originals[layer.id] = item.original
+        return ("Paste layer" if len(self._clipboard) == 1 else "Paste layers"), created, weights
 
     def _op_move_layer(self, doc, cmd):
         layer, index = _find(doc, cmd["id"]), int(cmd["index"])

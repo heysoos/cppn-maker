@@ -7,6 +7,7 @@ import { Pending } from "./net/pending";
 import { MAX_LAYERS, MAX_WIDTH, WEIGHT_BUDGET, paramCount, randomWidths } from "./randomize";
 import { fitView, isFresh, plan, RequestLedger, visibleCanvas, wantedRegion, type View } from "./render/scheduler";
 import { PendingStrokes } from "./render/strokes";
+import { copySelected, pasteLayers } from "./actions";
 import { applyLocal } from "./state/applyCmd";
 import { setSender, useApp } from "./state/store";
 
@@ -537,5 +538,31 @@ describe("strokes the engine will never draw", () => {
   it("lets go when the stroke was undone or refused, since the picture on screen is already the right one", () => {
     expect(waiting().nothingComing(3, "k0", "k0")).toBe(true);
     expect(waiting().nothingComing(3, null, undefined)).toBe(true); // undone back to no mask at all
+  });
+});
+
+describe("copying and pasting layers", () => {
+  let sent: any[] = [];
+  beforeEach(() => {
+    sent = [];
+    setSender((m) => sent.push(m));
+    useApp.setState({ doc: null, lastSeq: 0, selectedId: null, selectedIds: [], message: null });
+    useApp.getState().receive(stateMsg(doc(cppn("a"), cppn("b"), cppn("c"))));
+  });
+
+  it("copies every selected layer in one go and says so", () => {
+    useApp.getState().select("a");
+    useApp.getState().select("c", "toggle");
+    copySelected();
+    expect(sent).toEqual([{ type: "copy", layers: ["a", "c"] }]);
+    expect(useApp.getState().message).toEqual({ text: "Copied 2 layers", kind: "info" });
+  });
+
+  it("pastes once, above the selected layer, however many are selected", () => {
+    useApp.getState().select("a");
+    useApp.getState().select("b", "toggle");
+    pasteLayers();
+    expect(sent.map((m) => m.cmd)).toEqual([{ op: "paste_layers", above: "b" }]);
+    expect(useApp.getState().doc!.layers.length).toBe(3); // the engine adds them: nothing is guessed here
   });
 });
