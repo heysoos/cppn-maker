@@ -14,6 +14,8 @@ import { useWidth } from "../kit/useWidth";
 import { lrPlan } from "../kit/lr";
 import { coarseSize, trainingGrid } from "../kit/coarse";
 import { maxPoints, shownPoints, storedPoints } from "../training";
+import type { Patches } from "../patches";
+import { PatchStrip, usePatches } from "./PatchStrip";
 import { gridDots, samplingHint, type Samples } from "../kit/samples";
 import { mapChannels, wireWidth, type MapChannel } from "../kit/objMap";
 import { Thumb } from "./LayersPanel";
@@ -925,6 +927,10 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   };
 
   const state = status?.status ?? "idle";
+  // the patches a step looks at: an example while idle, the last step's while this layer trains
+  const [hotPatch, setHotPatch] = useState<number | null>(null);
+  const patchKey = JSON.stringify([spec.resolution, spec.sampling, spec.patches, spec.patch_size, spec.patch_zoom, spec.emphasis, spec.mask_aware, spec.objectives, layer.mask, layer.transform, layer.net.output]);
+  const patches = usePatches(layer.id, patchKey, spec.sampling === "patches", state === "running");
   const ready = spec.objectives.some((o) => o.enabled && o.weight > 0);
   return (
     <>
@@ -1028,9 +1034,18 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section title="Sampling">
-        <SamplingPicture layer={layer} spec={spec} />
+        <SamplingPicture layer={layer} spec={spec} boxes={patches?.boxes} hot={hotPatch} />
+        {spec.sampling === "patches" && <PatchStrip patches={patches} hot={hotPatch} onHot={setHotPatch} />}
         <Setting spec={TRAIN.resolution} value={spec.resolution} onChange={(resolution) => set({ resolution })} />
         <Setting spec={TRAIN.sampling} value={spec.sampling} onChange={(sampling) => set({ sampling: sampling as TrainSpec["sampling"] })} />
+        {spec.sampling === "patches" && (
+          <>
+            <Setting spec={TRAIN.patches} value={spec.patches} onChange={(n, g) => set({ patches: Math.round(n) }, g)} />
+            <Setting spec={TRAIN.patch_size} value={spec.patch_size} onChange={(patch_size) => set({ patch_size })} />
+            <Setting spec={TRAIN.patch_zoom} value={spec.patch_zoom} onChange={(patch_zoom, g) => set({ patch_zoom }, g)} />
+            <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
+          </>
+        )}
         {spec.sampling === "scatter" && (
           <>
             <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
@@ -1074,16 +1089,18 @@ function PointsPerStep({ layer, spec, onChange }: { layer: CPPNLayer; spec: Trai
 /** Where a training step looks, drawn over the target: the even grid, the box Area fits it to,
  * or the points Scatter draws, dimmed where a mask hides them. Asked of the engine, so it is
  * what the trainer will really do. */
-function SamplingPicture({ layer, spec }: { layer: CPPNLayer; spec: TrainSpec }) {
+type PatchBoxes = { boxes?: Patches["boxes"]; hot?: number | null }; // the patches a step looks at, drawn on the picture
+
+function SamplingPicture({ layer, spec, ...marks }: { layer: CPPNLayer; spec: TrainSpec } & PatchBoxes) {
   const o = spec.objectives.find((x) => x.kind === "image" && x.enabled && x.weight > 0);
-  return o ? <SamplingOnAim layer={layer} spec={spec} objective={o} /> : <SamplingView layer={layer} spec={spec} src={null} />;
+  return o ? <SamplingOnAim layer={layer} spec={spec} objective={o} {...marks} /> : <SamplingView layer={layer} spec={spec} src={null} {...marks} />;
 }
 
-function SamplingOnAim({ layer, spec, objective }: { layer: CPPNLayer; spec: TrainSpec; objective: Objective }) {
-  return <SamplingView layer={layer} spec={spec} src={useAimSrc(layer.id, objective, 320, "clear")} />;
+function SamplingOnAim({ layer, spec, objective, ...marks }: { layer: CPPNLayer; spec: TrainSpec; objective: Objective } & PatchBoxes) {
+  return <SamplingView layer={layer} spec={spec} src={useAimSrc(layer.id, objective, 320, "clear")} {...marks} />;
 }
 
-function SamplingView({ layer, spec, src }: { layer: CPPNLayer; spec: TrainSpec; src: string | null }) {
+function SamplingView({ layer, spec, src, boxes, hot }: { layer: CPPNLayer; spec: TrainSpec; src: string | null } & PatchBoxes) {
   const canvas = useApp((s) => s.doc!.canvas);
   const others = useApp((s) => JSON.stringify(Object.entries(s.renderKeys).filter(([id]) => id !== layer.id)));
   const aspect = canvas.width_px / canvas.height_px;
@@ -1128,6 +1145,9 @@ function SamplingView({ layer, spec, src }: { layer: CPPNLayer; spec: TrainSpec;
           )}
           {s.sampling === "area" && <rect className="kit-samples-box" x={x0 * w} y={y0 * H} width={(x1 - x0) * w} height={(y1 - y0) * H} />}
           <g className={masked ? "kit-samples-dots kit-samples-hidden" : "kit-samples-dots"}>{drawn}</g>
+          {boxes?.map(([bx0, by0, bx1, by1], i) => (
+            <rect key={i} className="patch-box" data-hot={hot === i || undefined} x={bx0 * w} y={by0 * H} width={Math.max(1, (bx1 - bx0) * w)} height={Math.max(1, (by1 - by0) * H)} />
+          ))}
           {masked && (
             <g className="kit-samples-dots" mask={`url(#${id})`}>
               {drawn}

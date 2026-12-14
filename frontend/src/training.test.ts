@@ -30,7 +30,7 @@ describe("the sampling settings", () => {
   it("start as the engine does, and keep the old behaviour by default", () => {
     expect(DEFAULT_TRAIN.sampling).toBe("grid");
     expect(DEFAULT_TRAIN.points).toBe(0);
-    expect(TRAIN.sampling.options.map((o) => o.value)).toEqual(["grid", "area", "scatter"]);
+    expect(TRAIN.sampling.options.map((o) => o.value)).toEqual(["grid", "area", "scatter", "patches"]);
     expect(TRAIN.emphasis.default).toBe(DEFAULT_TRAIN.emphasis);
     for (const key of ["sampling", "emphasis", "scatter_points"] as const) expect(TRAIN[key].help.length).toBeGreaterThan(40);
   });

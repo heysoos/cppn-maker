@@ -61,6 +61,7 @@ export const TRAIN = {
       { value: "grid", label: "Whole canvas", help: "An even grid over the whole canvas, the same every step." },
       { value: "area", label: "Target area", help: "The same grid, fitted to the part of the canvas the image goals cover. A goal that trains transparency everywhere keeps the whole canvas." },
       { value: "scatter", label: "Scattered", help: "New points every step, only where the image goals ask for something, each compared with the target at its own place. Goals that compare whole pictures (structure, style, spectrum, layout) keep the grid." },
+      { value: "patches", label: "Patches", help: "The whole canvas on the even grid, and a few close-up squares cut afresh every step where the image goals have detail. Every image goal is compared on them, structure and layout included; the patches are shown below as training goes." },
     ],
   }),
   emphasis: amount({
@@ -69,6 +70,31 @@ export const TRAIN = {
     min: 0,
     max: 1,
     default: 0.5,
+  }),
+  patches: amount({
+    label: "Patches per step",
+    help: "How many close-up squares each step looks at, besides the whole canvas. More gives a steadier loss and slower steps.",
+    min: 1,
+    max: 32,
+    step: 1,
+    digits: 0,
+    default: 8,
+  }),
+  patch_size: choice<number>({
+    label: "Patch size",
+    help: "How many pixels across each patch is. Larger patches show more of the picture's structure at once and cost more per step.",
+    default: 64,
+    options: [32, 64, 96, 128].map((v) => ({ value: v, label: String(v) })),
+  }),
+  patch_zoom: amount({
+    label: "Closest look",
+    help: "How many times closer than the even grid a patch may look. Each step picks a closeness between 1.5 times and this, so the layer is compared at several scales.",
+    min: 1.5,
+    max: 16,
+    log: true,
+    digits: 1,
+    suffix: "×",
+    default: 4,
   }),
   // stored as `points`, where 0 means "as many as the even grid has": see training.ts
   scatter_points: amount({

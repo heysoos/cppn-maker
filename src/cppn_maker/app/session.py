@@ -6,10 +6,12 @@ copy of the document, validated, and only then swapped in, so a bad command chan
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import copy
 import dataclasses
 import hashlib
+import io
 import json
 import math
 import secrets
@@ -19,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from PIL import Image
 
 from ..assets.sample import image_extent
 from ..assets.store import AssetStore, decode_image
@@ -533,6 +536,44 @@ class Session:
             xy = got["points"].cpu()
             points = [[round(float((x + aspect) / (2 * aspect)), 4), round(float((y + 1) / 2), 4)] for x, y in xy.tolist()]
         return {"sampling": got["sampling"], "grid": [r.width, r.height], "box": box, "count": got["count"], "points": points}
+
+    def training_patches(self, layer_id: str) -> dict:
+        """The patches a layer's training looks at, for showing: how many, their size in pixels,
+        their boxes as fractions of the canvas from its top-left, and a picture of them side by
+        side as a PNG data URL. While the layer trains they are the ones its last step used, with
+        what the layer made of each in a second row; otherwise an example of its targets, asked
+        of a trainer of its own. Nothing to show unless the layer trains on patches."""
+        layer = self._layer_by_id(layer_id)
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("this layer does not train")
+        nothing = {"count": 0, "size": 0, "rows": 0, "step": None, "zoom": None, "boxes": [], "sheet": None}
+        if layer.train is None or layer.train.sampling != "patches":
+            return nothing
+        trainer = self.trainer
+        if trainer is not None and trainer.layer_id == layer_id and trainer.status != "stopped" and trainer.look is not None:
+            look = trainer.look
+        else:
+            try:
+                look = Trainer(layer.id, self.ctx).patch_example(self.doc, layer)
+            except ValueError as e:  # a target that is gone
+                raise CommandError(str(e)) from e
+        if look is None:
+            return nothing
+        aspect = self.doc.canvas.width_px / self.doc.canvas.height_px
+        boxes = [[round((x0 + aspect) / (2 * aspect), 4), round((y0 + 1) / 2, 4), round((x1 + aspect) / (2 * aspect), 4), round((y1 + 1) / 2, 4)] for x0, y0, x1, y1 in look["boxes"].cpu().tolist()]
+        boxes = [[min(1.0, max(0.0, v)) for v in box] for box in boxes]
+
+        def row(rgb: torch.Tensor, there: torch.Tensor) -> torch.Tensor:  # (K, P, P, 3) over mid grey -> (P, K * P, 3)
+            shown = rgb * there + 0.5 * (1.0 - there)
+            return torch.cat(list(shown), dim=1)
+
+        rows = [row(look["target"][..., :3], look["target"][..., 3:4])]
+        if look["made"] is not None:
+            rows.append(row(look["made"][..., :3], look["made"][..., 3:4]))
+        buf = io.BytesIO()
+        Image.fromarray((torch.cat(rows, dim=0).clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()).save(buf, format="PNG")
+        sheet = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        return {"count": len(boxes), "size": look["size"], "rows": len(rows), "step": look["step"], "zoom": round(look["zoom"], 3), "boxes": boxes, "sheet": sheet}
 
     def _open_segment(self) -> None:
         layer = self._layer_by_id(self.trainer.layer_id)

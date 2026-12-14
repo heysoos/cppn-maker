@@ -108,11 +108,15 @@ export type TrainSpec = {
   scope: "layer" | "composite";
   mask_aware: boolean;
   /** Where a step looks: an even grid over the canvas, that grid fitted to the targets' area, or points scattered toward their detail. */
-  sampling: "grid" | "area" | "scatter";
+  sampling: "grid" | "area" | "scatter" | "patches";
   /** scatter: 0 spreads the points evenly, 1 follows the targets' detail. */
   emphasis: number;
   /** scatter: points per step; 0 = as many as the even grid has. */
   points: number;
+  /** patches: how many close-up squares a step looks at besides the even grid, their size in pixels, and the closest they look (times closer than the grid). */
+  patches: number;
+  patch_size: number;
+  patch_zoom: number;
   max_steps: number;
   preview_every: number;
   snapshot_every: number;
@@ -136,6 +140,9 @@ export const DEFAULT_TRAIN: TrainSpec = {
   sampling: "grid",
   emphasis: 0.5,
   points: 0,
+  patches: 8,
+  patch_size: 64,
+  patch_zoom: 4,
   max_steps: 0,
   preview_every: 20,
   snapshot_every: 250,

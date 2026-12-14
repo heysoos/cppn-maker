@@ -100,3 +100,47 @@ def read(planes: torch.Tensor, points: torch.Tensor) -> torch.Tensor:
     grid = (points / torch.tensor([w, h], dtype=points.dtype, device=points.device)) * 2.0 - 1.0
     out = F.grid_sample(planes.permute(2, 0, 1)[None], grid[None, :, None, :], mode="bilinear", padding_mode="border", align_corners=False)
     return out[0, :, :, 0].T
+
+
+def patches(region: Region, centres: torch.Tensor, size: int, px: float) -> tuple[torch.Tensor, torch.Tensor]:
+    """Square patches of `size` x `size` pixels, each pixel `px` of the document across, about
+    `centres` (K, 2) in document coordinates. A patch is moved to lie inside the region; one
+    larger than the region sits on its middle.
+
+    Returns the pixel centres (K, size, size, 2) and the boxes (K, 4) as x0, y0, x1, y1."""
+    half = size * px / 2
+
+    def inside(c: torch.Tensor, low: float, high: float) -> torch.Tensor:
+        if high - low <= 2 * half:
+            return torch.full_like(c, (low + high) / 2)
+        return c.clamp(low + half, high - half)
+
+    cx, cy = inside(centres[:, 0], region.x0, region.x1), inside(centres[:, 1], region.y0, region.y1)
+    k = centres.shape[0]
+    offsets = (torch.arange(size, dtype=torch.float32, device=centres.device) + 0.5 - size / 2) * px
+    xs = (cx[:, None, None] + offsets[None, None, :]).expand(k, size, size)
+    ys = (cy[:, None, None] + offsets[None, :, None]).expand(k, size, size)
+    return torch.stack([xs, ys], dim=-1), torch.stack([cx - half, cy - half, cx + half, cy + half], dim=1)
+
+
+def to_grid(region: Region, xy: torch.Tensor) -> torch.Tensor:
+    """Document coordinates -> positions on the region's grid: the reverse of to_document."""
+    dx = (region.x1 - region.x0) / region.width
+    dy = (region.y1 - region.y0) / region.height
+    origin = torch.tensor([region.x0, region.y0], dtype=xy.dtype, device=xy.device)
+    return (xy - origin) / torch.tensor([dx, dy], dtype=xy.dtype, device=xy.device)
+
+
+def pyramid(planes: torch.Tensor, levels: int) -> list[torch.Tensor]:
+    """(H, W, C) and copies of it at half, a quarter... of the size, each pixel the mean of the four under it."""
+    out, p = [planes], planes.permute(2, 0, 1)[None]
+    for _ in range(levels - 1):
+        p = F.avg_pool2d(p, 2)
+        out.append(p[0].permute(1, 2, 0))
+    return out
+
+
+def level(ratio: float, levels: int) -> int:
+    """Which copy of a pyramid to read when a patch's pixels are `ratio` times the size of the
+    full copy's: the finest one whose pixels are not smaller than half the patch's."""
+    return min(levels - 1, max(0, int(math.floor(math.log2(max(ratio, 1.0))))))

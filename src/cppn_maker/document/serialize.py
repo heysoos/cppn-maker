@@ -44,7 +44,10 @@ IMAGE_METRICS = ("mse", "luma", "ssim")
 FITS = ("cover", "contain", "stretch")
 MAX_OBJECTIVES = 16
 TRAIN_RESOLUTION = (64, 512)
-TRAIN_SAMPLING = ("grid", "area", "scatter")
+TRAIN_SAMPLING = ("grid", "area", "scatter", "patches")
+TRAIN_PATCHES = (1, 64)  # how many
+TRAIN_PATCH_SIZE = (16, 256)  # pixels along a side
+TRAIN_PATCH_ZOOM = (1.5, 32.0)  # times closer than the even grid
 MAX_TRAIN_POINTS = 1 << 22
 
 
@@ -303,6 +306,12 @@ def _validate_train(spec: TrainSpec, fail) -> None:
         bad("the emphasis must be between 0 and 1")
     if not _whole(spec.points, 0) or spec.points > MAX_TRAIN_POINTS:
         bad(f"points per step must be a whole number from 0 (as many as the grid) to {MAX_TRAIN_POINTS}")
+    if not _whole(spec.patches, TRAIN_PATCHES[0]) or spec.patches > TRAIN_PATCHES[1]:
+        bad(f"the number of patches must be a whole number from {TRAIN_PATCHES[0]} to {TRAIN_PATCHES[1]}")
+    if not _whole(spec.patch_size, TRAIN_PATCH_SIZE[0]) or spec.patch_size > TRAIN_PATCH_SIZE[1]:
+        bad(f"a patch must be {TRAIN_PATCH_SIZE[0]} to {TRAIN_PATCH_SIZE[1]} pixels along a side")
+    if not _finite(spec.patch_zoom) or not TRAIN_PATCH_ZOOM[0] <= spec.patch_zoom <= TRAIN_PATCH_ZOOM[1]:
+        bad(f"the closest look must be between {TRAIN_PATCH_ZOOM[0]:g} and {TRAIN_PATCH_ZOOM[1]:g} times")
     if spec.scope not in ("layer", "composite"):
         bad(f"scope must be layer or composite, got {spec.scope!r}")
     if len(spec.objectives) > MAX_OBJECTIVES:

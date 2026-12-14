@@ -934,6 +934,52 @@ input[type="range"]::-moz-range-thumb {
   background-size: auto, 10px 10px;
 }
 
+/* The patches a step looks at: squares on the Sampling picture, and each one's target (and what the layer made of it) below. */
+.patch-box {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 1;
+}
+
+.patch-box[data-hot] {
+  stroke: var(--c-ink);
+  stroke-width: 2;
+}
+
+.patch-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-height: 24px;
+}
+
+.patch-strip > .hint {
+  margin: 0;
+}
+
+.patch-cells {
+  display: grid;
+  gap: 3px;
+}
+
+.patch-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-1);
+  overflow: hidden;
+}
+
+.patch-cell[data-hot] {
+  border-color: var(--c-ink);
+}
+
+.patch-picture {
+  aspect-ratio: 1;
+  background-repeat: no-repeat;
+}
+
 .points-note {
   align-items: center;
   gap: var(--s-2);

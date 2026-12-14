@@ -161,10 +161,15 @@ class TrainSpec:
     scope: str = "layer"  # the loss sees this layer alone, or the whole "composite"
     mask_aware: bool = False
     # Where a step looks: "grid" (an even grid over the whole canvas), "area" (that grid fitted to the
-    # part the targets cover) or "scatter" (points drawn afresh every step, more where the targets have detail).
+    # part the targets cover), "scatter" (points drawn afresh every step, more where the targets have
+    # detail) or "patches" (the grid, and close-up squares where the targets have detail).
     sampling: str = "grid"
     emphasis: float = 0.5  # scatter: 0 spreads the points evenly, 1 follows the targets' detail
     points: int = 0  # scatter: points per step; 0 = as many as the even grid has
+    # "patches": besides the even grid, every step looks at a few close-up squares of the canvas
+    patches: int = 8  # how many
+    patch_size: int = 64  # pixels along a side
+    patch_zoom: float = 4.0  # the closest they look, in times closer than the even grid; each step picks between 1.5 and this
     max_steps: int = 0  # 0 = until stopped
     preview_every: int = 20
     snapshot_every: int = 250
