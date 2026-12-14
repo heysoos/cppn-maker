@@ -1428,16 +1428,6 @@ input[type="range"]::-moz-range-thumb {
   opacity: 0.45;
 }
 
-.end-solo {
-  margin-right: var(--s-1);
-  max-width: 150px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--c-accent);
-  border-color: color-mix(in srgb, var(--c-accent) 55%, transparent);
-}
-
 .stop-training {
   display: inline-flex;
   align-items: center;

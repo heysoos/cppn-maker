@@ -250,6 +250,28 @@ describe("store reconciliation", () => {
     expect(useApp.getState().renderKeys).toEqual({ a: "k-a", b: "k-b" });
   });
 
+  it("solo shows the selected layer: soloing selects it, and selecting another moves the solo there", () => {
+    const { setSolo, select } = useApp.getState();
+    useApp.setState({ solo: null });
+    select("a");
+    expect(useApp.getState().solo).toBeNull(); // selecting alone never soloes
+    setSolo("b");
+    expect(useApp.getState()).toMatchObject({ solo: "b", selectedId: "b", selectedIds: ["b"] });
+    select("a");
+    expect(useApp.getState()).toMatchObject({ solo: "a", selectedId: "a" });
+    setSolo(null);
+    expect(useApp.getState()).toMatchObject({ solo: null, selectedId: "a" });
+  });
+
+  it("solo follows a new layer, and ends when its layer is deleted", () => {
+    const { setSolo, receive } = useApp.getState();
+    setSolo("a");
+    receive(stateMsg(doc(cppn("a"), cppn("b"), cppn("c")), { created: "c" }));
+    expect(useApp.getState()).toMatchObject({ solo: "c", selectedId: "c" });
+    receive(stateMsg(doc(cppn("a"), cppn("b"))));
+    expect(useApp.getState().solo).toBeNull();
+  });
+
   it("applies an edit locally at once and sends it with an increasing sequence number", () => {
     const { sendCmd } = useApp.getState();
     sendCmd({ op: "set_layer", id: "a", props: { opacity: 0.5 } }, "g1");

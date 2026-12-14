@@ -10,7 +10,7 @@ import { soloLayer, toggleSolo } from "../solo";
 import { newGestureId, useApp } from "../state/store";
 import { liveRun, trainingMark } from "../training";
 import { IconButton, pretty, Segmented, Select } from "./controls";
-import { BrushIcon, CopyIcon, EyeIcon, FillIcon, ImageIcon, StopIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
+import { BrushIcon, CopyIcon, EyeIcon, FillIcon, ImageIcon, SoloIcon, StopIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
 
 const THUMB = 40;
 
@@ -60,11 +60,6 @@ function SweepButton({ layer, prop, title, children }: { layer: Layer; prop: "vi
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.stopPropagation(); // not a click on the row: the selection stays where it is
-        if (prop === "visible" && e.altKey) {
-          // Alt-click the eye: this layer by itself, and back
-          useApp.getState().setSolo(toggleSolo(useApp.getState().solo, layer.id));
-          return;
-        }
         sweep = { prop, value: !layer[prop], gesture: newGestureId() };
         set(sweep.value, sweep.gesture);
       }}
@@ -72,6 +67,7 @@ function SweepButton({ layer, prop, title, children }: { layer: Layer; prop: "vi
         if (sweep && sweep.prop === prop && layer[prop] !== sweep.value) set(sweep.value, sweep.gesture);
       }}
       onClick={(e) => {
+        e.stopPropagation(); // nor an Alt-click on the row, which clips the layer
         if (e.detail === 0) set(!layer[prop], newGestureId()); // from the keyboard
       }}
     >
@@ -215,7 +211,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       <SweepButton
         layer={layer}
         prop="visible"
-        title={soloed ? "Shown by itself. Alt-click to show every layer again." : `${layer.visible ? "Hide layer. Drag up or down to hide several." : "Show layer. Drag up or down to show several."} Alt-click to show only this layer.`}
+        title={soloing ? "Only the selected layer is on the canvas (Solo, at the top of this panel). Press Esc to show every layer again." : layer.visible ? "Hide layer. Drag up or down to hide several." : "Show layer. Drag up or down to show several."}
       >
         <EyeIcon off={soloing ? !soloed : !layer.visible} />
       </SweepButton>
@@ -255,7 +251,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
             {KIND_LABEL[kind]}
           </span>
           {soloed && (
-            <span className="layer-solo" title="Only this layer is shown on the canvas. Alt-click its eye, or press Esc, to show every layer again.">
+            <span className="layer-solo" title="Only this layer is shown on the canvas. Select another layer to see that one; press Esc, or click Solo at the top of this panel, to show every layer again.">
               Solo
             </span>
           )}
@@ -292,7 +288,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
 export function LayersPanel() {
   const doc = useApp((s) => s.doc);
   const training = useApp((s) => liveRun(s.training));
-  const soloName = useApp((s) => (s.doc ? (soloLayer(s.doc, s.solo)?.name ?? null) : null));
+  const soloing = useApp((s) => !!s.doc && !!soloLayer(s.doc, s.solo));
   const selectedId = useApp((s) => s.selectedId);
   const sendCmd = useApp((s) => s.sendCmd);
   const blendModes = useApp((s) => s.blendModes);
@@ -313,16 +309,19 @@ export function LayersPanel() {
       <header className="panel-head">
         <h2>Layers</h2>
         <div className="panel-actions">
-          {soloName !== null && (
-            <button type="button" className="button end-solo" onClick={() => useApp.getState().setSolo(null)} title="The canvas shows one layer by itself. Click, or press Esc, to show every layer again.">
-              Solo: {soloName} ✕
-            </button>
-          )}
           {training && (
             <button type="button" className="button stop-training" onClick={() => send({ type: "train", action: "stop" })} title="Stop all training. The layer keeps what it has learned and can carry on later.">
               <StopIcon /> Stop training
             </button>
           )}
+          <IconButton
+            title={soloing ? "Solo is on: the canvas shows only the selected layer. Click, or press Esc, to show every layer again." : "Solo: show only the selected layer on the canvas, even if it is hidden or a target. Select another layer to see that one instead."}
+            active={soloing}
+            disabled={!selected}
+            onClick={() => selected && useApp.getState().setSolo(soloing ? null : selected.id)}
+          >
+            <SoloIcon />
+          </IconButton>
           <IconButton title="Add a CPPN layer" onClick={() => sendCmd({ op: "add_cppn" })}>
             <PlusIcon />
           </IconButton>

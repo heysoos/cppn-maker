@@ -82,7 +82,7 @@ export type AppState = {
   /** The layer whose mask is shown on the canvas in place of the picture, if any. */
   maskView: string | null;
   setMaskView: (layerId: string | null) => void;
-  /** The layer shown on the canvas by itself, if any (see solo.ts). */
+  /** The layer shown on the canvas by itself, if any (see solo.ts). It is always the selected layer. */
   solo: string | null;
   setSolo: (layerId: string | null) => void;
   /** While brushing a mask: show the whole layer with the hidden parts tinted red, rather than the result. */
@@ -121,6 +121,7 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
     lastAck: Math.max(state.lastAck, msg.ack ?? 0),
     selectedId,
     selectedIds,
+    solo: state.solo && ids.has(state.solo) ? selectedId : null, // solo goes with the selection; it ends with its layer
     needsFit: state.needsFit || replaced,
   };
 }
@@ -232,7 +233,9 @@ export const useApp = create<AppState>()((set, get) => ({
       if (id === null) return { selectedId: null, selectedIds: [] };
       const order = state.doc?.layers.map((layer) => layer.id) ?? [];
       const selectedIds = pickLayers(order, state.selectedIds, state.selectedId, id, mode);
-      return { selectedIds, selectedId: selectedIds[selectedIds.length - 1] };
+      const selectedId = selectedIds[selectedIds.length - 1] ?? null;
+      // while one layer is shown by itself, it is the selected one: what is edited is what is seen
+      return { selectedIds, selectedId, solo: state.solo && selectedId };
     }),
   setViewport: (viewport) => set({ viewport, settleAt: Date.now() + SETTLE_MS, needsFit: false }),
   setViewSize: (width, height) => set({ viewSize: { width, height }, settleAt: Date.now() + SETTLE_MS }),
@@ -243,7 +246,7 @@ export const useApp = create<AppState>()((set, get) => ({
   maskView: null,
   setMaskView: (maskView) => set({ maskView }),
   solo: null,
-  setSolo: (solo) => set({ solo }),
+  setSolo: (solo) => set(solo ? { solo, selectedId: solo, selectedIds: [solo] } : { solo: null }),
   maskOverlay: true,
   setMaskOverlay: (maskOverlay) => set({ maskOverlay }),
   setTheme: (theme) => set({ theme }),
