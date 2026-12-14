@@ -168,8 +168,11 @@ class Trainer:
                 loss = loss + L.image_loss(rgb, target[..., :3], o.metric, o.match_contrast, pixel_weight, o.detail)
             elif colours:  # some of the colours: each against the same colour of the target
                 loss = loss + L.image_loss(rgba[..., colours], target[..., colours], "mse", o.match_contrast, pixel_weight, o.detail)
-            if "a" in chosen:  # transparency counts everywhere: clear where the target is empty
-                loss = loss + L.image_loss(rgba[..., 3], target[..., 4], "mse", False, weight, o.detail)
+            if "a" in chosen:
+                # Where the target is empty it asks for nothing, of the transparency as of the
+                # colour, unless the objective says to clear those places.
+                alpha_weight = weight if o.outside == "clear" else pixel_weight
+                loss = loss + L.image_loss(rgba[..., 3], target[..., 4], "mse", False, alpha_weight, o.detail)
             return loss
         if o.kind == "spectral":
             return L.spectral_loss(rgb, target)

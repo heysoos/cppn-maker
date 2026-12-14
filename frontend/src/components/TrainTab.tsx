@@ -447,6 +447,20 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, onChange
           )}
           <Slider label={o.source === "original" || o.kind === "anchor" ? "Strength" : "Weight"} resetTo={1} value={o.weight} min={0.001} max={1000} log digits={3} onChange={(weight, g) => onChange({ weight }, g)} />
           {o.kind === "image" && <ChannelChips channels={o.channels} hasAlpha={hasAlpha} onChange={(channels) => onChange({ channels })} />}
+          {o.kind === "image" && o.source !== "vignette" && trainedChannels(o.channels, hasAlpha).includes("a") && (
+            <span title="A cropped target leaves part of the canvas empty. Left free, this layer does what it likes there, in colour and in transparency. Made see-through, its transparency is trained to clear those places.">
+              <Segmented
+                label="Around the target"
+                value={o.outside}
+                resetTo="free"
+                options={[
+                  { value: "free", label: "Leave free" },
+                  { value: "clear", label: "Make see-through" },
+                ]}
+                onChange={(outside) => onChange({ outside })}
+              />
+            </span>
+          )}
           {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="hint">This layer has no transparency to train. Set its output to RGBA in the Network tab; that starts its network again.</p>}
           {o.kind === "image" && (
             <span title="How fine the match is. At 100% every training pixel counts. Lower values compare blurred versions of both pictures, so the target decides the layout and colours while the fine texture stays the layer's own.">

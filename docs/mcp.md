@@ -91,7 +91,7 @@ Each objective has an `id`, a `kind` and a `weight`.
 
 | Kind | Fields |
 |---|---|
-| `image` | `source`: `image` (with `asset`), `layers` (the target layers), `layer` (with `layer`: an id), `original`, or `vignette` (with `size`, `softness`); `channels`: letters of `rgba` to train, default all the layer has (`a` aims at the target's transparency, or its brightness when it is opaque); `metric`: `mse`, `luma` or `ssim`; `fit`: `cover`, `contain` or `stretch`; `detail` (1 matches every pixel, less only the layout) |
+| `image` | `source`: `image` (with `asset`), `layers` (the target layers), `layer` (with `layer`: an id), `original`, or `vignette` (with `size`, `softness`); `channels`: letters of `rgba` to train, default all the layer has (`a` aims at the target's transparency, or its brightness when it is opaque); `outside`: `free` (default: where the target is empty nothing is asked of transparency) or `clear`; `metric`: `mse`, `luma` or `ssim`; `fit`: `cover`, `contain` or `stretch`; `detail` (1 matches every pixel, less only the layout) |
 | `style` | `source`: `image` (with `asset`) or `original` (the layer's own look before training); `style_weights` |
 | `spectral` | `source`: `image` or `original`, or `spectrum`: `slope` with `beta` |
 | `anchor` | none: keeps the weights near the original |

@@ -119,6 +119,9 @@ class Objective:
     # outputs aim at the same colour of the target; "a" (transparency) aims at the target's own
     # transparency, or at its brightness when the target is opaque everywhere.
     channels: str = ""
+    # image: what the layer's transparency does where the target is empty (a cropped image, the bars
+    # of a "contain" fit). "free": nothing, like its colour there. "clear": it is trained see-through.
+    outside: str = "free"
     size: float = 0.8  # vignette: where it has faded out; 1 touches the middle of the canvas edges
     softness: float = 0.5  # vignette: how much of that distance the fade takes; 0 is a hard edge
     asset: str | None = None  # target, style or spectral reference image

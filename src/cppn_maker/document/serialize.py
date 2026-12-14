@@ -262,6 +262,8 @@ def _validate_train(spec: TrainSpec, fail) -> None:
             bad(f"the {o.kind} objective needs an image")
         if not isinstance(o.channels, str) or set(o.channels) - set("rgba") or len(set(o.channels)) != len(o.channels):
             bad(f"channels must be letters of 'rgba', each once, got {o.channels!r}")
+        if o.outside not in ("free", "clear"):
+            bad(f"outside must be free or clear, got {o.outside!r}")
         if o.source == "layer" and not o.layer:
             bad(f"the {o.kind} objective needs a layer to aim at")
         if not _finite(o.size, o.softness) or not 0 < o.size <= 2 or not 0 <= o.softness <= 1:

@@ -275,13 +275,31 @@ def test_a_vignette_is_solid_in_the_middle_and_gone_at_the_corners(device):
     assert float(L.vignette(64, 40, size=1.5, softness=0.0, device=device)[..., 0].min()) == 1.0  # past the corners: all of it
 
 
-def test_a_layer_with_transparency_learns_its_targets_transparency_by_default(session):
+def test_a_layer_with_transparency_becomes_solid_where_its_target_is_and_stays_free_elsewhere(session):
+    """A cropped target says nothing about the canvas around it: not the colour there, and not
+    the transparency either, unless the objective is told to clear what the target leaves empty."""
     layer = _rgba_layer(session)
     asset = session.import_asset(_half_see_through(), "half.png")["id"]
-    picture, first, last = _trained_picture(session, layer, [{"id": "img", "kind": "image", "asset": asset, "fit": "stretch"}])
-    alpha = picture[..., 3]
-    assert float(alpha[:, :24].mean()) > float(alpha[:, 40:].mean()) + 0.4
-    assert last < first
+    objective = {"id": "img", "kind": "image", "asset": asset, "fit": "stretch"}
+    free, first, last = _trained_picture(session, layer, [objective])
+    assert float(free[:, :24, 3].mean()) > 0.85 and last < first  # solid where the target is
+    session.undo()  # the same start for the second run
+    cleared, _, _ = _trained_picture(session, layer, [{**objective, "outside": "clear"}])
+    assert float(cleared[:, :24, 3].mean()) > float(cleared[:, 40:, 3].mean()) + 0.4  # asked to: clear where it is empty
+    assert float(free[:, 40:, 3].mean()) > float(cleared[:, 40:, 3].mean()) + 0.3  # by default that side is left alone
+
+
+def test_the_empty_part_of_a_target_does_not_pull_on_transparency(session):
+    layer = _rgba_layer(session)
+    asset = session.import_asset(_half_see_through(), "half.png")["id"]
+    session.apply({"op": "set_train", "id": layer, "props": {"resolution": 64, "objectives": [{"id": "img", "kind": "image", "asset": asset, "fit": "stretch", "channels": "a"}]}})
+    session.train_start(layer)
+    session.train_run(0.05, until_step=1)  # sets the run up
+    trainer = session.trainer
+    out = torch.rand(43, 64, 4, device=session.device, requires_grad=True)
+    trainer._loss(session.doc.layers[0].train.objectives[0], out, None, None).backward()
+    assert float(out.grad[:, 40:, 3].abs().max()) == 0.0 and float(out.grad[:, :24, 3].abs().max()) > 0.0
+    session.train_stop()
 
 
 def test_transparency_alone_can_be_trained_toward_a_vignette(session):
@@ -319,5 +337,7 @@ def test_an_objective_that_cannot_run_says_why(session):
         session.train_stop()
     with pytest.raises(CommandError, match="channels"):
         session.apply({"op": "set_train", "id": layer, "props": {"objectives": [{"id": "d", "kind": "image", "source": "vignette", "channels": "rx"}]}})
+    with pytest.raises(CommandError, match="outside"):
+        session.apply({"op": "set_train", "id": layer, "props": {"objectives": [{"id": "f", "kind": "image", "source": "layers", "outside": "black"}]}})
     with pytest.raises(CommandError, match="vignette"):
         session.apply({"op": "set_train", "id": layer, "props": {"objectives": [{"id": "e", "kind": "image", "source": "vignette", "size": 0}]}})
