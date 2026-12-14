@@ -15,7 +15,7 @@ import torch
 import torch.nn.functional as F
 
 from ..document.model import CPPNLayer, Document, Objective
-from ..composite.compositor import composite_region
+from ..composite.compositor import composite_region, groups
 from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import CPPNNet
 from ..render.layer import RenderContext, build_inputs, render_mask, to_rgba
@@ -120,8 +120,8 @@ class Trainer:
     def _source_key(self, o: Objective):
         """Changes when the picture an objective compares against would."""
         s = self._slice
-        if o.source == "layers":  # the target layers as they are arranged now
-            marked = [dataclasses.asdict(l) for l in s["doc"].layers if l.target]
+        if o.source == "layers":  # the target layers as they are arranged now, with what is clipped onto them
+            marked = [dataclasses.asdict(l) for base, clipped in groups(s["doc"].layers) if base.target for l in (base, *clipped)]
             return hashlib.sha1(json.dumps(marked, sort_keys=True, default=str).encode()).hexdigest()
         if o.source == "vignette":
             return (o.size, o.softness)

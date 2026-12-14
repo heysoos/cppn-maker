@@ -1,5 +1,5 @@
 // What the rest of the UI needs to know about the training run, beyond the Train tab.
-import type { TrainStatus } from "./protocol";
+import type { Doc, TrainStatus } from "./protocol";
 
 type Run = Pick<TrainStatus, "layer" | "status"> | null;
 
@@ -7,6 +7,18 @@ type Run = Pick<TrainStatus, "layer" | "status"> | null;
 export function trainingMark(run: Run, layerId: string): "running" | "paused" | null {
   if (!run || run.layer !== layerId) return null;
   return run.status === "running" || run.status === "paused" ? run.status : null;
+}
+
+/** Changes when what the other layers put on the canvas would: their pictures and masks, and
+ * everything applied when they are put together (colour settings, opacity, blend, shown or not,
+ * target or not, clipping, order). The pictures of what a layer trains toward are drawn again on
+ * it. The layer's own look is left out: it changes with every training step. */
+export function othersKey(doc: Doc, renderKeys: Record<string, string | undefined>, maskKeys: Record<string, string | null | undefined>, layerId: string): string {
+  const others = doc.layers.filter((l) => l.id !== layerId);
+  return JSON.stringify([
+    doc.layers.findIndex((l) => l.id === layerId),
+    others.map((l) => [l.id, renderKeys[l.id] ?? null, maskKeys[l.id] ?? null, l.visible, l.opacity, l.blend, l.target, l.clip, l.adjust, l.mask?.invert ?? null]),
+  ]);
 }
 
 /** The most points a step may be asked for: the engine refuses more. */

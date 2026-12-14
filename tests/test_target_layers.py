@@ -210,3 +210,21 @@ def test_the_original_can_be_looked_at(session):
         session.train_anchor(layer.id)
         assert session.state()["anchors"][layer.id] != first  # a new original: the thumbnail must be fetched again
         assert np.abs(session.original_image(layer.id, 48).astype(float) - now).mean() < 1.5
+
+
+def test_a_layer_clipped_onto_a_target_changes_what_is_trained_toward_when_it_changes(session):
+    """A layer clipped to a target is part of the target's picture without being marked itself."""
+    _add_target(session, colour=(255, 255, 255))
+    top = session.apply({"op": "add_image", "asset": session.import_asset(_png((40, 40, 220)), "top.png")["id"]})
+    session.apply({"op": "set_layer", "id": top, "props": {"clip": True}})
+    layer_id = session.doc.layers[0].id
+    session.apply({"op": "set_train", "id": layer_id, "props": {"resolution": 64, "max_steps": 300, "lr": 3e-3, "objectives": [{"id": "t", "kind": "image", "source": "layers"}]}})
+    session.train_start(layer_id)
+    changed = False
+    while session.train_run(0.2) is not None:
+        if not changed and session.trainer.step >= 60:
+            session.apply({"op": "set_layer", "id": top, "props": {"adjust": {"invert": True}}})  # blue becomes yellow
+            changed = True
+    assert changed
+    red, green, blue = composite_region(session.doc, canvas_region(session.doc.canvas, 48, 32), session.ctx)[16, 24, :3].tolist()
+    assert red > 0.6 and green > 0.6 and blue < 0.4

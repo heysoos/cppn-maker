@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TRAIN } from "./protocol";
+import { DEFAULT_TRAIN, type Doc } from "./protocol";
 import { TRAIN } from "./settings/train";
-import { liveRun, MAX_POINTS, maxPoints, pointBytes, shownPoints, storedPoints, trainingMark } from "./training";
+import { liveRun, MAX_POINTS, maxPoints, othersKey, pointBytes, shownPoints, storedPoints, trainingMark } from "./training";
 
 describe("which layer shows that it is training", () => {
   it("is the layer the run belongs to, while the run is going or paused", () => {
@@ -74,5 +74,39 @@ describe("points per step", () => {
     expect(maxPoints(small, 1024 * GB)).toBe(MAX_POINTS);
     expect(maxPoints(usual, 0)).toBe(262144); // no graphics card: a fixed, modest top
     expect(maxPoints({ ...usual, widths: Array(12).fill(2048) }, 2 * GB)).toBe(65536); // never so low the slider has no room
+  });
+});
+
+describe("when the pictures of what a layer trains toward are drawn again", () => {
+  const layer = (id: string, extra: object = {}) => ({ id, visible: true, opacity: 1, blend: "normal", target: true, clip: false, adjust: { invert: false, exposure: 0, curves: {} }, mask: null, ...extra });
+  const doc = (...layers: object[]) => ({ canvas: { width_px: 300, height_px: 200, dpi: 300, background: null }, layers }) as unknown as Doc;
+  const keys = { net: "k-net", a: "k-a", b: "k-b" };
+  const masks = { net: null, a: "m-a", b: null };
+  const base = othersKey(doc(layer("net", { target: false }), layer("a"), layer("b")), keys, masks, "net");
+
+  it.each([
+    ["inverted", { adjust: { invert: true, exposure: 0, curves: {} } }],
+    ["given a curve", { adjust: { invert: false, exposure: 0, curves: { all: { points: [[0, 0.2, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0]] } } } }],
+    ["made half see-through", { opacity: 0.5 }],
+    ["blended another way", { blend: "multiply" }],
+    ["hidden", { visible: false }],
+    ["no longer a target", { target: false }],
+    ["clipped", { clip: true }],
+    ["given an inverted mask", { mask: { invert: true } }],
+  ])("is so when another layer is %s", (_, change) => {
+    expect(othersKey(doc(layer("net", { target: false }), layer("a", change), layer("b")), keys, masks, "net")).not.toBe(base);
+  });
+
+  it("is so when another layer's picture, mask or place in the stack changes", () => {
+    const d = doc(layer("net", { target: false }), layer("a"), layer("b"));
+    expect(othersKey(d, { ...keys, a: "k-a2" }, masks, "net")).not.toBe(base);
+    expect(othersKey(d, keys, { ...masks, a: "m-a2" }, "net")).not.toBe(base);
+    expect(othersKey(doc(layer("net", { target: false }), layer("b"), layer("a")), keys, masks, "net")).not.toBe(base);
+    expect(othersKey(doc(layer("a"), layer("net", { target: false }), layer("b")), keys, masks, "net")).not.toBe(base);
+  });
+
+  it("is not so when only the layer being trained changes: its own picture changes every step", () => {
+    const d = doc(layer("net", { target: false, opacity: 0.3, adjust: { invert: true, exposure: 1, curves: {} } }), layer("a"), layer("b"));
+    expect(othersKey(d, { ...keys, net: "k-net2" }, masks, "net")).toBe(base);
   });
 });

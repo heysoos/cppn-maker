@@ -14,7 +14,7 @@ import { TrashIcon } from "./icons";
 import { useWidth } from "../kit/useWidth";
 import { lrPlan } from "../kit/lr";
 import { coarseSize, trainingGrid } from "../kit/coarse";
-import { maxPoints, shownPoints, storedPoints } from "../training";
+import { maxPoints, othersKey, shownPoints, storedPoints } from "../training";
 import type { Patches } from "../patches";
 import { PatchStrip, usePatches } from "./PatchStrip";
 import { gridDots, samplingHint, type Samples } from "../kit/samples";
@@ -522,7 +522,7 @@ function AimPreview({ layerId, objective: o }: { layerId: string; objective: Obj
  * other layers and the kept original. */
 function useAimSrc(layerId: string, o: Objective, size: number, outside: Objective["outside"] = o.outside): string {
   const key = useApp((s) =>
-    JSON.stringify([o.source, o.asset, o.fit, o.layer, outside, outside === "fade" ? [o.feather, o.edge] : 0, o.channels, s.doc!.canvas.width_px, s.doc!.canvas.height_px, s.anchors[layerId], Object.entries(s.renderKeys).filter(([id]) => id !== layerId)]),
+    JSON.stringify([o.source, o.asset, o.fit, o.layer, outside, outside === "fade" ? [o.feather, o.edge] : 0, o.channels, s.doc!.canvas.width_px, s.doc!.canvas.height_px, s.anchors[layerId], othersKey(s.doc!, s.renderKeys, s.maskKeys, layerId)]),
   );
   return `/api/layers/${layerId}/aim/${o.id}?size=${size}&outside=${outside}&v=${hashKey(key)}`;
 }
@@ -1175,7 +1175,7 @@ function SamplingOnAim({ layer, spec, objective, ...marks }: { layer: CPPNLayer;
 
 function SamplingView({ layer, spec, src, boxes, hot }: { layer: CPPNLayer; spec: TrainSpec; src: string | null } & PatchBoxes) {
   const canvas = useApp((s) => s.doc!.canvas);
-  const others = useApp((s) => JSON.stringify(Object.entries(s.renderKeys).filter(([id]) => id !== layer.id)));
+  const others = useApp((s) => othersKey(s.doc!, s.renderKeys, s.maskKeys, layer.id));
   const aspect = canvas.width_px / canvas.height_px;
   const masked = spec.mask_aware && !!layer.mask;
   const maskKey = hashKey(JSON.stringify([layer.mask, layer.transform]));
