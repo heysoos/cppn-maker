@@ -1825,3 +1825,19 @@ input[type="range"]::-moz-range-thumb {
   border-radius: var(--r-1);
   background-color: var(--c-well);
 }
+
+/* a part of the status bar that opens something */
+.status-link {
+  display: flex;
+  gap: var(--s-4);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-link:hover {
+  color: var(--c-ink);
+}

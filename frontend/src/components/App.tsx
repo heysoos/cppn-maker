@@ -161,12 +161,14 @@ function StatusBar() {
   const gb = (bytes: number) => (bytes / 2 ** 30).toFixed(1);
   return (
     <footer className="statusbar">
-      <span>
-        {c.width_px} × {c.height_px} px
-      </span>
-      <span>
-        {(c.width_px / c.dpi).toFixed(1)} × {(c.height_px / c.dpi).toFixed(1)} in at {c.dpi} dpi
-      </span>
+      <button type="button" className="status-link" onClick={() => useUi.getState().open("canvas")} title="Change the canvas size">
+        <span>
+          {c.width_px} × {c.height_px} px
+        </span>
+        <span>
+          {(c.width_px / c.dpi).toFixed(1)} × {(c.height_px / c.dpi).toFixed(1)} in at {c.dpi} dpi
+        </span>
+      </button>
       <span>View {percent >= 0.1 ? Math.round(percent * 100) : (percent * 100).toFixed(1)}%</span>
       <span className="status-spacer" />
       {!connected && <span className="status-warn">Reconnecting to the engine…</span>}

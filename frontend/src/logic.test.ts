@@ -9,6 +9,7 @@ import { fitView, isFresh, plan, RequestLedger, visibleCanvas, wantedRegion, typ
 import { PendingStrokes } from "./render/strokes";
 import { copySelected, pasteLayers } from "./actions";
 import { toggleChannel, trainedChannels } from "./channels";
+import { grabAt, layerBox, scalePivot } from "./transformBox";
 import { applyLocal } from "./state/applyCmd";
 import { setSender, useApp } from "./state/store";
 
@@ -587,5 +588,46 @@ describe("which outputs an objective trains", () => {
   it("never switches the last output off", () => {
     expect(toggleChannel("a", "a", true)).toBe("a");
     expect(toggleChannel("r", "r", false)).toBe("r");
+  });
+});
+
+describe("the transform box", () => {
+  const aspect = 1.5;
+  const near = (got: number[], want: number[]) => got.forEach((v, i) => expect(v).toBeCloseTo(want[i], 9));
+
+  it("is the canvas itself for a layer that has not been moved", () => {
+    const box = layerBox(T0, aspect);
+    near(box.centre, [0, 0]);
+    near(box.corners.flat(), [-1.5, -1, 1.5, -1, 1.5, 1, -1.5, 1]);
+  });
+
+  it("follows the layer when it is moved, scaled and turned", () => {
+    const box = layerBox({ tx: 1, ty: 0.5, rotation: Math.PI / 2, scale: 0.5 }, aspect);
+    near(box.centre, [1, 0.5]);
+    near(box.corners[0], [1.5, -0.25]); // the top-left corner, a quarter turn on and at half size
+    near(box.corners[2], [0.5, 1.25]);
+  });
+
+  it("grabs a corner to scale, the inside to move and the outside to turn", () => {
+    const box = layerBox(T0, aspect);
+    expect(grabAt(box, 1.48, 0.97, 0.05)).toEqual({ kind: "scale", corner: 2 });
+    expect(grabAt(box, 0.2, -0.3, 0.05)).toEqual({ kind: "move" });
+    expect(grabAt(box, 1.9, 0, 0.05)).toEqual({ kind: "rotate" });
+    const turned = layerBox({ ...T0, rotation: Math.PI / 4 }, aspect);
+    expect(grabAt(turned, 1.4, 0.9, 0.05)).toEqual({ kind: "rotate" }); // inside the canvas, outside the turned box
+  });
+
+  it("scales from the opposite corner, or from the centre when asked", () => {
+    const box = layerBox({ ...T0, tx: 0.2 }, aspect);
+    near(scalePivot(box, 2, false), box.corners[0]);
+    near(scalePivot(box, 1, false), box.corners[3]);
+    near(scalePivot(box, 2, true), [0.2, 0]);
+  });
+
+  it("is left by choosing a tool", () => {
+    useApp.getState().setTransforming(true);
+    expect(useApp.getState().transforming).toBe(true);
+    useApp.getState().setTool("rotate");
+    expect(useApp.getState().transforming).toBe(false);
   });
 });

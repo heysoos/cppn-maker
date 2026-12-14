@@ -9,6 +9,7 @@ import type { Doc, Frame, Layer, Region } from "../protocol";
 import { fitView, plan, RequestLedger, wantedRegion, type View } from "../render/scheduler";
 import { PendingStrokes } from "../render/strokes";
 import { placeGroup, type GroupMove } from "../multi";
+import { grabAt, layerBox, scalePivot, type Box } from "../transformBox";
 import { newGestureId, selectedLayer, selectedLayers, useApp, type Brush } from "../state/store";
 
 
@@ -53,7 +54,7 @@ function brushDab(radius: number, feather: number): HTMLCanvasElement {
   return dab;
 }
 
-function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: Layer | null, paint: { hover: [number, number] | null; brush: Brush | null }): void {
+function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: Layer | null, paint: { hover: [number, number] | null; brush: Brush | null }, show: { origin: boolean; box: Box | null }): void {
   const ctx = canvas.getContext("2d")!;
   const dpr = view.dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -106,7 +107,23 @@ function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: 
     }
   }
 
-  if (selected && !brush) {
+  if (show.box) {
+    // transform mode: the layer's frame, with a handle at each corner
+    const corners = show.box.corners.map(([x, y]) => toScreen(x, y));
+    ctx.strokeStyle = cssVar("--c-accent");
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    corners.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = cssVar("--c-well");
+    for (const [x, y] of corners) {
+      ctx.fillRect(x - 4, y - 4, 8, 8);
+      ctx.strokeRect(x - 4, y - 4, 8, 8);
+    }
+  }
+
+  if (selected && !brush && show.origin) {
     // the layer's origin: the point it rotates and scales about
     const [ox, oy] = toScreen(selected.transform.tx, selected.transform.ty);
     const r = 7;
@@ -206,7 +223,10 @@ export function CanvasView() {
       compositor.maskOnly = state.maskView && state.doc.layers.some((l) => l.id === state.maskView) ? state.maskView : null;
       compositor.overlay = onMask && state.maskOverlay ? layer!.id : null;
       compositor.draw(compositor.maskOnly ? state.doc : shownDoc(state.doc, state.targetView), view, chrome);
-      drawOverlay(overlay, state.doc, view, layer, { hover, brush });
+      // the origin marker is in the way most of the time: it shows only when it is what you turn or scale about
+      const transforming = state.transforming && !!layer && !brush;
+      const box = transforming ? layerBox(layer!.transform, state.doc.canvas.width_px / state.doc.canvas.height_px) : null;
+      drawOverlay(overlay, state.doc, view, layer, { hover, brush }, { origin: transforming || state.tool === "rotate" || state.tool === "scale", box });
     };
 
     // Ask the engine for whatever is missing, but only once drags and zooms have gone quiet.
@@ -300,7 +320,7 @@ export function CanvasView() {
       return [viewport.cx + (event.clientX - rect.left - rect.width / 2) / viewport.zoom, viewport.cy + (event.clientY - rect.top - rect.height / 2) / viewport.zoom];
     };
 
-    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush"; startX: number; startY: number; start: any; gesture: string; id?: string; starts?: { id: string; transform: Layer["transform"] }[] } = null;
+    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush"; startX: number; startY: number; start: any; gesture: string; id?: string; starts?: { id: string; transform: Layer["transform"] }[]; middle?: boolean; moved?: boolean; box?: Box; corner?: number } = null;
     let spaceHeld = false;
 
     const onPointerDown = (event: PointerEvent) => {
@@ -312,7 +332,7 @@ export function CanvasView() {
       wrap.setPointerCapture(event.pointerId);
       event.preventDefault();
       if (panning || !layer) {
-        drag = { kind: "pan", startX: event.clientX, startY: event.clientY, start: { ...state.viewport }, gesture: "" };
+        drag = { kind: "pan", startX: event.clientX, startY: event.clientY, start: { ...state.viewport }, gesture: "", middle: event.button === 1, moved: false };
       } else if (state.tool === "brush") {
         const [x, y] = toDoc(event);
         window.clearTimeout(strokeTimer);
@@ -345,7 +365,14 @@ export function CanvasView() {
         const [x, y] = toDoc(event);
         // every selected layer goes along; turning and scaling are about the main layer's origin
         const starts = selectedLayers(state).map((l) => ({ id: l.id, transform: { ...l.transform } }));
-        drag = { kind: state.tool as "move" | "rotate" | "scale", startX: x, startY: y, start: { ...layer.transform }, gesture: newGestureId(), id: layer.id, starts };
+        if (state.transforming) {
+          // the box decides: a corner scales, the inside moves, the outside turns
+          const box = layerBox(layer.transform, state.doc.canvas.width_px / state.doc.canvas.height_px);
+          const grab = grabAt(box, x, y, 10 / state.viewport.zoom);
+          drag = { kind: grab.kind, startX: x, startY: y, start: { ...layer.transform }, gesture: newGestureId(), id: layer.id, starts, box, corner: grab.kind === "scale" ? grab.corner : undefined };
+        } else {
+          drag = { kind: state.tool as "move" | "rotate" | "scale", startX: x, startY: y, start: { ...layer.transform }, gesture: newGestureId(), id: layer.id, starts };
+        }
       }
       state.beginGesture();
     };
@@ -365,6 +392,7 @@ export function CanvasView() {
         return;
       }
       if (drag.kind === "pan") {
+        if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > 3) drag.moved = true;
         const v = drag.start;
         state.setViewport({ zoom: v.zoom, cx: v.cx - (event.clientX - drag.startX) / v.zoom, cy: v.cy - (event.clientY - drag.startY) / v.zoom });
         return;
@@ -380,6 +408,12 @@ export function CanvasView() {
         let rotation = t.rotation + Math.atan2(y - t.ty, x - t.tx) - from;
         if (event.shiftKey) rotation = Math.round(rotation / (Math.PI / 12)) * (Math.PI / 12);
         how = { kind: "rotate", pivot, angle: rotation - t.rotation };
+      } else if (drag.box && drag.corner !== undefined) {
+        // a corner of the transform box: the opposite corner stays put, or the centre with Alt
+        const about = scalePivot(drag.box, drag.corner, event.altKey);
+        const [cx, cy] = drag.box.corners[drag.corner];
+        const from = Math.hypot(cx - about[0], cy - about[1]) || 1e-6;
+        how = { kind: "scale", pivot: about, factor: Math.max(0.01 / t.scale, Math.hypot(x - about[0], y - about[1]) / from) };
       } else {
         const from = Math.hypot(drag.startX - t.tx, drag.startY - t.ty) || 1e-6;
         how = { kind: "scale", pivot, factor: Math.max(0.01 / t.scale, Math.hypot(x - t.tx, y - t.ty) / from) };
@@ -398,7 +432,11 @@ export function CanvasView() {
         const y0 = Math.max(0, Math.floor(s.box[1]));
         const rect = { x: x0, y: y0, width: Math.min(strokeCanvas.width, Math.ceil(s.box[2])) - x0, height: Math.min(strokeCanvas.height, Math.ceil(s.box[3])) - y0 };
         if (compositor.stroke && rect.width > 0 && rect.height > 0) {
-          pending ??= new PendingStrokes(s.id, s.on === "mask" ? "mask" : "layer", strokeCanvas.width, strokeCanvas.height);
+          if (!pending) {
+            const view = currentView();
+            pending = new PendingStrokes(s.id, s.on === "mask" ? "mask" : "layer", strokeCanvas.width, strokeCanvas.height);
+            pending.window = { cx: view.cx, cy: view.cy, halfX: view.width / 2 / view.zoom, halfY: view.height / 2 / view.zoom };
+          }
           pending.bake(strokeCanvas.getContext("2d")!.getImageData(rect.x, rect.y, rect.width, rect.height).data, rect, compositor.stroke, useApp.getState().lastSeq);
           pendingView = JSON.stringify(currentView());
           compositor.pending = pending;
@@ -408,6 +446,7 @@ export function CanvasView() {
         strokeTimer = window.setTimeout(dropPending, 30000); // a last resort: a slow render ahead of the mask can take seconds
         invalidate();
       }
+      if (drag.kind === "pan" && drag.middle && !drag.moved) useApp.getState().requestFit(); // a middle click, not a drag
       drag = null;
       wrap.releasePointerCapture(event.pointerId);
       useApp.getState().endGesture();

@@ -104,6 +104,7 @@ uniform vec3 uStrokeColour;
 uniform sampler2D uPendOver; // strokes sent to the engine and not in its pictures yet: screen space, rows from the top
 uniform sampler2D uPendCut;  // how much of the layer's pixels those strokes erased
 uniform int uPendMode;       // 0 none, 1 on the mask, 2 on the pixels
+uniform vec4 uPendView;      // centre and half extent of the view those strokes were drawn in
 uniform float uOpacity;
 uniform int uBlend;
 uniform bool uInvert;
@@ -133,10 +134,12 @@ void main() {
   vec2 uv = (uLayerUv * vec3(vDoc, 1.0)).xy;
   vec4 src = inside(uv) ? texture(uLayer, uv) : vec4(0.0);
   // Strokes the engine has not drawn yet come first, in the order they were made.
-  vec2 pv = vec2(vScreen.x, 1.0 - vScreen.y);
-  vec4 pend = uPendMode != 0 ? texture(uPendOver, pv) : vec4(0.0);
+  // They are looked up by document position, so they stay on the picture when the view moves.
+  vec2 pv = 0.5 + 0.5 * (vDoc - uPendView.xy) / uPendView.zw;
+  bool pendHere = uPendMode != 0 && inside(pv);
+  vec4 pend = pendHere ? texture(uPendOver, pv) : vec4(0.0);
   if (uPendMode == 2) {
-    src.a *= 1.0 - texture(uPendCut, pv).r;
+    if (pendHere) src.a *= 1.0 - texture(uPendCut, pv).r;
     if (inside(uv)) {
       float pa = pend.a + src.a * (1.0 - pend.a);
       if (pa > 0.0) src.rgb = (pend.rgb * pend.a + src.rgb * src.a * (1.0 - pend.a)) / pa;

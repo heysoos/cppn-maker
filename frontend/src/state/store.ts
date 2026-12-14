@@ -54,6 +54,9 @@ export type AppState = {
   viewSize: { width: number; height: number };
   needsFit: boolean;
   tool: Tool;
+  /** Transform mode (Ctrl+T): a box around the selected layer to move, scale and turn it by. */
+  transforming: boolean;
+  setTransforming: (on: boolean) => void;
   theme: string;
   status: EngineStatus | null;
   message: { text: string; kind: "error" | "info" } | null;
@@ -155,6 +158,8 @@ export const useApp = create<AppState>()((set, get) => ({
   viewSize: { width: 0, height: 0 },
   needsFit: true,
   tool: "move",
+  transforming: false,
+  setTransforming: (transforming) => set({ transforming }),
   theme: "darkroom",
   status: null,
   message: null,
@@ -226,7 +231,7 @@ export const useApp = create<AppState>()((set, get) => ({
   setViewport: (viewport) => set({ viewport, settleAt: Date.now() + SETTLE_MS, needsFit: false }),
   setViewSize: (width, height) => set({ viewSize: { width, height }, settleAt: Date.now() + SETTLE_MS }),
   requestFit: () => set({ needsFit: true }),
-  setTool: (tool) => set({ tool }),
+  setTool: (tool) => set({ tool, transforming: false }), // choosing a tool leaves transform mode
   brush: { size: 0.3, feather: 0.5, opacity: 1, erase: true, on: "mask", colour: "#ffffff" }, // theme-ok: paint, not a UI colour
   setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
   maskView: null,

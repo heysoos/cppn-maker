@@ -208,6 +208,7 @@ export class Compositor {
     gl.uniform1i(p.loc("uPendOver"), 5);
     gl.uniform1i(p.loc("uPendCut"), 6);
     gl.uniform1i(p.loc("uPendMode"), pending ? (pending.kind === "mask" ? 1 : 2) : 0);
+    if (pending) gl.uniform4f(p.loc("uPendView"), pending.window.cx, pending.window.cy, pending.window.halfX, pending.window.halfY);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, backdrop);
     gl.activeTexture(gl.TEXTURE1);

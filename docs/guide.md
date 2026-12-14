@@ -57,7 +57,8 @@ Every value is a one-line meter.
 | S | scale |
 | B | brush: `[` `]` size, X switches paint and erase |
 | H or Space | pan |
-| Wheel, Ctrl+0 | zoom, fit |
+| Wheel; Ctrl+0 or middle click | zoom; fit |
+| Ctrl+T | transform box: drag a corner to scale (Alt: about the centre), the inside to move, outside it to turn (Shift: 15° steps). Enter or Esc leaves. |
 | Ctrl+Z, Ctrl+Y | undo, redo |
 | Ctrl+C, Ctrl+V | copy the selected layers, paste them above the selected layer |
 | Ctrl+S, Ctrl+E | save, export |

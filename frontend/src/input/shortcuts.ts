@@ -26,6 +26,8 @@ export function onShortcut(event: KeyboardEvent): void {
   else if (mod && key === "n") void newProject();
   else if (mod && key === "e") ui.open("export");
   else if (mod && key === "d") duplicateSelected();
+  else if (mod && key === "t") state.setTransforming(!state.transforming);
+  else if (!mod && state.transforming && (key === "Escape" || key === "Enter")) state.setTransforming(false);
   else if (mod && key === "c") copySelected();
   else if (mod && key === "v") pasteLayers();
   else if (mod && key === "0") state.requestFit();
