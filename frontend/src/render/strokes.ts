@@ -20,6 +20,8 @@ export class PendingStrokes {
   /** The sequence number of the last stroke's command. */
   seq = 0;
   dirty = true;
+  /** The part of the document that was on screen when the strokes were drawn: the buffer covers exactly it. */
+  window = { cx: 0, cy: 0, halfX: 1, halfY: 1 };
 
   constructor(
     readonly layer: string,
