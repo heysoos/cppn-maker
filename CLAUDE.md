@@ -3,8 +3,6 @@
 A desktop app for making layered CPPN art: generate, train, mask, composite and export at any
 resolution. A Python/PyTorch engine serves a React + WebGL UI in a native window.
 
-Start with `docs/handoff.md` for the current state and what to do next.
-
 ## Layout
 
 ```

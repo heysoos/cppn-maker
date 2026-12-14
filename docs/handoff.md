@@ -1,6 +1,6 @@
 # Handoff, 14 December 2026
 
-Read `CLAUDE.md` first for the layout. This note is the state of the work and what comes next.
+`CLAUDE.md` has the layout. This note is the state of the work and what comes next.
 
 ## What the user wants next
 
@@ -12,8 +12,11 @@ of the UI needs a look over". Two concrete complaints:
    the same problem.
 2. Tooltips are "not ideal across the board". Many are long paragraphs in `title=` attributes.
 
-Start by looking at the app at the user's pane width, then propose a direction before changing
-much. The Train tab's objective cards (`frontend/src/components/TrainTab.tsx`) are the densest
+**Mockups first.** Before any change to the app, the user wants visual mockups with several
+options, so they can pick a style or mix and match techniques. Make no UI changes until they
+have chosen.
+
+Start by looking at the app at the user's pane width. The Train tab's objective cards (`frontend/src/components/TrainTab.tsx`) are the densest
 part. The user has not yet tested the transparency training described below, so expect feedback
 on it.
 
