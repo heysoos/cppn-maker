@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import random
+import sys
 import time
 
 import torch
@@ -28,7 +29,7 @@ ATLAS = 1024  # long side of the picture scattered points read their target from
 PATCH_ATLAS = 2048  # at most this for patches, which look closer
 PLACE_CELLS = 96  # patches are placed on a map this many cells along its long side
 SPOTS = 2000  # scattered points kept from the last step, to show where it looked
-CHUNK_BYTES = 1 << 30  # about how much a step holds on the graphics card at once: a heavier step goes in chunks
+CHUNK_BYTES = 1 << 30  # about how much a chunked step holds on the graphics card at once
 
 
 def _on_cpu(value):
@@ -446,8 +447,9 @@ class Trainer:
         """Train for about `budget_s` seconds, or until the run has taken `until_step` steps.
         Returns {"steps": n, "preview": whether to repaint}.
 
-        A step with more pixels than fit in a chunk (see chunk_points) is worked through chunk by
-        chunk, so what it holds on the graphics card stays bounded however much it looks at.
+        A step is taken whole whenever it fits in the graphics card's free memory (see room): that
+        is fastest. One that does not fit is worked through chunk by chunk (see chunk_points),
+        which costs a second pass but keeps it out of memory that is not there.
         `between()` is called between those chunks: it may let other work run, and returns True
         to have the step given up, which leaves the network as it was (the slice then ends)."""
         result = {"steps": 0, "preview": False}
@@ -518,6 +520,7 @@ class Trainer:
             with torch.no_grad():
                 weight = render_mask(layer, canvas, region, ctx) if spec.mask_aware else None
             draws_a_picture = any(o.kind != "anchor" for o in on_grid)
+            spare, per_point = room(ctx.device), point_bytes(layer.net)
 
             while True:
                 z = z0 + spec.z_noise * torch.randn_like(z0) if spec.z_noise > 0 else z0
@@ -541,7 +544,7 @@ class Trainer:
                         blocks["patches"] = {"lxy": to_layer_space(cut[0].reshape(-1, 2), layer.transform), "inputs": None, "px": patch_px}
                 sizes = {name: (b["inputs"] if b["inputs"] is not None else b["lxy"]).shape[0] for name, b in blocks.items()}
                 chunk = chunk_points(layer.net)
-                split = sum(sizes.values()) > chunk
+                split = sum(sizes.values()) > chunk and sum(sizes.values()) * per_point > spare
                 if split:
                     # Too much to hold at once. First what the network makes, without keeping what
                     # the backward pass needs; the losses then say how each pixel should change;
@@ -639,11 +642,24 @@ class Trainer:
         }
 
 
+def point_bytes(spec) -> int:
+    """About what one pixel of a step keeps for the backward pass (the estimate the UI makes too)."""
+    return 8 * sum(spec.widths) + (30 * spec.fourier_dim if spec.fourier else 0) + 256
+
+
 def chunk_points(spec) -> int:
-    """How many pixels of a step the network works through at once: about CHUNK_BYTES of what
-    its layers keep for the backward pass (the same estimate the UI makes of a point's cost)."""
-    per_point = 8 * sum(spec.widths) + (30 * spec.fourier_dim if spec.fourier else 0) + 256
-    return max(4096, CHUNK_BYTES // per_point)
+    """How many pixels of a chunked step the network works through at once: about CHUNK_BYTES."""
+    return max(4096, CHUNK_BYTES // point_bytes(spec))
+
+
+def room(device) -> int:
+    """The memory a step can have: what is free on the graphics card, with what this program
+    already holds there for reuse. A step that fits is taken whole, which is the fastest way;
+    only one that does not is worked through in chunks."""
+    if device.type != "cuda":
+        return sys.maxsize
+    free, _ = torch.cuda.mem_get_info(device)
+    return free + torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
 
 
 def pointwise(o: Objective) -> bool:

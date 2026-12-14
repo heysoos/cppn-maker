@@ -62,6 +62,7 @@ def test_a_step_worked_through_in_chunks_trains_the_same(tmp_path, monkeypatch, 
     start = _weights(whole).clone()
     _run(whole, whole.doc.layers[0].id, 6)
     monkeypatch.setattr(T, "chunk_points", lambda spec: 700)  # every block of a step is now many chunks
+    monkeypatch.setattr(T, "room", lambda device: 0)  # as when the graphics card is full
     chunked, _ = _session(device, tmp_path, "chunked", **props)
     _run(chunked, chunked.doc.layers[0].id, 6)
     # the same up to rounding: a chunk left out, or counted twice, would be far outside this
@@ -83,7 +84,30 @@ def test_in_chunks_the_network_never_sees_more_than_a_chunk_with_gradients(devic
 
     monkeypatch.setattr(net, "forward", spy)
     monkeypatch.setattr(T, "chunk_points", lambda spec: 1000)
+    monkeypatch.setattr(T, "room", lambda device: 0)
     _run(s, layer, 2)
+    assert seen and max(seen) <= 1000
+
+
+def test_a_heavy_step_that_fits_in_memory_is_taken_whole_which_is_faster(device, tmp_path, monkeypatch):
+    seen, asked = [], []
+    s, layer = _session(device, tmp_path, "a", sampling="scatter", points=5000)
+    net = s.ctx.nets.get(s.doc.layers[0])
+    real = net.forward
+
+    def spy(inputs, z):
+        if torch.is_grad_enabled():
+            seen.append(inputs.shape[0])
+        return real(inputs, z)
+
+    monkeypatch.setattr(net, "forward", spy)
+    monkeypatch.setattr(T, "chunk_points", lambda spec: 1000)
+    monkeypatch.setattr(T, "room", lambda device: 1 << 40)  # plenty: chunks would only cost a second pass
+    _run(s, layer, 2, between=lambda: asked.append(1) or False)
+    assert 5000 in seen and asked == []
+    monkeypatch.setattr(T, "room", lambda device: 5000 * T.point_bytes(s.doc.layers[0].net))  # not enough for the grid as well
+    seen.clear()
+    s.train_run(60.0, until_step=4)
     assert seen and max(seen) <= 1000
 
 
@@ -96,6 +120,7 @@ def test_a_small_step_is_not_split_and_asks_nobody(device, tmp_path):
 
 def test_a_heavy_step_gives_way_when_asked_and_leaves_the_layer_as_it_was(device, tmp_path, monkeypatch):
     monkeypatch.setattr(T, "chunk_points", lambda spec: 700)
+    monkeypatch.setattr(T, "room", lambda device: 0)
     s, layer = _session(device, tmp_path, "a")
     _run(s, layer, 2)
     before, calls = _weights(s).clone(), []
