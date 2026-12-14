@@ -88,7 +88,7 @@ class Trainer:
             self._opt = torch.optim.Adam(params, lr=spec.lr) if spec.optimizer == "adam" else torch.optim.SGD(params, lr=spec.lr)
             self._opt_key = key
             resume, self._resume = self._resume, None
-            if resume is not None and (resume["optimizer"], resume["trainable"]) == (spec.optimizer, spec.trainable):
+            if resume is not None and resume["opt"] is not None and (resume["optimizer"], resume["trainable"]) == (spec.optimizer, spec.trainable):
                 try:  # the optimiser's memory of the last run: without it the first steps are full-size
                     self._opt.load_state_dict(_on_cpu(resume["opt"]))
                 except (ValueError, KeyError, RuntimeError):

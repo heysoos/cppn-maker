@@ -189,7 +189,7 @@ class Session:
             # layers whose original (weights from before training) is kept, with a number that changes when it does
             "anchors": {l.id: self.ctx.nets.anchor_version(l) for l in self.doc.layers if isinstance(l, CPPNLayer) and self.ctx.nets.anchor(l) is not None},
             # layers whose training can be carried on, with the step it left off at
-            "trainStates": {l.id: t["step"] for l in self.doc.layers if isinstance(l, CPPNLayer) and (t := self.ctx.nets.training(l)) is not None},
+            "trainStates": {l.id: t["step"] for l in self.doc.layers if isinstance(l, CPPNLayer) and (t := self.ctx.nets.training(l)) is not None and t["step"] > 0},
             "undo": {
                 "canUndo": bool(self._undo),
                 "canRedo": bool(self._redo),
@@ -369,7 +369,12 @@ class Session:
             raise CommandError("this layer is part of the target: it is what other layers are trained toward")
         self.train_stop()
         self.ctx.nets.ensure_anchor(layer)  # the "original" the keep-the-look objectives compare against
-        self.trainer = Trainer(layer_id, self.ctx, resume=self.ctx.nets.training(layer))  # carries on where it left off
+        resume = self.ctx.nets.training(layer)
+        if resume is None and layer.trained_steps > 0:
+            # trained before its state was kept (an older project): at least the learning-rate
+            # schedule carries on from the steps it has had, rather than from the top
+            resume = {"step": layer.trained_steps, "optimizer": None, "trainable": None, "opt": None, "history": [], "keep_every": 1}
+        self.trainer = Trainer(layer_id, self.ctx, resume=resume)  # carries on where it left off
         self._open_segment()
 
     def _keep_training(self, ended: bool = False) -> None:
@@ -389,7 +394,9 @@ class Session:
         if self.trainer is not None and self.trainer.layer_id == layer_id:
             self.train_stop()
             self.trainer = None
-        self.ctx.nets.drop_training(layer_id)
+        layer = self._layer_by_id(layer_id)
+        if isinstance(layer, CPPNLayer):  # an empty state, so that the steps it has had do not bring the schedule back
+            self.ctx.nets.set_training(layer, {"step": 0, "optimizer": None, "trainable": None, "opt": None, "history": [], "keep_every": 1})
         self.dirty = True
 
     def train_history(self, layer_id: str) -> dict:

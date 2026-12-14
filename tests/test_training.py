@@ -399,6 +399,26 @@ def test_starting_fresh_is_something_you_ask_for(session):
     session.train_stop()
 
 
+def test_a_layer_trained_before_its_state_was_kept_resumes_its_schedule(session, tmp_path):
+    """Projects from earlier versions know how long a layer was trained, and nothing else."""
+    layer = session.doc.layers[0].id
+    _run_in(session, layer, 120)
+    session.train_stop()
+    session.ctx.nets.drop_training(layer)  # as such a project opens: steps counted, no state
+    assert session.doc.layers[0].trained_steps == 120
+    session.train_start(layer)
+    _steps(session, 1)
+    assert session.trainer.step == 121 and session.trainer.lr == pytest.approx(0.01 * 0.5**2)  # not back at the top
+    session.train_stop()
+    session.train_reset(layer)  # and asking for a fresh start still gives one, also after saving and reopening
+    session.save(tmp_path / "fresh.cppn")
+    session.open(tmp_path / "fresh.cppn")
+    session.train_start(layer)
+    _steps(session, 1)
+    assert session.trainer.step == 1 and session.trainer.lr == pytest.approx(0.01)
+    session.train_stop()
+
+
 def test_a_step_limit_counts_the_steps_of_this_run(session):
     layer = session.doc.layers[0].id
     session.apply({"op": "set_train", "id": layer, "props": {"max_steps": 5}})

@@ -35,14 +35,14 @@ class ProjectError(Exception):
 def _pack_training(state: dict) -> tuple[dict, dict]:
     """A layer's training state as (JSON-able settings, tensors by name) for the project file."""
     opt, tensors, plain = state["opt"], {}, {}
-    for index, entry in opt["state"].items():
+    for index, entry in (opt["state"] if opt else {}).items():
         for name, value in entry.items():
             if isinstance(value, torch.Tensor):
                 tensors[f"{index}.{name}"] = value.detach().cpu().contiguous()
             else:
                 plain.setdefault(str(index), {})[name] = value
     meta = {k: state[k] for k in ("step", "optimizer", "trainable", "history", "keep_every")}
-    return {**meta, "groups": opt["param_groups"], "plain": plain}, tensors
+    return {**meta, "groups": opt["param_groups"] if opt else None, "plain": plain}, tensors
 
 
 def _unpack_training(meta: dict, tensors: dict) -> dict:
@@ -52,7 +52,8 @@ def _unpack_training(meta: dict, tensors: dict) -> dict:
     for key, value in tensors.items():
         index, name = key.split(".", 1)
         entries.setdefault(int(index), {})[name] = value
-    opt = {"state": dict(sorted(entries.items())), "param_groups": meta["groups"]}
+    # no optimiser kept: a layer set to start fresh, or one that only knows its step count
+    opt = {"state": dict(sorted(entries.items())), "param_groups": meta["groups"]} if meta["groups"] is not None else None
     return {"step": int(meta["step"]), "optimizer": meta["optimizer"], "trainable": meta["trainable"], "opt": opt, "history": meta["history"], "keep_every": int(meta["keep_every"])}
 
 
