@@ -18,7 +18,6 @@ type Props<T extends string | number> = {
   /** Tiles per row; chips share the row equally. */
   columns?: number;
   /** Tile pictures this wide for each unit of height. */
-  aspect?: number;
   label?: string;
   help?: string;
 };
@@ -26,7 +25,7 @@ type Props<T extends string | number> = {
 /** An image path or data URL is drawn to cover the box; anything else is a CSS background as it is. */
 const asBackground = (p: string) => (/^(url\(|var\(|linear-|radial-|conic-|repeating-)/.test(p) ? p : `url("${p}") center / cover`);
 
-export function Choice<T extends string | number>({ options, value, onPick, onReset, look = "chips", columns, aspect, label, help }: Props<T>) {
+export function Choice<T extends string | number>({ options, value, onPick, onReset, look = "chips", columns, label, help }: Props<T>) {
   const on = (v: T) => (Array.isArray(value) ? (value as readonly T[]).includes(v) : value === v);
   return (
     <div
@@ -34,7 +33,7 @@ export function Choice<T extends string | number>({ options, value, onPick, onRe
       role="listbox"
       aria-label={label}
       aria-multiselectable={Array.isArray(value) || undefined}
-      style={{ "--n": columns ?? options.length, "--aspect": aspect ?? 1.5 } as React.CSSProperties}
+      style={{ "--n": columns ?? options.length } as React.CSSProperties}
       {...helpAttrs(label, help)}
       onContextMenu={(e) => {
         if (!onReset) return;

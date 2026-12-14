@@ -35,10 +35,11 @@ Every value is a one-line meter.
 
 ## Network
 
+- Under the diagram: the **seed**, **Randomize** (rolls everything that is not locked) and **Variations**.
 - **Presets** are thumbnails of the selected layer in each preset's network. Save your own.
-- **Pattern**: seed, zoom, latent, output mode. Randomize rolls everything that is not locked.
-- **Inputs**: up to eight formulas over `x y r a`, with thumbnails.
-- **Layers**: one width per layer and an activation for each.
+- **Inputs**: up to eight formulas over `x y r a`, with thumbnails, and the **input scale** (how far the coordinates reach).
+- **Layers**: one width per layer and an activation for each. Fourier features show example waves.
+- **Output** and **Latent**.
 
 ## Train
 

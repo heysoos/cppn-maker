@@ -145,7 +145,7 @@ svg [data-lit] {
   display: grid;
   place-items: center;
   width: 100%;
-  aspect-ratio: var(--aspect);
+  height: var(--tile-pic);
   border-radius: 2px;
   background-color: var(--c-well);
 }
@@ -319,37 +319,53 @@ svg [data-lit] {
   border-radius: 1px;
 }
 
+/* A table: one row per category, the new kinds in two even columns, the anchor in the third.
+   Every button is the same width and height, and a row's label lines up with its first button. */
 .kit-addgrid {
   display: grid;
-  grid-template-columns: auto 1fr 1fr;
-  gap: 4px 6px;
+  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+  gap: 4px;
   align-items: start;
   margin-top: 8px;
-  font-size: 11px;
 }
 
 .kit-addgrid-head {
-  color: var(--c-ink-dim);
+  color: var(--c-ink-faint);
   font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kit-addgrid-head:nth-child(2) {
+  grid-column: span 2;
 }
 
 .kit-addgrid-row {
-  padding-top: 4px;
+  display: flex;
+  align-items: center;
+  height: var(--row);
+  padding-right: 4px;
   color: var(--c-ink-dim);
+  font-size: var(--fs-small);
 }
 
 .kit-add-cell {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   gap: 4px;
+  grid-column: span var(--cols);
 }
 
 .kit-add {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   height: var(--row);
-  padding: 0 7px;
+  padding: 0 6px;
   border: 1px solid transparent;
   border-radius: var(--r-1);
   background: var(--c-field);
@@ -368,7 +384,17 @@ svg [data-lit] {
   cursor: default;
 }
 
+.kit-add span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .kit-add i {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -383,8 +409,7 @@ svg [data-lit] {
 .kit-lr {
   display: block;
   width: 100%;
-  max-width: 240px;
-  height: 44px;
+  overflow: visible;
   margin: 2px 0 6px;
 }
 
@@ -394,14 +419,35 @@ svg [data-lit] {
   stroke-width: 1.5;
 }
 
-.kit-lr line {
+.kit-lr-axis {
+  stroke: var(--c-line-soft);
+}
+
+.kit-fourier-tiles {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+}
+.kit-fourier-tile {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  color: var(--c-ink-dim);
+  border-radius: 2px;
+}
+.kit-fourier-note {
+  margin-top: 2px;
+  font-size: 10px;
+  color: var(--c-ink-faint);
+}
+.kit-lr-now {
   stroke: var(--c-ink-dim);
   stroke-dasharray: 2 2;
 }
 
 .kit-lr text {
   fill: var(--c-ink-dim);
-  font-size: 9px;
+  font-size: 10px;
 }
 
 /* ------------------------------------------------------------ gallery (?kit) */
@@ -461,7 +507,13 @@ svg [data-lit] {
   stroke: var(--c-line);
 }
 
-.kit-bars[data-lit] .kit-bar-bg {
+/* lit as one block from the diagram; the bar under the mouse is outlined on its own */
+.kit-bars[data-lit] {
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--c-accent);
+}
+
+.kit-bar svg:hover .kit-bar-bg {
   stroke: var(--c-accent);
 }
 
@@ -576,7 +628,7 @@ path.net-wire {
 /* layer rows */
 .shape-layer {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 92px;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px;
   align-items: center;
 }
@@ -683,8 +735,8 @@ path.net-wire {
 }
 
 .kit-fade-label {
-  fill: var(--lit, var(--c-ink-faint));
-  font-size: 9px;
+  fill: var(--lit, var(--c-ink-dim));
+  font-size: 10px;
 }
 
 .kit-fade-row {

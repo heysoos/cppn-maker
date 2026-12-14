@@ -50,6 +50,7 @@ export function ShapeRows({ layer, onWidths, onActivations }: { layer: CPPNLayer
               type="button"
               className="shape-act"
               data-link={`act:${i}`}
+              data-link-also={`layer:${i}`}
               data-changed={act(i) !== defaultAct(i) || undefined}
               {...helpAttrs("Activation", `Layer ${i + 1}'s activation, drawn as its curve. Click for the next one, right-click to reset. The weights stay.`)}
               onClick={() => setAct(i, nextAct(act(i)))}

@@ -109,7 +109,7 @@ export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct
       })}
       {g.layers.map((b: Bar) => (
         <g key={b.link}>
-          <g className="net-layer" data-link={b.link} {...helpAttrs(`Layer ${b.index + 1}`, `${b.units} units. Taller means more. Change it in the rows below; the diagram follows.`)}>
+          <g className="net-layer" data-link={b.link} data-link-also={`act:${b.index}`} {...helpAttrs(`Layer ${b.index + 1}`, `${b.units} units. Taller means more. Change it in the rows below; the diagram follows.`)}>
             <rect className="net-bar" x={b.x - 9} y={b.top} width="18" height={b.h} rx="4" />
             {Array.from({ length: Math.min(b.units, 24) }, (_, k) => {
               const y = b.top + 4 + ((b.h - 8) * (k + 0.5)) / Math.min(b.units, 24);
@@ -123,6 +123,7 @@ export function NetDiagram({ layer, onCycleAct }: { layer: CPPNLayer; onCycleAct
             <g
               className="net-glyph"
               data-link={`act:${b.index}`}
+              data-link-also={b.link}
               role="button"
               onClick={() => onCycleAct(b.index)}
               {...helpAttrs("Activation", `Layer ${b.index + 1}'s activation, drawn as its curve: ${act(b.index) === "none" ? "linear" : act(b.index)}. Click for the next one. The weights stay.`)}

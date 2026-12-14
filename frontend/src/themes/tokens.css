@@ -15,6 +15,7 @@
   --s-3: 12px;
   --s-4: 16px;
   --row: 26px;
+  --tile-pic: 28px; /* the picture in a tile: the same small height however wide the panel */
   --panel-width: 400px;
   --toolbar-width: 44px;
 

@@ -4,7 +4,7 @@ import { DEFAULT_NET, type NetworkSpec } from "../protocol";
 import { amount, choice, flag } from "./spec";
 
 export const NETWORK = {
-  zoom: amount({ label: "Zoom", help: "How much of the pattern you see. Higher shows more, smaller repeats.", min: 0.05, max: 40, log: true, suffix: "×", default: DEFAULT_NET.coord_scale }),
+  zoom: amount({ label: "Input scale", help: "How far the input coordinates reach. Higher shows more of the pattern, in smaller repeats.", min: 0.05, max: 40, log: true, suffix: "×", default: DEFAULT_NET.coord_scale }),
   z_scale: amount({ label: "Strength", help: "How strongly the latent values push the picture. 0 switches the latent off.", min: 0, max: 6, default: DEFAULT_NET.z_scale }),
   first_omega0: amount({ label: "First ω₀", help: "How fast the first layer's sines wiggle. Higher gives finer detail. Starts the network again.", min: 1, max: 300, log: true, digits: 1, rebuilds: true, default: DEFAULT_NET.first_omega0 }),
   hidden_omega0: amount({ label: "Hidden ω₀", help: "How fast the later layers' sines wiggle. Starts the network again.", min: 1, max: 100, log: true, digits: 1, rebuilds: true, default: DEFAULT_NET.hidden_omega0 }),

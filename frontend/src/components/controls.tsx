@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { newGestureId, useApp } from "../state/store";
 import { helpAttrs } from "../kit/help";
+import { useFold } from "../kit/fold";
 import { LockIcon } from "./icons";
 
 const SEND_EVERY_MS = 50;
@@ -377,14 +378,21 @@ export function LockButton({ lockKey, what }: { lockKey: string; what: string })
   );
 }
 
-export function Section({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+/** A titled part of a panel. The heading folds it; rarely used sections start folded. */
+export function Section({ title, children, actions, folded = false }: { title: string; children: ReactNode; actions?: ReactNode; folded?: boolean }) {
+  const [open, toggle] = useFold(title, folded);
   return (
-    <section className="section">
+    <section className="section" data-folded={!open || undefined}>
       <header className="section-head">
-        <h3>{title}</h3>
-        {actions}
+        <button type="button" className="section-fold" aria-expanded={open} onClick={toggle} {...helpAttrs(title, open ? "Click to fold this section away." : "Click to open this section.")}>
+          <svg className="section-chev" viewBox="0 0 10 10" aria-hidden>
+            <path d="M3 1.5 7 5 3 8.5" />
+          </svg>
+          <h3>{title}</h3>
+        </button>
+        {open && actions}
       </header>
-      {children}
+      {open && children}
     </section>
   );
 }

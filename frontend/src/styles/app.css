@@ -1711,12 +1711,48 @@ input[type="range"]::-moz-range-thumb {
   letter-spacing: 0.01em;
 }
 
-.section-head h3::before {
-  content: "";
-  width: 3px;
-  height: 11px;
-  border-radius: 1px;
-  background: var(--c-accent);
+/* The heading folds its section: a chevron in the accent colour marks it. */
+.section-fold {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  height: var(--row);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.section-chev {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 1.6;
+  transform: rotate(90deg);
+  transition: transform 0.1s;
+}
+
+.section[data-folded] .section-chev {
+  transform: none;
+}
+
+.section-fold:hover h3 {
+  color: var(--c-accent-strong);
+}
+
+.section[data-folded] {
+  padding-bottom: var(--s-2);
+}
+
+.section[data-folded] .section-head {
+  margin-bottom: 0;
 }
 
 /* The kept original, shown next to what the objective does with it. */
@@ -1859,4 +1895,10 @@ input[type="range"]::-moz-range-thumb {
 
 .status-link:hover {
   color: var(--c-ink);
+}
+
+/* The seed under the network: its number takes the room the buttons leave. */
+.seed-row .field {
+  flex: 1;
+  grid-template-columns: auto minmax(56px, 1fr);
 }

@@ -9,6 +9,7 @@ import { toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
 import { TrashIcon } from "./icons";
+import { useWidth } from "../kit/useWidth";
 import { AnchorIcon, Card, CategoryLegend, CheckedPicture, FadeProfile, helpAttrs, Setting } from "../kit";
 import { TRAIN } from "../settings/train";
 import { ADD_ITEMS, CATEGORIES, describeObjective, OBJECTIVE, weightBar, type AddItem, type Category } from "../settings/objectives";
@@ -561,11 +562,11 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
 function AddGrid({ onAdd, disabled }: { onAdd: (item: AddItem) => void; disabled: (item: AddItem) => boolean }) {
   const rows = (Object.keys(CATEGORIES) as Category[]).filter((c) => ADD_ITEMS.some((i) => i.category === c));
   const cell = (c: Category, anchor: boolean) => (
-    <div className="kit-add-cell">
+    <div className="kit-add-cell" style={{ "--cols": anchor ? 1 : 2 } as React.CSSProperties}>
       {ADD_ITEMS.filter((i) => i.category === c && i.anchor === anchor).map((item) => (
         <button key={item.label} type="button" className="kit-add" disabled={disabled(item)} onClick={() => onAdd(item)} {...helpAttrs(item.label, item.help)}>
           <i style={{ background: CATEGORIES[c].colour }} />
-          {item.label}
+          <span>{item.label}</span>
           {anchor && <AnchorIcon />}
         </button>
       ))}
@@ -589,25 +590,32 @@ function AddGrid({ onAdd, disabled }: { onAdd: (item: AddItem) => void; disabled
   );
 }
 
-/** The learning rate over a run: where it starts, how it steps down, and where this run is. */
+/** The learning rate over a run: where it starts, how it steps down, and where this run is.
+ * Fills the panel's width; its labels sit on a line of their own under the steps. */
 function LrSchedule({ lr, decay, every, maxSteps, step }: { lr: number; decay: number; every: number; maxSteps: number; step: number }) {
-  const W = 240;
-  const H = 44;
+  const [ref, W] = useWidth<SVGSVGElement>();
+  const PLOT = 40;
+  const H = PLOT + 14;
   const span = Math.max(maxSteps || 0, every * 5, step * 1.2, 10);
   const end = lr * decay ** Math.floor(span / every);
   const lo = Math.log10(Math.min(end, lr) * 0.8);
   const hi = Math.log10(lr * 1.25);
-  const y = (v: number) => 4 + (H - 8) * (1 - (Math.log10(v) - lo) / (hi - lo || 1));
+  const y = (v: number) => 3 + (PLOT - 6) * (1 - (Math.log10(v) - lo) / (hi - lo || 1));
   const x = (s: number) => (s / span) * W;
   let d = `M0 ${y(lr)}`;
   for (let k = 1; k * every <= span && k < 400; k++) d += ` H${x(k * every)} V${y(lr * decay ** k)}`;
   d += ` H${W}`;
+  const fmt = (v: number) => (v >= 0.01 ? String(+v.toPrecision(2)) : v.toExponential(0));
   return (
-    <svg className="kit-lr" viewBox={`0 0 ${W} ${H}`} {...helpAttrs("Learning-rate schedule", "The learning rate across a run, on a log scale: it starts at the rate above and is multiplied by the decay every so many steps. The mark is this layer's step.")}>
+    <svg ref={ref} className="kit-lr" width="100%" height={H} viewBox={`0 0 ${W} ${H}`} {...helpAttrs("Learning-rate schedule", "The learning rate across a run, on a log scale: it starts at the rate above and is multiplied by the decay every so many steps. The mark is this layer's step.")}>
+      <line className="kit-lr-axis" x1={0} x2={W} y1={PLOT} y2={PLOT} />
       <path d={d} />
-      {step > 0 && <line x1={x(step)} x2={x(step)} y1={0} y2={H} />}
-      <text x={W - 2} y={9} textAnchor="end">
-        {Math.round(span)} steps
+      {step > 0 && <line className="kit-lr-now" x1={x(step)} x2={x(step)} y1={0} y2={PLOT} />}
+      <text x={0} y={H - 2}>
+        {fmt(lr)} at step 0
+      </text>
+      <text x={W} y={H - 2} textAnchor="end">
+        {fmt(end)} at {Math.round(span).toLocaleString()}
       </text>
     </svg>
   );
@@ -747,7 +755,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         <Setting spec={TRAIN.freeze_readout} value={spec.trainable === "freeze_readout"} onChange={(on) => set({ trainable: on ? "freeze_readout" : "all" })} />
       </Section>
 
-      <Section title="Sampling">
+      <Section title="Sampling" folded>
         <Setting spec={TRAIN.resolution} value={spec.resolution} onChange={(resolution) => set({ resolution })} />
         <Setting spec={TRAIN.sampling} value={spec.sampling} onChange={(sampling) => set({ sampling: sampling as TrainSpec["sampling"] })} />
         {spec.sampling === "scatter" && (

@@ -21,6 +21,8 @@ import { newGestureId } from "../state/store";
 
 const W = 360;
 const H = 150;
+/** Room around the box so points and handles at its edges are drawn whole. */
+const PAD = 7;
 const HANDLE_AT = { e: 0.3, c: 0.8 };
 const SEND_EVERY_MS = 40;
 const COLOUR: Record<CurveChannel, string> = {
@@ -123,7 +125,9 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
 
   /** Pointer position in the box: u across (0..1), w up (0..1), unclamped. */
   const at = (ev: { clientX: number; clientY: number }) => {
-    const r = box.current!.getBoundingClientRect();
+    const svg = box.current!.getBoundingClientRect();
+    const k = svg.width / (W + 2 * PAD); // pixels per viewBox unit
+    const r = { left: svg.left + PAD * k, top: svg.top + PAD * k, width: W * k, height: H * k };
     return {
       u: (ev.clientX - r.left) / r.width,
       w: 1 - (ev.clientY - r.top) / r.height,
@@ -260,7 +264,7 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
       <svg
         ref={box}
         className="kit-curve"
-        viewBox={`0 0 ${W} ${H}`}
+        viewBox={`${-PAD} ${-PAD} ${W + 2 * PAD} ${H + 2 * PAD}`}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
@@ -304,13 +308,6 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
                 k === "e" ? HELP.exposure : HELP.contrast,
               )}
             />
-            <text
-              x={HANDLE_AT[k] * W + (k === "e" ? 9 : -9)}
-              y={Y(f(HANDLE_AT[k])) + 15}
-              textAnchor={k === "e" ? "start" : "end"}
-            >
-              {k === "e" ? "exposure" : "contrast"}
-            </text>
           </g>
         ))}
         {sel !== null &&
@@ -366,9 +363,6 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
             {...helpAttrs("Curve point", HELP.node)}
           />
         ))}
-        <text className="kit-curve-axes" x={4} y={H - 4}>
-          in → out ↑
-        </text>
       </svg>
       <p className="hint kit-curve-hint">{curveHint(points, sel)}</p>
     </>
@@ -383,5 +377,5 @@ function curveHint(
   const p = selected !== null ? points?.[selected] : undefined;
   return p
     ? `Point: in ${Math.round(p[0] * 255)} → out ${Math.round(p[1] * 255)}. Drag its handles to shape the bend; double-click for a corner.`
-    : "Click the curve to add a point; drag it out of the box to remove it.";
+    : "Across is the input, up is the output. Click the curve to add a point; drag one out of the box to remove it. The round dots are exposure (left) and contrast (right).";
 }

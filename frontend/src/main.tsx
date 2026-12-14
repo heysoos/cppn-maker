@@ -5,6 +5,7 @@ import "./styles/kit.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./components/App";
 import { Gallery } from "./kit/Gallery";
+import { runAudit, showAudit } from "./kit/audit";
 import { connect } from "./net/socket";
 import { useApp } from "./state/store";
 import { applyTheme, savedTheme } from "./themes";
@@ -18,3 +19,7 @@ else {
   connect();
   createRoot(document.getElementById("root")!).render(<App />);
 }
+// The layout check (docs/ui-style.md): `window.cppnAudit()` in the console, or `?audit` to run it
+// a few seconds after loading and outline what it finds.
+Object.assign(window, { cppnAudit: () => runAudit().map(({ rule, what }) => ({ rule, what })) });
+if (new URLSearchParams(location.search).has("audit")) setTimeout(showAudit, 3000);

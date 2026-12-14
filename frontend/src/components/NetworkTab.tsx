@@ -19,6 +19,7 @@ import { PresetGrid } from "./PresetGrid";
 import { NetDiagram } from "./NetDiagram";
 import { ActivationGlyph, defaultAct, nextAct, ShapeRows } from "./ShapeRows";
 import { Variations } from "./Variations";
+import { FourierPicture } from "../kit/FourierPicture";
 
 type NetProps = Extract<Command, { op: "set_net" }>["props"];
 
@@ -60,7 +61,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
     if (asset && (await mayRestart())) set({ image_inputs: [...net.image_inputs, { asset: asset.id, gain: 1 }] });
   };
 
-  /** New seed, shape, inputs, zoom and latent in one undo step; anything locked stays as it is. */
+  /** New seed, shape, inputs, input scale and latent in one undo step; anything locked stays as it is. */
   const randomize = async () => {
     if (!(await mayRestart())) return;
     const locks = useApp.getState().locks;
@@ -106,6 +107,20 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         }
       >
         <NetDiagram layer={layer} onCycleAct={cycleAct} />
+        <div className="row seed-row" {...helpAttrs("Seed", "Picks the starting weights. Same seed, same picture.")}>
+          <NumberField label="Seed" value={net.seed} digits={0} onCommit={(seed) => void reseed(Math.round(seed))} />
+          <IconButton title="New random seed" onClick={() => void reseed(newSeed())}>
+            <DiceIcon />
+          </IconButton>
+          <LockButton lockKey={`${id}/seed`} what="Seed" />
+          <Button onClick={() => void randomize()} help="New seed, shape, inputs, input scale and latent. Locked settings stay as they are.">
+            <DiceIcon /> Randomize
+          </Button>
+          <Button onClick={() => setShowVariations((v) => !v)} help="Browse alternatives side by side.">
+            {showVariations ? "Hide variations" : "Variations"}
+          </Button>
+        </div>
+        {showVariations && <Variations layer={layer} mayRestart={mayRestart} />}
       </Section>
 
       <Section title="Presets">
@@ -114,6 +129,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
 
       <Section title="Inputs" actions={<LockButton lockKey={`${id}/inputs`} what="All inputs" />}>
         <InputsEditor layer={layer} setNet={set} mayRestart={mayRestart} />
+        <Setting spec={NETWORK.zoom} value={net.coord_scale} lockKey={`${id}/zoom`} onChange={(coord_scale, g) => set({ coord_scale }, g)} />
         {net.image_inputs.map((input, i) => (
           <div className="row" key={`${input.asset}-${i}`} data-link={`image:${i}`}>
             <Setting spec={NETWORK.gain} label={`Image ${i + 1}`} link={`image:${i}`} value={input.gain} onChange={(gain, g) => set({ image_inputs: net.image_inputs.map((x, j) => (j === i ? { ...x, gain } : x)) }, g)} />
@@ -135,8 +151,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
           spec={NETWORK.activation}
           value={net.activation}
           columns={2}
-          aspect={4}
-          options={NETWORK.activation.options.map((o) => ({ ...o, icon: <ActivationGlyph name={o.value === "sine" ? "sin" : "tanh"} width={60} height={26} /> }))}
+          options={NETWORK.activation.options.map((o) => ({ ...o, icon: <ActivationGlyph name={o.value === "sine" ? "sin" : "tanh"} width={48} height={20} /> }))}
           onChange={(activation) => void restart(activation === "sine" ? { activation, fourier: false } : { activation })}
         />
         {net.activation === "sine" ? (
@@ -151,6 +166,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
               <>
                 <Setting spec={NETWORK.fourier_dim} value={net.fourier_dim} onChange={(v) => void restart({ fourier_dim: Math.max(1, Math.round(v)) })} />
                 <Setting spec={NETWORK.fourier_scale} value={net.fourier_scale} onChange={(fourier_scale) => void restart({ fourier_scale })} />
+                <FourierPicture count={net.fourier_dim} scale={net.fourier_scale} seed={net.seed} reach={net.coord_scale} />
               </>
             )}
           </>
@@ -159,7 +175,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
 
       <Section title="Output" actions={<LockButton lockKey={`${id}/output`} what="Colour output" />}>
         <div data-link="out">
-          <Setting spec={NETWORK.output} value={net.output} columns={4} aspect={5 / 2} options={NETWORK.output.options.map((o) => ({ ...o, picture: outputPictures[o.value], link: "out" }))} onChange={(output) => void restart({ output })} />
+          <Setting spec={NETWORK.output} value={net.output} columns={4} options={NETWORK.output.options.map((o) => ({ ...o, picture: outputPictures[o.value], link: "out" }))} onChange={(output) => void restart({ output })} />
         </div>
         {net.output === "mono" && (
           <div className="gradient">
@@ -193,33 +209,10 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         }
       >
         <Bars values={layer.z} min={NETWORK.latent.min} max={NETWORK.latent.max} resetTo={NETWORK.latent.default} label="Latent" help="Each bar is one latent value: drag it up or down, Shift for fine, right-click to reset. Changing them morphs the picture without changing its character." link="z" onChange={setZ} />
-        <Setting spec={NETWORK.z_scale} value={net.z_scale} link="z" onChange={(z_scale, g) => set({ z_scale }, g)} />
-        <Setting spec={NETWORK.z_dim} value={net.z_dim} link="z" onChange={(v) => void restart({ z_dim: Math.max(1, Math.round(v)) })} />
+        <Setting spec={NETWORK.z_scale} value={net.z_scale} onChange={(z_scale, g) => set({ z_scale }, g)} />
+        <Setting spec={NETWORK.z_dim} value={net.z_dim} onChange={(v) => void restart({ z_dim: Math.max(1, Math.round(v)) })} />
       </Section>
 
-      <Section
-        title="Pattern"
-        actions={
-          <div className="row">
-            <Button onClick={() => void randomize()} help="New seed, shape, inputs, zoom and latent. Locked settings stay as they are.">
-              <DiceIcon /> Randomize
-            </Button>
-            <Button onClick={() => setShowVariations((v) => !v)} help="Browse alternatives side by side.">
-              {showVariations ? "Hide variations" : "Variations"}
-            </Button>
-          </div>
-        }
-      >
-        {showVariations && <Variations layer={layer} mayRestart={mayRestart} />}
-        <div className="row" {...helpAttrs("Seed", "Picks the starting weights. Same seed, same picture.")}>
-          <NumberField label="Seed" value={net.seed} digits={0} onCommit={(seed) => void reseed(Math.round(seed))} />
-          <IconButton title="New random seed" onClick={() => void reseed(newSeed())}>
-            <DiceIcon />
-          </IconButton>
-          <LockButton lockKey={`${id}/seed`} what="Seed" />
-        </div>
-        <Setting spec={NETWORK.zoom} value={net.coord_scale} lockKey={`${id}/zoom`} onChange={(coord_scale, g) => set({ coord_scale }, g)} />
-      </Section>
     </>
   );
 }

@@ -157,13 +157,13 @@ export function LayerTab({ layer }: { layer: Layer }) {
           <div className="kit-stack">
             <Setting
               spec={LAYER.hue}
-              link="col:hs"
+              link="col:h"
               value={a.hue}
               onChange={(hue, g) => set({ adjust: { hue } }, g)}
             />
             <Setting
               spec={LAYER.saturation}
-              link="col:hs"
+              link="col:s"
               value={a.saturation}
               onChange={(saturation, g) => set({ adjust: { saturation } }, g)}
             />
@@ -395,7 +395,8 @@ function HueWheel({
     <div
       ref={el}
       className="kit-wheel"
-      data-link="col:hs"
+      data-link="col:h"
+      data-link-also="col:s"
       {...helpAttrs("Hue and saturation", HELP_WHEEL)}
       onPointerDown={(ev) => {
         if (ev.button !== 0) return;

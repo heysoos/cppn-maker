@@ -35,7 +35,21 @@ in `frontend/src/kit/`; the gallery shows them all (open the app with `?kit`, e.
 7. **Fold, do not hide.** Something with many settings is a `<Card>` that folds to one line with a
    dot, a small picture, a name and its size. Rarely used settings go in a closed card or a
    `<details className="fold">`; there are no Advanced toggles.
-8. **Colours only from theme tokens** (`frontend/src/themes/`): `npm run check:theme` fails on a
+8. **Sections fold.** Every `<Section>` heading folds it (the chevron); the choice is remembered.
+   Rarely used sections start folded (`<Section folded>`). Settings that belong to an overview
+   (the seed under the network) sit under it as a plain row, not in a section of their own.
+9. **Pictures stay small.** Tile pictures and icons are `--tile-pic` tall, whatever the column
+   width. A row fills the panel's width: no fixed-width grid columns that leave a strip.
+10. **Drawings fill the width and keep text a fixed size.** Lay out charts in real pixels with
+   `useWidth()`, not a stretched `viewBox`. Text never sits on a line: labels go on their own
+   line under the drawing, or in the help bar.
+11. **Hover lights partners only.** A `link` names one thing: a part of a picture and the one
+   setting it shows. Never give a third element of the section the same link. To light a partner with another name (a layer bar and its
+   activation), add it to `data-link-also`.
+12. **Shown when it helps.** A picture that explains a few settings together (the learning-rate
+   schedule) shows while the mouse is over one of them or one is being dragged, as an overlay;
+   a picture of one setting's effect stays beside it.
+13. **Colours only from theme tokens** (`frontend/src/themes/`): `npm run check:theme` fails on a
    colour literal anywhere else. Channel colours are `--c-chan-r/g/b/a`; loss categories are
    `--c-cat-*`.
 
@@ -64,3 +78,7 @@ in `KINDS`; a new kind of comparison is one entry in `CATEGORIES` plus a token i
 - [ ] If it changes where or how much something applies: a live picture of the result.
 - [ ] If it has a part in a diagram: the same `link` on both.
 - [ ] `npx vitest run`, `npm run check:theme` and `npm run build` pass; it looks right in `?kit`.
+- [ ] `?audit` (or `cppnAudit()` in the console) finds nothing on the tab: it checks that sections
+      fold, links are not shared, rows fill the width, tile pictures stay small and no text
+      crosses a line.
+- [ ] Anything the approved mockup draws for it is drawn: see `docs/ui-mockup-parity.md`.
