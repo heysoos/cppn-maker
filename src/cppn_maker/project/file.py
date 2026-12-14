@@ -3,7 +3,8 @@
     document.json                    versioned document (deflated)
     weights/<layer_id>.safetensors   one per CPPN layer (stored)
     anchors/<layer_id>.safetensors   a layer's weights from before it was trained, where kept (stored)
-    training/<layer_id>.json         where a layer's training left off: step, loss history, optimiser settings
+    training/<layer_id>.json         where a layer's training left off: step, loss history, optimiser settings,
+                                     and the settings changed during its runs (events)
     training/<layer_id>.safetensors  the optimiser's tensors for it (stored)
     assets/<id>.<ext>                only the assets the document references (stored)
     thumb.png                        optional preview
@@ -42,7 +43,7 @@ def _pack_training(state: dict) -> tuple[dict, dict]:
             else:
                 plain.setdefault(str(index), {})[name] = value
     meta = {k: state[k] for k in ("step", "optimizer", "trainable", "history", "keep_every")}
-    return {**meta, "groups": opt["param_groups"] if opt else None, "plain": plain}, tensors
+    return {**meta, "events": state.get("events", []), "groups": opt["param_groups"] if opt else None, "plain": plain}, tensors
 
 
 def _unpack_training(meta: dict, tensors: dict) -> dict:
@@ -54,7 +55,7 @@ def _unpack_training(meta: dict, tensors: dict) -> dict:
         entries.setdefault(int(index), {})[name] = value
     # no optimiser kept: a layer set to start fresh, or one that only knows its step count
     opt = {"state": dict(sorted(entries.items())), "param_groups": meta["groups"]} if meta["groups"] is not None else None
-    return {"step": int(meta["step"]), "optimizer": meta["optimizer"], "trainable": meta["trainable"], "opt": opt, "history": meta["history"], "keep_every": int(meta["keep_every"])}
+    return {"step": int(meta["step"]), "optimizer": meta["optimizer"], "trainable": meta["trainable"], "opt": opt, "history": meta["history"], "keep_every": int(meta["keep_every"]), "events": meta.get("events", [])}
 
 
 def save_project(

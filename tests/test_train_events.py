@@ -96,3 +96,29 @@ def test_starting_over_forgets_the_events(session):
     session.apply({"op": "set_train", "id": layer, "props": {"lr": 0.002}})
     session.train_reset(layer)
     assert session.train_history(layer)["events"] == []
+
+
+def test_the_log_is_saved_with_the_project_and_read_back(session, tmp_path):
+    layer = session.doc.layers[0].id
+    session.train_start(layer)
+    session.train_run(0.05, until_step=3)
+    session.apply({"op": "set_train", "id": layer, "props": {"lr": 0.004}})
+    session.train_stop()
+    logged = session.train_history(layer)["events"]
+    path = session.save(tmp_path / "logged.cppn")
+    session.new(300, 200, 300)
+    assert session.train_history(session.doc.layers[0].id)["events"] == []
+    session.open(path)
+    assert session.train_history(layer)["events"] == logged and logged[0]["text"] == "Learning rate 0.001 → 0.004"
+
+
+def test_the_log_carries_on_when_training_resumes_after_opening(session, tmp_path):
+    layer = session.doc.layers[0].id
+    session.train_start(layer)
+    session.train_run(0.05, until_step=2)
+    session.apply({"op": "set_train", "id": layer, "props": {"lr": 0.004}})
+    session.train_stop()
+    session.open(session.save(tmp_path / "logged.cppn"))
+    session.train_start(layer)
+    session.apply({"op": "set_train", "id": layer, "props": {"lr": 0.005}})
+    assert [e["text"] for e in session.train_history(layer)["events"]] == ["Learning rate 0.001 → 0.004", "Learning rate 0.004 → 0.005"]

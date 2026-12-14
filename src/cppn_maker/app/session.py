@@ -410,6 +410,20 @@ class Session:
     def train_events_of(self, layer_id: str) -> list[dict]:
         return [{k: v for k, v in e.items() if k != "gesture"} for e in self.train_events.get(layer_id, [])]
 
+    def _stamp_events(self) -> None:
+        """Put each layer's event log in its training state, which the project file keeps."""
+        for layer in self.doc.layers:
+            state = self.ctx.nets.training(layer) if isinstance(layer, CPPNLayer) else None
+            if state is not None:
+                state["events"] = self.train_events_of(layer.id)
+
+    def _read_events(self) -> None:
+        """Take the event logs from the training states of a project just opened."""
+        for layer in self.doc.layers:
+            state = self.ctx.nets.training(layer) if isinstance(layer, CPPNLayer) else None
+            if state and state.get("events"):
+                self.train_events[layer.id] = [{**e, "gesture": None} for e in state["events"]]
+
 
     def _layer_by_id(self, layer_id: str) -> Layer | None:
         return next((l for l in self.doc.layers if l.id == layer_id), None)
@@ -996,6 +1010,7 @@ class Session:
         doc, nets, assets = load_project(Path(path), self.device, self.workdir / f"project-{self._projects_opened}")
         self.doc = doc
         self.ctx = RenderContext(self.device, assets, nets, self.ctx.chunk_px)
+        self._read_events()
         self._adopt_painted(doc)
         self.path = Path(path)
         # keep versions moving forward so keys never repeat an earlier document's
@@ -1021,6 +1036,7 @@ class Session:
         if target is None:
             raise CommandError("this project has not been saved yet; choose where to save it")
         self._keep_training()  # a run in progress is saved as far as it has got
+        self._stamp_events()
         save_project(target, self.doc, self.ctx.nets, self.ctx.assets, thumb=thumbnail(self.doc, self.ctx))
         self.path = target
         self.dirty = False
@@ -1049,6 +1065,7 @@ class Session:
         if not self.dirty or self._recovery is not None:
             return None
         self._keep_training()
+        self._stamp_events()
         save_project(self._recovery_file, self.doc, self.ctx.nets, self.ctx.assets)
         meta = {
             "name": self.path.name if self.path else "Untitled",
