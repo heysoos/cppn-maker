@@ -13,12 +13,16 @@ import torch
 
 from ..document.model import CPPNLayer, Document, Objective
 from ..composite.compositor import composite_region
-from ..net.coords import canvas_region, pixel_size, region_grid, to_layer_space
+from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import CPPNNet
 from ..render.layer import RenderContext, build_inputs, render_mask, to_rgba
 from . import losses as L
+from . import sampling as S
 
 MAX_HISTORY = 2000
+MAX_TARGETS = 24  # pictures to compare against, kept between steps
+COVERED = 1e-3  # a target or mask counts as present above this
+ATLAS = 1024  # long side of the picture scattered points read their target from
 
 
 def _on_cpu(value):
@@ -51,6 +55,8 @@ class Trainer:
         self._vgg = None
         self._slice: dict = {}  # what the current slice trains on: document, layer, grid
         self._grid: tuple | None = None  # (key, layer-space coords, network inputs), kept while the key holds
+        self._focus: tuple | None = None  # (key, (region, crop)): the grid fitted to the targets' area
+        self._cloud: tuple | None = None  # (key, what scattered points are drawn from and compared with)
         self.start_step = 0  # the step this run began at: a step limit counts from here
         self._resume = resume
         if resume is not None:
@@ -125,7 +131,7 @@ class Trainer:
                 raise ValueError("there is nothing to train toward: mark a layer as a target (the target icon in the layer list) and make sure it is visible")
             return image
         if o.source == "vignette":
-            return L.vignette(width, height, o.size, o.softness, ctx.device)
+            return self._part(lambda w, h: L.vignette(w, h, o.size, o.softness, ctx.device), width, height)
         if o.source == "layer":
             other = next((l for l in s["doc"].layers if l.id == o.layer), None)
             if other is None:
@@ -140,8 +146,57 @@ class Trainer:
             original.load_state_dict(ctx.nets.ensure_anchor(layer))
             original.to(ctx.device)
             z = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
-            return to_rgba(original(build_inputs(layer.net, s["flat"], ctx, s["aspect"], s["px"]), z), layer.net).reshape(height, width, 4)
-        return L.fit_target(ctx.assets, o.asset, width, height, o.fit, ctx.device)
+            return to_rgba(original(build_inputs(layer.net, self._flat(), ctx, s["aspect"], s["px"]), z), layer.net).reshape(height, width, 4)
+        return self._part(lambda w, h: L.fit_target(ctx.assets, o.asset, w, h, o.fit, ctx.device), width, height)
+
+    def _part(self, make, width: int, height: int) -> torch.Tensor:
+        """A picture made for the whole canvas (`make(width, height)`), for the slice's grid: all
+        of it, or the part a fitted grid covers, cut from the whole canvas at that grid's scale."""
+        crop = self._slice["crop"]
+        if crop is None:
+            return make(width, height)
+        wv, hv, x0, y0 = crop
+        return make(wv, hv)[y0 : y0 + height, x0 : x0 + width].clone()
+
+    def _flat(self) -> torch.Tensor:
+        """The slice's grid in the layer's own space, (N, 2)."""
+        s = self._slice
+        if s["flat"] is None:
+            s["flat"] = to_layer_space(region_grid(s["region"], self.ctx.device), s["layer"].transform).reshape(-1, 2)
+        return s["flat"]
+
+    def _look(self, doc: Document, layer: CPPNLayer, region: Region, crop, keys: dict, flat=None) -> None:
+        """Point the trainer at a grid: targets and sources are worked out for this one."""
+        canvas = doc.canvas
+        self._slice = {"doc": doc, "layer": layer, "region": region, "crop": crop, "flat": flat, "aspect": canvas.width_px / canvas.height_px, "px": pixel_size(region) / layer.transform.scale, "keys": keys}
+
+    def _asked(self, o: Objective, width: int, height: int) -> torch.Tensor | None:
+        """(H, W) bool: where on the slice's grid a picture objective asks for something. None
+        when it asks for the layer's transparency everywhere."""
+        chosen = [c for c in (o.channels or "rgba") if c != "a" or self._slice["layer"].net.output == "rgba"]
+        if "a" in chosen and o.outside != "free":
+            return None
+        return self._target(o, width, height)[..., 3] > COVERED
+
+    def _situation(self, layer: CPPNLayer, spec, objectives: list[Objective]) -> tuple:
+        """Changes when where the objectives ask for something might."""
+        told = json.dumps([[dataclasses.asdict(o) for o in objectives], dataclasses.asdict(layer.transform), dataclasses.asdict(layer.mask) if layer.mask else None, spec.mask_aware, spec.emphasis, layer.net.output], sort_keys=True, default=str)
+        return (told, tuple(self._slice["keys"].setdefault(o.id, self._source_key(o)) for o in objectives))
+
+    def _fitted(self, doc: Document, layer: CPPNLayer, spec, objectives: list[Objective], whole: Region, keys: dict, width: int, height: int, max_zoom: float = S.MAX_ZOOM):
+        """The grid of about `width` x `height` pixels fitted to the part of the canvas the picture
+        objectives ask about, and its crop (see sampling.focus). `whole` is the even training grid."""
+        canvas, ctx = doc.canvas, self.ctx
+        self._look(doc, layer, whole, None, keys)
+        cover = torch.zeros(whole.height, whole.width, dtype=torch.bool, device=ctx.device)
+        for o in objectives:
+            if o.outside == "fade" and "a" in (o.channels or "rgba") and layer.net.output == "rgba":
+                return canvas_region(canvas, width, height), None  # a fade is measured from the whole outline
+            asked = self._asked(o, whole.width, whole.height)
+            cover |= True if asked is None else asked
+        if spec.mask_aware and layer.mask is not None:
+            cover &= render_mask(layer, canvas, whole, ctx) > COVERED
+        return S.focus(canvas, cover, width, height, max_zoom)
 
     def aim(self, doc: Document, layer: CPPNLayer, o: Objective, width: int, height: int) -> torch.Tensor:
         """(H, W, 4): what a picture objective trains `layer` toward at this size. The target's
@@ -152,7 +207,7 @@ class Trainer:
         region = canvas_region(canvas, width, height)
         flat = to_layer_space(region_grid(region, device), layer.transform).reshape(-1, 2)
         px = pixel_size(region) / layer.transform.scale
-        self._slice = {"doc": doc, "layer": layer, "region": region, "flat": flat, "aspect": canvas.width_px / canvas.height_px, "px": px, "keys": {}}
+        self._slice = {"doc": doc, "layer": layer, "region": region, "crop": None, "flat": flat, "aspect": canvas.width_px / canvas.height_px, "px": px, "keys": {}}
         with torch.no_grad():
             target = self._target(o, width, height)
         colours = torch.where(target[..., 3:4] > 0, target[..., :3], torch.full_like(target[..., :3], 0.5))
@@ -171,8 +226,10 @@ class Trainer:
             key = (o.kind, o.beta)
         else:
             fade = (o.feather, o.edge) if o.kind == "image" and o.outside == "fade" else None
-            key = (o.kind, o.source, self._slice["keys"].setdefault(o.id, self._source_key(o)), width, height, fade)
+            key = (o.kind, o.source, self._slice["keys"].setdefault(o.id, self._source_key(o)), self._slice["region"], fade)
         if key not in self._targets:
+            if len(self._targets) >= MAX_TARGETS:  # a long session of moving things about: start over
+                self._targets.clear()
             device = self.ctx.device
             if o.kind == "spectral" and o.spectrum == "slope":
                 value = L.slope_spectrum(o.beta, device=device)
@@ -199,12 +256,38 @@ class Trainer:
             self._targets[key] = value
         return self._targets[key]
 
-    def _loss(self, o: Objective, rgba: torch.Tensor, weight, net) -> torch.Tensor:
+    def _gather(self, doc: Document, layer: CPPNLayer, spec, objectives: list[Objective], whole: Region, keys: dict) -> dict:
+        """What scattered points are drawn from and compared with: over the part of the canvas
+        these objectives ask about, a closer picture of each one's target, and how likely a point
+        is to land on each of its pixels."""
+        canvas, ctx = doc.canvas, self.ctx
+        k = max(ATLAS, spec.resolution) / max(whole.width, whole.height)
+        width, height = round(whole.width * k), round(whole.height * k)
+        region, crop = self._fitted(doc, layer, spec, objectives, whole, keys, width, height, max_zoom=4.0)
+        self._look(doc, layer, region, crop, keys)
+        shown = render_mask(layer, canvas, region, ctx) if spec.mask_aware and layer.mask is not None else None
+        planes, density = [], torch.zeros(region.height, region.width, device=ctx.device)
+        for o in objectives:
+            target = self._target(o, region.width, region.height)
+            asked = self._asked(o, region.width, region.height)
+            cover = torch.ones_like(density) if asked is None else asked.to(density.dtype)
+            if shown is not None:
+                cover = cover * (shown > COVERED)
+            seen = torch.cat([target[..., :3] * target[..., 3:4], target[..., 4:5]], dim=-1)  # colours where there are any, and the transparency aimed at
+            density += o.weight * S.density(cover, S.detail(seen), spec.emphasis)
+            planes.append(target)
+        if shown is not None:
+            planes.append(shown.unsqueeze(-1))
+        return {"region": region, "px": pixel_size(region) / layer.transform.scale, "density": density, "planes": torch.cat(planes, dim=-1), "masked": shown is not None}
+
+    def _loss(self, o: Objective, rgba: torch.Tensor, weight, net, target=None) -> torch.Tensor:
+        """`target` is given when the pixels are scattered points and not the slice's grid."""
         if o.kind == "anchor":
             return L.weight_distance(net, self._original_weights())
         rgb = rgba[..., :3]
         h, w = rgb.shape[:2]
-        target = self._target(o, w, h)
+        if target is None:
+            target = self._target(o, w, h)
         if o.kind == "image":
             # Each output the objective names is trained toward the target; a layer without
             # transparency has only its colours. All of them is the default.
@@ -254,16 +337,36 @@ class Trainer:
         aspect = canvas.width_px / canvas.height_px
         width = spec.resolution if aspect >= 1 else max(8, round(spec.resolution * aspect))
         height = spec.resolution if aspect < 1 else max(8, round(spec.resolution / aspect))
-        region = canvas_region(canvas, width, height)
-        px = pixel_size(region) / layer.transform.scale
+        whole = canvas_region(canvas, width, height)  # the even grid over the whole canvas
+        pictures = [o for o in objectives if o.kind == "image"]
+        scattered = [o for o in pictures if spec.sampling == "scatter" and pointwise(o)]
+        on_grid = [o for o in objectives if o not in scattered]
         started = time.perf_counter()
         try:
             net = ctx.nets.get(layer)
             ctx.nets.ensure_anchor(layer)  # the original is whatever the layer was when training first began
             opt = self._optimizer(net, spec)
+            keys: dict = {}  # what each objective's source looks like now, worked out once a slice
+            region, crop = whole, None
+            if spec.sampling == "area" and pictures:
+                with torch.no_grad():
+                    self._look(doc, layer, whole, None, keys)
+                    situation = ("area", self._situation(layer, spec, pictures), whole)
+                    if self._focus is None or self._focus[0] != situation:
+                        self._focus = (situation, self._fitted(doc, layer, spec, pictures, whole, keys, width, height))
+                    region, crop = self._focus[1]
+            cloud = None
+            if scattered:
+                with torch.no_grad():
+                    self._look(doc, layer, whole, None, keys)
+                    situation = ("scatter", self._situation(layer, spec, scattered), whole)
+                    if self._cloud is None or self._cloud[0] != situation:
+                        self._cloud = (situation, self._gather(doc, layer, spec, scattered, whole, keys))
+                    cloud = self._cloud[1]
+            px = pixel_size(region) / layer.transform.scale
             # The grid and the network's inputs depend only on the layer's placement, its inputs and
-            # the training size, so they are built once and kept until one of those changes.
-            grid_key = (json.dumps([dataclasses.asdict(layer.net), dataclasses.asdict(layer.transform)], sort_keys=True, default=str), width, height, aspect)
+            # the grid itself, so they are built once and kept until one of those changes.
+            grid_key = (json.dumps([dataclasses.asdict(layer.net), dataclasses.asdict(layer.transform)], sort_keys=True, default=str), region, aspect)
             if self._grid is None or self._grid[0] != grid_key:
                 flat = to_layer_space(region_grid(region, ctx.device), layer.transform).reshape(-1, 2)
                 with torch.no_grad():
@@ -274,19 +377,33 @@ class Trainer:
                 with torch.no_grad():
                     fixed = build_inputs(layer.net, flat, ctx, aspect, px)
                 self._grid = (grid_key, flat, fixed)
-            self._slice = {"doc": doc, "layer": layer, "region": region, "flat": flat, "aspect": aspect, "px": px, "keys": {}}
+            self._look(doc, layer, region, crop, keys, flat)
             z0 = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
             with torch.no_grad():
                 weight = render_mask(layer, canvas, region, ctx) if spec.mask_aware else None
+            draws_a_picture = any(o.kind != "anchor" for o in on_grid)
 
             while True:
                 z = z0 + spec.z_noise * torch.randn_like(z0) if spec.z_noise > 0 else z0
-                if spec.coord_noise > 0:
-                    inputs = build_inputs(layer.net, flat + spec.coord_noise * px * torch.randn_like(flat), ctx, aspect, px)
-                else:
-                    inputs = fixed
-                rgba = to_rgba(net(inputs, z), layer.net).reshape(height, width, 4)
-                values = {o.id: self._loss(o, rgba, weight, net) for o in objectives}
+                values = {}
+                if cloud is not None:
+                    # points drawn afresh every step, each compared with the target at its own place
+                    points = S.draw(cloud["density"], spec.points or width * height)
+                    lxy = to_layer_space(S.to_document(cloud["region"], points), layer.transform)
+                    out = to_rgba(net(build_inputs(layer.net, lxy, ctx, aspect, cloud["px"]), z), layer.net).unsqueeze(1)
+                    there = S.read(cloud["planes"], points).unsqueeze(1)
+                    shown = there[..., -1] if cloud["masked"] else None
+                    for i, o in enumerate(scattered):
+                        values[o.id] = self._loss(o, out, shown, net, target=there[..., 5 * i : 5 * i + 5])
+                rgba = None
+                if draws_a_picture:
+                    if spec.coord_noise > 0:
+                        inputs = build_inputs(layer.net, flat + spec.coord_noise * px * torch.randn_like(flat), ctx, aspect, px)
+                    else:
+                        inputs = fixed
+                    rgba = to_rgba(net(inputs, z), layer.net).reshape(region.height, region.width, 4)
+                for o in on_grid:
+                    values[o.id] = self._loss(o, rgba, weight, net)
                 total = sum(o.weight * values[o.id] for o in objectives)
                 if not math.isfinite(total.item()):
                     self._stop("The loss stopped being a number. Try a lower learning rate.")
@@ -343,6 +460,12 @@ class Trainer:
             "losses": self.last,
             "message": self.message,
         }
+
+
+def pointwise(o: Objective) -> bool:
+    """Whether an objective compares pixel with pixel, so that it can be trained on scattered
+    points. The others compare whole pictures and keep the even grid."""
+    return o.kind == "image" and o.metric != "ssim" and o.detail >= 1.0
 
 
 def spec_defaults() -> dict:

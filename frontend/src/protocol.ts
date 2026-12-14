@@ -107,6 +107,12 @@ export type TrainSpec = {
   freeze_fraction: number;
   scope: "layer" | "composite";
   mask_aware: boolean;
+  /** Where a step looks: an even grid over the canvas, that grid fitted to the targets' area, or points scattered toward their detail. */
+  sampling: "grid" | "area" | "scatter";
+  /** scatter: 0 spreads the points evenly, 1 follows the targets' detail. */
+  emphasis: number;
+  /** scatter: points per step; 0 = as many as the even grid has. */
+  points: number;
   max_steps: number;
   preview_every: number;
   snapshot_every: number;
@@ -127,6 +133,9 @@ export const DEFAULT_TRAIN: TrainSpec = {
   freeze_fraction: 0,
   scope: "layer",
   mask_aware: false,
+  sampling: "grid",
+  emphasis: 0.5,
+  points: 0,
   max_steps: 0,
   preview_every: 20,
   snapshot_every: 250,

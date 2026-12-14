@@ -749,6 +749,13 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
 
       <Section title="Sampling">
         <Setting spec={TRAIN.resolution} value={spec.resolution} onChange={(resolution) => set({ resolution })} />
+        <Setting spec={TRAIN.sampling} value={spec.sampling} onChange={(sampling) => set({ sampling: sampling as TrainSpec["sampling"] })} />
+        {spec.sampling === "scatter" && (
+          <>
+            <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
+            <Setting spec={TRAIN.points} value={spec.points} onChange={(points) => set({ points })} />
+          </>
+        )}
         <Setting spec={TRAIN.z_noise} value={spec.z_noise} onChange={(z_noise, g) => set({ z_noise }, g)} />
         <Setting spec={TRAIN.coord_noise} value={spec.coord_noise} onChange={(coord_noise, g) => set({ coord_noise }, g)} />
         <Setting spec={TRAIN.mask_aware} value={spec.mask_aware} onChange={(mask_aware) => set({ mask_aware })} />

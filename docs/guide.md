@@ -47,6 +47,7 @@ Every value is a one-line meter.
 - A layer whose output is RGBA becomes opaque where its target is. **Outside target** sets what its alpha is trained to elsewhere: Ignore (unconstrained), Transparent, or Feathered (a fade around the target's outline, with a width and an edge shift). A vignette trains transparency to fade out toward the canvas edges.
 - **Keep the original**: hold on to the layer's look from before training, by style, by weights, or both.
   Update replaces the kept original with the layer as it is now.
+- **Look at** (under Sampling) chooses where a step compares the layer with its targets. Whole canvas is an even grid and the default. Target area fits that grid to the part the image goals cover, so a cut-out is seen more closely. Scattered draws new points every step where the goals ask for something, so the layer also learns the target between the grid's pixels; Emphasis on detail sends more points to edges and texture, and Points per step trades speed against a noisier loss. Goals that compare whole pictures (structure, style, spectrum, layout) always use the grid.
 - Settings can be changed while training runs. Each run is one undo step.
 - Training carries on where it stopped: the optimiser, the learning-rate schedule and the chart are kept with the layer, in duplicates and pasted copies, and in the saved project. **Start fresh** forgets them.
 

@@ -53,6 +53,35 @@ export const TRAIN = {
     default: 256,
     options: [64, 128, 256, 384, 512].map((v) => ({ value: v, label: String(v) })),
   }),
+  sampling: choice({
+    label: "Look at",
+    help: "Which places a training step compares with the target. Whole canvas is an even grid over everything. Target area fits that grid to the part of the canvas the targets cover, so the same pixels see it more closely. Scattered draws new points every step, so the layer learns the target between the grid's pixels too.",
+    default: "grid",
+    options: [
+      { value: "grid", label: "Whole canvas", help: "An even grid over the whole canvas, the same every step." },
+      { value: "area", label: "Target area", help: "The same grid, fitted to the part of the canvas the image goals cover. A goal that trains transparency everywhere keeps the whole canvas." },
+      { value: "scatter", label: "Scattered", help: "New points every step, only where the image goals ask for something, each compared with the target at its own place. Goals that compare whole pictures (structure, style, spectrum, layout) keep the grid." },
+    ],
+  }),
+  emphasis: amount({
+    label: "Emphasis on detail",
+    help: "Where the scattered points go. 0 spreads them evenly over the target; higher sends more of them to its edges and textures and fewer to its flat parts, which are then matched less exactly.",
+    min: 0,
+    max: 1,
+    default: 0.5,
+  }),
+  points: choice<number>({
+    label: "Points per step",
+    help: "How many scattered points each step uses. Fewer makes steps faster and the loss noisier; more does the opposite. Grid uses as many as the even grid has at this resolution.",
+    default: 0,
+    options: [
+      { value: 0, label: "Grid" },
+      { value: 4096, label: "4k" },
+      { value: 16384, label: "16k" },
+      { value: 65536, label: "65k" },
+      { value: 262144, label: "262k" },
+    ],
+  }),
   z_noise: amount({
     label: "Latent noise",
     help: "Shakes the latent inputs a little each step, so the picture holds up when you move the latent sliders later.",
