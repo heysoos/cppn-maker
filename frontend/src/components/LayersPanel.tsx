@@ -6,8 +6,9 @@ import { placeMenu } from "../place";
 import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
 import { newGestureId, useApp } from "../state/store";
+import { liveRun, trainingMark } from "../training";
 import { IconButton, pretty, Segmented, Select } from "./controls";
-import { BrushIcon, CopyIcon, EyeIcon, FillIcon, ImageIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
+import { BrushIcon, CopyIcon, EyeIcon, FillIcon, ImageIcon, StopIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
 
 const THUMB = 40;
 let thumbReq = 1_000_000;
@@ -145,6 +146,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
   const setTool = useApp((s) => s.setTool);
   const setBrush = useApp((s) => s.setBrush);
   const maskShown = useApp((s) => s.maskView === layer.id);
+  const training = useApp((s) => trainingMark(s.training, layer.id));
   const maskKey = useApp((s) => s.maskKeys[layer.id]);
   const setMaskView = useApp((s) => s.setMaskView);
   const [renaming, setRenaming] = useState(false);
@@ -161,6 +163,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       data-hidden={!layer.visible || undefined}
       data-target={layer.target || undefined}
       data-kind={kind}
+      data-training={training || undefined}
       data-clip={layer.clip || undefined}
       title={layer.clip ? "Clipped to the layer below: it shows only where that layer does. Alt-click to release it." : "Right-click for masks and paint layers. Alt-click clips this layer to the one below, so it shows only where that layer does."}
       onClick={(e) => {
@@ -233,6 +236,11 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
           <span className="layer-kind" data-kind={kind}>
             {KIND_LABEL[kind]}
           </span>
+          {training && (
+            <span className="layer-training" data-state={training} title={training === "running" ? "This layer is training" : "This layer's training is paused"}>
+              {training === "running" ? "Training" : "Paused"}
+            </span>
+          )}
           {layer.clip ? " ↳ clipped ·" : ""} {pretty(layer.blend)}, {Math.round(layer.opacity * 100)}%
         </span>
       </div>
@@ -260,6 +268,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
 
 export function LayersPanel() {
   const doc = useApp((s) => s.doc);
+  const training = useApp((s) => liveRun(s.training));
   const selectedId = useApp((s) => s.selectedId);
   const sendCmd = useApp((s) => s.sendCmd);
   const blendModes = useApp((s) => s.blendModes);
@@ -280,6 +289,11 @@ export function LayersPanel() {
       <header className="panel-head">
         <h2>Layers</h2>
         <div className="panel-actions">
+          {training && (
+            <button type="button" className="button stop-training" onClick={() => send({ type: "train", action: "stop" })} title="Stop all training. The layer keeps what it has learned and can carry on later.">
+              <StopIcon /> Stop training
+            </button>
+          )}
           <IconButton title="Add a CPPN layer" onClick={() => sendCmd({ op: "add_cppn" })}>
             <PlusIcon />
           </IconButton>

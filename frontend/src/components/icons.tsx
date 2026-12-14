@@ -55,6 +55,11 @@ export const FillIcon = () => (
     <path d="M2.700 3.500v9" />
   </Icon>
 );
+export const StopIcon = () => (
+  <Icon>
+    <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" />
+  </Icon>
+);
 export const CopyIcon = () => (
   <Icon>
     <rect x="5.500" y="5.500" width="8" height="8" rx="1" />
