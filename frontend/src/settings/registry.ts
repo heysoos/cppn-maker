@@ -3,5 +3,6 @@
 import { LAYER } from "./layer";
 import { NETWORK } from "./network";
 import type { SettingSpec } from "./spec";
+import { TRAIN } from "./train";
 
-export const ALL_SETTINGS: Record<string, Record<string, SettingSpec>> = { network: NETWORK, layer: LAYER };
+export const ALL_SETTINGS: Record<string, Record<string, SettingSpec>> = { network: NETWORK, layer: LAYER, train: TRAIN };

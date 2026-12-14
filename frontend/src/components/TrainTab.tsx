@@ -9,7 +9,8 @@ import { toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
 import { TrashIcon } from "./icons";
-import { CheckedPicture, FadeProfile } from "../kit";
+import { CheckedPicture, FadeProfile, Setting } from "../kit";
+import { TRAIN } from "../settings/train";
 
 const KIND_LABEL: Record<Objective["kind"], string> = { image: "Match an image", style: "Match a style", spectral: "Match a spectrum", text: "Match a description", anchor: "Stay near the original weights" };
 
@@ -738,7 +739,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         <Segmented label="Resolution" resetTo={DEFAULT_TRAIN.resolution} value={spec.resolution} options={[64, 128, 256, 384, 512].map((v) => ({ value: v, label: String(v) }))} onChange={(resolution) => set({ resolution })} />
         <Slider label="Latent noise" resetTo={0} value={spec.z_noise} min={0} max={1} onChange={(z_noise, g) => set({ z_noise }, g)} />
         <Slider label="Position noise" resetTo={0} value={spec.coord_noise} min={0} max={2} suffix=" px" onChange={(coord_noise, g) => set({ coord_noise }, g)} />
-        <Toggle label="Only count pixels the mask shows" checked={spec.mask_aware} onChange={(mask_aware) => set({ mask_aware })} />
+        <Setting spec={TRAIN.mask_aware} value={spec.mask_aware} onChange={(mask_aware) => set({ mask_aware })} />
         <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
         <NumberField label="Repaint every" resetTo={DEFAULT_TRAIN.preview_every} value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
         <p className="hint">"Stop after 0" trains until you stop it. A higher resolution learns finer detail and takes longer per step.</p>

@@ -52,3 +52,12 @@ describe("training goals", () => {
     }
   });
 });
+
+describe("training settings", () => {
+  it("say the mask toggle is about this layer's own mask, not the target's transparency", () => {
+    const spec = ALL_SETTINGS.train?.mask_aware;
+    expect(spec?.kind).toBe("flag");
+    expect(spec?.label).toMatch(/layer's mask/);
+    expect(spec?.help).toMatch(/No effect without a mask/);
+  });
+});
