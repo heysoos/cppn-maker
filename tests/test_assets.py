@@ -228,3 +228,50 @@ def test_building_a_mip_level_does_not_balloon_memory(tmp_path):
     tracemalloc.stop()
     assert level1.shape == (1024, 1024, 4)
     assert peak <= 48 * 2**20  # was about 300 MiB when the whole image was converted to float64 at once
+
+
+def _halved_the_slow_way(arr):
+    """Each 2x2 block averaged (alpha-weighted colour), odd edges repeated: what a mip level must hold."""
+    h, w = arr.shape[:2]
+    a = np.pad(arr.astype(np.float64), ((0, h % 2), (0, w % 2), (0, 0)), mode="edge")
+    blocks = a.reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2, 4)
+    alpha = blocks[..., 3:4]
+    total = alpha.sum(axis=(1, 3))
+    rgb = np.where(total > 0, (blocks[..., :3] * alpha).sum(axis=(1, 3)) / np.maximum(total, 1e-12), blocks[..., :3].mean(axis=(1, 3)))
+    return np.concatenate([rgb, total / 4], axis=2)
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+@pytest.mark.parametrize("opaque", [True, False])
+def test_a_mip_level_averages_each_block_whatever_the_size_or_depth(dtype, opaque):
+    from cppn_maker.assets.store import _halve
+
+    rng = np.random.default_rng(3)
+    full = np.iinfo(dtype).max
+    arr = rng.integers(0, full, (131, 77, 4), dtype=dtype, endpoint=True)  # odd sides, and more rows than one strip
+    arr[..., 3] = full if opaque else arr[..., 3]
+    arr[:40, :40, 3] = full if opaque else 0  # a fully transparent patch keeps the plain average of its colours
+    out = _halve(arr)
+    assert out.shape == (66, 39, 4) and out.dtype == dtype
+    assert np.abs(out.astype(np.float64) - _halved_the_slow_way(arr)).max() <= 1.0
+
+
+def test_a_painted_mask_is_scaled_down_quickly():
+    """Every brush stroke makes a new mask, whose smaller copies are built before it is shown again."""
+    import time
+
+    from cppn_maker.assets.store import _halve
+
+    mask = np.full((1365, 2048, 4), 255, np.uint8)
+    mask[400:900, 300:1500, :3] = 0
+
+    def best(fn):
+        times = []
+        for _ in range(3):
+            start = time.perf_counter()
+            fn()
+            times.append(time.perf_counter() - start)
+        return min(times)
+
+    yardstick = best(lambda: mask.astype(np.float32))  # one pass over the raster, on this machine, right now
+    assert best(lambda: _halve(mask)) < 10 * yardstick

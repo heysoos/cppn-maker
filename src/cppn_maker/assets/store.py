@@ -130,17 +130,22 @@ def _halve(arr: np.ndarray) -> np.ndarray:
     rows = 64
     for o0 in range(0, oh, rows):
         o1 = min(oh, o0 + rows)
-        strip = arr[o0 * fy : o1 * fy].astype(np.float32) / full
+        strip = arr[o0 * fy : o1 * fy]
         pad_h, pad_w = (o1 - o0) * fy - strip.shape[0], ow * fx - w
         if pad_h or pad_w:
             strip = np.pad(strip, ((0, pad_h), (0, pad_w), (0, 0)), mode="edge")
-        blocks = strip.reshape(o1 - o0, fy, ow, fx, 4)
-        alpha = blocks[..., 3:4]
-        alpha_mean = alpha.mean(axis=(1, 3))
-        weighted = (blocks[..., :3] * alpha).mean(axis=(1, 3))
-        plain = blocks[..., :3].mean(axis=(1, 3))
-        rgb = np.where(alpha_mean > 0, weighted / np.maximum(alpha_mean, 1e-12), plain)
-        out[o0:o1] = np.rint(np.concatenate([rgb, alpha_mean], axis=2) * full).astype(arr.dtype)
+        # the pixels of each block, as one slice per position in the block: adding slices is many
+        # times faster than averaging over the block axes of a reshaped array
+        parts = [strip[i::fy, j::fx].astype(np.float32) for i in range(fy) for j in range(fx)]
+        alpha_sum = sum(part[..., 3] for part in parts)
+        plain = sum(part[..., :3] for part in parts) / len(parts)
+        if float(alpha_sum.min()) >= full * len(parts):  # opaque, as every painted mask is: a plain average
+            rgb = plain
+        else:
+            weighted = sum(part[..., :3] * part[..., 3:4] for part in parts)
+            rgb = np.where(alpha_sum[..., None] > 0, weighted / np.maximum(alpha_sum[..., None], 1e-12), plain)
+        out[o0:o1, :, :3] = np.rint(rgb)
+        out[o0:o1, :, 3] = np.rint(alpha_sum / len(parts))
     return out
 
 
