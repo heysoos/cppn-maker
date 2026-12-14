@@ -10,6 +10,7 @@ import { CanvasSizeDialog, ConfirmDialog, ExportDialog, NewDocDialog, RecoveryDi
 import { BrushBar } from "./BrushBar";
 import { BrushIcon, FitIcon, HandIcon, MoveIcon, RotateIcon, ScaleIcon } from "./icons";
 import { LayersPanel } from "./LayersPanel";
+import { HoverScope } from "../kit/HoverScope";
 import { LayerTab } from "./LayerTab";
 import { NetworkTab } from "./NetworkTab";
 import { TopBar } from "./TopBar";
@@ -126,9 +127,9 @@ function Properties() {
           {count} layers selected. Showing {layer.name}; what you change applies to all of them.
         </p>
       )}
-      <div className="tab-body" key={layer.id}>
+      <HoverScope key={layer.id} bodyClass="tab-body">
         {layer.kind === "cppn" && shown === "network" ? <NetworkTab layer={layer} /> : layer.kind === "cppn" && shown === "train" ? <TrainTab layer={layer} /> : <LayerTab layer={layer} />}
-      </div>
+      </HoverScope>
     </div>
   );
 }

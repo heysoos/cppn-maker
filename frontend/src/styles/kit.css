@@ -1,0 +1,323 @@
+/* The UI kit (src/kit). Colours only through theme tokens; sizes through tokens.css. */
+
+/* ------------------------------------------------------------ panel and help bar */
+.hover-scope {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.hover-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.help-bar {
+  flex: none;
+  height: 52px;
+  padding: 6px var(--s-3);
+  overflow: hidden;
+  border-top: 1px solid var(--c-line);
+  background: var(--c-bench-2);
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+  line-height: 1.4;
+}
+
+.help-bar b {
+  color: var(--c-ink);
+  font-weight: var(--fw-strong);
+}
+
+/* Anything linked to what is under the mouse. */
+.meter-row[data-lit],
+.kit-card[data-lit],
+.kit-chips > [data-lit],
+.kit-tiles > [data-lit] {
+  box-shadow: inset 0 0 0 1px var(--c-accent);
+}
+
+svg [data-lit] {
+  --lit: var(--c-accent);
+}
+
+/* ------------------------------------------------------------ label above */
+.kit-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 5px;
+}
+
+.kit-label {
+  display: flex;
+  justify-content: space-between;
+  color: var(--c-ink-faint);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.kit-label span {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* ------------------------------------------------------------ chips and tiles */
+.kit-chips {
+  display: flex;
+  gap: 4px;
+}
+
+.kit-chips > button,
+.kit-tiles > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  background: var(--c-field);
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+}
+
+.kit-chips > button {
+  flex: 1;
+  justify-content: center;
+  height: var(--row);
+  padding: 0 6px;
+}
+
+.kit-chips > button:has(.kit-picture) {
+  justify-content: flex-start;
+  padding-left: 2px;
+}
+
+.kit-tiles {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 4px;
+}
+
+.kit-tiles > button {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  padding: 3px 3px 2px;
+  text-align: center;
+}
+
+.kit-chips > button:hover,
+.kit-tiles > button:hover {
+  color: var(--c-ink);
+}
+
+.kit-chips > button[aria-selected="true"],
+.kit-tiles > button[aria-selected="true"] {
+  border-color: var(--c-accent);
+  background: var(--c-accent-soft);
+  color: var(--c-ink);
+}
+
+.kit-swatch {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 2px;
+}
+
+.kit-picture {
+  flex: none;
+  border-radius: 2px;
+}
+
+.kit-chips .kit-picture {
+  width: 30px;
+  height: 20px;
+}
+
+.kit-tiles .kit-picture,
+.kit-tiles .kit-icon {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: var(--aspect);
+  border-radius: 2px;
+  background-color: var(--c-well);
+}
+
+.kit-chips .kit-icon {
+  display: inline-grid;
+  place-items: center;
+}
+
+[data-dim] .kit-picture,
+[data-dim] .kit-swatch {
+  opacity: 0.35;
+  filter: grayscale(0.6);
+}
+
+.kit-chips span,
+.kit-tiles span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------------------ cards */
+.kit-card {
+  margin: 4px 0;
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-2);
+  background: var(--c-bench);
+}
+
+.kit-card[data-lit] {
+  border-color: var(--c-accent);
+  box-shadow: none;
+}
+
+.kit-card[data-off] .kit-card-head > :not(.kit-card-actions) {
+  opacity: 0.5;
+}
+
+.kit-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 4px 0 6px;
+  cursor: default;
+}
+
+.kit-chev {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  fill: none;
+  stroke: var(--c-ink-faint);
+  stroke-width: 1.4;
+  transition: transform 0.1s;
+}
+
+.kit-card[data-open] .kit-chev {
+  transform: rotate(90deg);
+}
+
+.kit-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+}
+
+.kit-thumb {
+  width: 30px;
+  height: 20px;
+  flex: none;
+  border: 1px solid var(--c-line-soft);
+  border-radius: 2px;
+  background-size: cover !important;
+  background-position: center !important;
+}
+
+.kit-card-title {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--fw-strong);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.kit-minibar {
+  width: 48px;
+  height: 5px;
+  flex: none;
+  margin-left: auto;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--c-field);
+}
+
+.kit-minibar i {
+  display: block;
+  height: 100%;
+  background: var(--c-accent);
+  opacity: 0.65;
+}
+
+.kit-card-value {
+  width: 34px;
+  flex: none;
+  color: var(--c-ink-dim);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.kit-card-actions {
+  display: inline-flex;
+  flex: none;
+}
+
+.kit-minibar ~ .kit-card-actions,
+.kit-card-value ~ .kit-card-actions {
+  margin-left: 0;
+}
+
+.kit-card-title ~ .kit-card-actions:not(.kit-minibar ~ *) {
+  margin-left: auto;
+}
+
+.kit-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0 10px 10px;
+}
+
+/* ------------------------------------------------------------ small icons */
+.kit-anchor {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  color: var(--c-ink-dim);
+}
+
+.kit-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  margin: 2px 0 4px;
+  color: var(--c-ink-dim);
+  font-size: 10.5px;
+}
+
+.kit-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kit-legend b {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+/* ------------------------------------------------------------ gallery (?kit) */
+.kit-gallery {
+  height: 100vh;
+  display: flex;
+  justify-content: center;
+  background: var(--c-well);
+}
+
+.kit-gallery-panel {
+  width: 420px;
+  height: 100%;
+  background: var(--c-bench);
+}

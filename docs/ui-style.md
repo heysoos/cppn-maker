@@ -1,0 +1,66 @@
+# UI style guide
+
+How settings look in CPPN Maker, so a new one looks like the ones already there. The controls live
+in `frontend/src/kit/`; the gallery shows them all (open the app with `?kit`, e.g.
+`http://localhost:8766/?kit`).
+
+## The rules
+
+1. **Describe a setting as data first.** Add it to a registry in `frontend/src/settings/`
+   (`network.ts`, `layer.ts`, ... and `registry.ts` lists them). Give it a label, a help text, a
+   default and, for numbers, a range. `npx vitest run` fails if any of these is missing or wrong.
+2. **Draw it with `<Setting spec value onChange />`.** The kind picks the control:
+
+   | kind     | control                         | use for                                             |
+   | -------- | ------------------------------- | --------------------------------------------------- |
+   | `amount` | meter row: label inside, fill   | any number in a range                               |
+   | `choice` | chips (`look: "chips"`)         | 2 to 5 short options, or colours (give `swatch`)    |
+   | `choice` | tiles (`look: "tiles"`)         | options you judge by eye: give each a `picture`     |
+   | `flag`   | check                           | on or off                                           |
+
+   Right-click resets to the spec's default. Changing something that rebuilds the network sets
+   `rebuilds: true`, so a drag sends only when it ends.
+3. **Pictures over words.** If an option can be shown, show it: the target's own channels, the
+   activation curve, the output's colours. When a setting changes *where* or *how much* something
+   applies (a fade, a feather, a vignette, a mask, a threshold), draw a small live picture of the
+   result next to its sliders, updated as they move. A slider alone is not enough.
+4. **Help in the help bar, not in tooltips.** Every control takes `help`; the panel's help bar
+   shows it while the mouse is over it, after the label in bold. Write it as a short plain
+   sentence that does not repeat the label. Say what the extremes do.
+5. **Overview, then settings.** A section may start with a diagram (the network, the objective
+   map). Give each part of the diagram and the setting below it the same `link` (e.g.
+   `layer:2`, `obj:<id>`); hovering one lights up the other.
+6. **Labels above controls** that are not meters (`<Block label>`), in small capitals. Meters keep
+   the label inside the bar.
+7. **Fold, do not hide.** Something with many settings is a `<Card>` that folds to one line with a
+   dot, a small picture, a name and its size. Rarely used settings go in a closed card or a
+   `<details className="fold">`; there are no Advanced toggles.
+8. **Colours only from theme tokens** (`frontend/src/themes/`): `npm run check:theme` fails on a
+   colour literal anywhere else. Channel colours are `--c-chan-r/g/b/a`; loss categories are
+   `--c-cat-*`.
+
+## Losses
+
+Every training goal has a category (what it compares) and may be an anchor (it pulls toward
+where the layer started). Both come from `frontend/src/settings/objectives.ts`:
+
+| category | colour            | compares                                      | examples                           |
+| -------- | ----------------- | --------------------------------------------- | ---------------------------------- |
+| Pixels   | `--c-cat-pixels`  | two pictures place by place                   | image, target layers, vignette     |
+| Texture  | `--c-cat-texture` | statistics with positions thrown away         | style (Gram), spectrum             |
+| Meaning  | `--c-cat-meaning` | what a picture shows                          | text                               |
+| Weights  | `--c-cat-weights` | the network itself                            | weight anchor (L2-SP)              |
+
+The category colours the goal's line on the objective map, its dot on its card and its row in
+the Add grid. Anchors carry the anchor icon. Names follow the literature: *Style anchor* (a style
+loss against the layer's own starting picture), *Weight anchor* (L2-SP). A new loss is one entry
+in `KINDS`; a new kind of comparison is one entry in `CATEGORIES` plus a token in
+`themes/tokens.css`.
+
+## Adding a setting: checklist
+
+- [ ] Spec in a registry, with label, help, default and range.
+- [ ] Drawn with `<Setting>`, or with a kit control that takes the same `help`, `link` and reset.
+- [ ] If it changes where or how much something applies: a live picture of the result.
+- [ ] If it has a part in a diagram: the same `link` on both.
+- [ ] `npx vitest run`, `npm run check:theme` and `npm run build` pass; it looks right in `?kit`.

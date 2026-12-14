@@ -1,0 +1,56 @@
+// One setting from its spec (settings/spec.ts): the kind picks the control, the spec gives the
+// label, range, help and the default that right-click resets to. Use this for every plain setting;
+// draw a custom control only when a picture says more (curves, wheels, diagrams), and give that
+// control the same help, link and right-click behaviour.
+import type { AmountSpec, ChoiceSpec, FlagSpec, SettingSpec } from "../settings/spec";
+import { Slider, Toggle } from "../components/controls";
+import { Block } from "./Card";
+import { Choice, type ChoiceItem } from "./Choice";
+
+type Common = { label?: string; link?: string; lockKey?: string };
+
+export function Setting(props: Common & { spec: AmountSpec; value: number; onChange: (v: number, gesture?: string) => void }): JSX.Element;
+export function Setting<T extends string | number>(props: Common & { spec: ChoiceSpec<T>; value: T; onChange: (v: T) => void; options?: readonly ChoiceItem<T>[]; columns?: number; aspect?: number }): JSX.Element;
+export function Setting(props: Common & { spec: FlagSpec; value: boolean; onChange: (v: boolean) => void }): JSX.Element;
+export function Setting(props: Common & { spec: SettingSpec; value: unknown; onChange: (v: never, gesture?: string) => void; options?: readonly ChoiceItem<string | number>[]; columns?: number; aspect?: number }) {
+  const { spec, link, lockKey } = props;
+  const label = props.label ?? spec.label;
+  const onChange = props.onChange as (v: unknown, gesture?: string) => void;
+  if (spec.kind === "amount")
+    return (
+      <Slider
+        label={label}
+        value={props.value as number}
+        min={spec.min}
+        max={spec.max}
+        log={spec.log}
+        step={spec.step}
+        digits={spec.digits}
+        suffix={spec.suffix}
+        displayScale={spec.displayScale}
+        commitOnRelease={spec.rebuilds}
+        resetTo={spec.default}
+        lockKey={lockKey}
+        help={spec.help}
+        link={link}
+        onChange={(v, g) => onChange(v, g)}
+      />
+    );
+  if (spec.kind === "flag") return <Toggle label={label} checked={props.value as boolean} resetTo={spec.default} help={spec.help} onChange={(v) => onChange(v)} />;
+  const options = props.options ?? spec.options;
+  return (
+    <Block label={label} help={spec.help}>
+      <Choice
+        options={options}
+        value={props.value as string | number}
+        look={spec.look}
+        columns={props.columns}
+        aspect={props.aspect}
+        label={label}
+        help={spec.help}
+        onPick={(v) => v !== props.value && onChange(v)}
+        onReset={() => spec.default !== props.value && onChange(spec.default)}
+      />
+    </Block>
+  );
+}

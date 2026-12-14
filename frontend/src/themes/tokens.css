@@ -17,4 +17,11 @@
   --row: 26px;
   --panel-width: 400px;
   --toolbar-width: 44px;
+
+  /* What each kind of training goal compares; the colour of its line, dot and card. */
+  --c-cat-pixels: var(--c-series-2);
+  --c-cat-texture: var(--c-series-4);
+  --c-cat-weights: var(--c-series-3);
+  --c-cat-meaning: var(--c-series-5);
+  --checker: repeating-conic-gradient(var(--c-check-a) 0% 25%, var(--c-check-b) 0% 50%) 0 0 / 8px 8px;
 }

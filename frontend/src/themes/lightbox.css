@@ -30,6 +30,10 @@
   --c-group-dynamic: #3f8a3d;
   --c-group-smooth: #b85a1c;
   --c-group-discrete: #2a70a8;
+  --c-chan-r: #c8382d;
+  --c-chan-g: #2e9a3e;
+  --c-chan-b: #2f6fcf;
+  --c-chan-a: #ffffff;
   --c-scrim: rgba(60, 60, 60, 0.45);
   --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.22);
 }
