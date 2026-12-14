@@ -929,7 +929,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const state = status?.status ?? "idle";
   // the patches a step looks at: an example while idle, the last step's while this layer trains
   const [hotPatch, setHotPatch] = useState<number | null>(null);
-  const patchKey = JSON.stringify([spec.resolution, spec.sampling, spec.patches, spec.patch_size, spec.patch_zoom, spec.emphasis, spec.mask_aware, spec.objectives, layer.mask, layer.transform, layer.net.output]);
+  const patchKey = JSON.stringify([spec.resolution, spec.sampling, spec.patches, spec.patch_size, spec.patch_min, spec.patch_max, spec.emphasis, spec.mask_aware, spec.objectives, layer.mask, layer.transform, layer.net.output]);
   const patches = usePatches(layer.id, patchKey, spec.sampling === "patches", state === "running");
   const ready = spec.objectives.some((o) => o.enabled && o.weight > 0);
   return (
@@ -1042,7 +1042,6 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
           <>
             <Setting spec={TRAIN.patches} value={spec.patches} onChange={(n, g) => set({ patches: Math.round(n) }, g)} />
             <Setting spec={TRAIN.patch_size} value={spec.patch_size} onChange={(patch_size) => set({ patch_size })} />
-            <Setting spec={TRAIN.patch_zoom} value={spec.patch_zoom} onChange={(patch_zoom, g) => set({ patch_zoom }, g)} />
             <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
           </>
         )}
@@ -1113,6 +1112,8 @@ function SamplingView({ layer, spec, src, boxes, hot }: { layer: CPPNLayer; spec
     const t = setTimeout(() => {
       fetch(`/api/layers/${layer.id}/samples?most=600`)
         .then((r) => (r.ok ? r.json() : null))
+            <Setting spec={TRAIN.patch_min} value={spec.patch_min} onChange={(v, g) => set({ patch_min: v, patch_max: Math.max(v, spec.patch_max) }, g)} />
+            <Setting spec={TRAIN.patch_max} value={spec.patch_max} onChange={(v, g) => set({ patch_max: v, patch_min: Math.min(v, spec.patch_min) }, g)} />
         .then((got) => live && setSamples(got))
         .catch(() => live && setSamples(null));
     }, 200);
@@ -1144,20 +1145,21 @@ function SamplingView({ layer, spec, src, boxes, hot }: { layer: CPPNLayer; spec
             </mask>
           )}
           {s.sampling === "area" && <rect className="kit-samples-box" x={x0 * w} y={y0 * H} width={(x1 - x0) * w} height={(y1 - y0) * H} />}
-          <g className={masked ? "kit-samples-dots kit-samples-hidden" : "kit-samples-dots"}>{drawn}</g>
+          {!patchy && <g className={masked ? "kit-samples-dots kit-samples-hidden" : "kit-samples-dots"}>{drawn}</g>}
           {boxes?.map(([bx0, by0, bx1, by1], i) => (
             <rect key={i} className="patch-box" data-hot={hot === i || undefined} x={bx0 * w} y={by0 * H} width={Math.max(1, (bx1 - bx0) * w)} height={Math.max(1, (by1 - by0) * H)} />
           ))}
-          {masked && (
+          {masked && !patchy && (
             <g className="kit-samples-dots" mask={`url(#${id})`}>
               {drawn}
             </g>
           )}
         </svg>
       </div>
-      {samples && <p className="hint">{samplingHint(samples, every, masked)}</p>}
+      {patchy ? <p className="hint">{`Every step looks at the whole canvas at ${g.w} × ${g.h} pixels, and at the patches drawn here.`}</p> : samples && <p className="hint">{samplingHint(samples, every, masked)}</p>}
     </div>
   );
 }
 
 const KEPT_NONE: { history: HistoryRow[]; events: TrainEvent[] } = { history: [], events: [] };
+  const patchy = spec.sampling === "patches"; // the patches are what to look at: the grid's dots would only hide them

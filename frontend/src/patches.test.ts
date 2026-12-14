@@ -3,7 +3,7 @@ import { cellsAcross, patchCaption, spriteAt, type Patches } from "./patches";
 import { DEFAULT_TRAIN } from "./protocol";
 import { TRAIN } from "./settings/train";
 
-const live: Patches = { count: 8, size: 64, rows: 2, step: 1240, zoom: 3.214, boxes: [], sheet: "data:image/png;base64,AAAA" };
+const live: Patches = { count: 8, size: 64, rows: 2, step: 1240, zoom: [1.52, 3.214], boxes: [], sheet: "data:image/png;base64,AAAA" };
 
 describe("the picture of one patch, cut from the sheet of all of them", () => {
   it("shows the whole sheet scaled so that one patch fills the cell", () => {
@@ -30,11 +30,11 @@ describe("how many patches fit across the panel", () => {
 
 describe("the line under the patches", () => {
   it("says how many, how big and how close, and which step while training", () => {
-    expect(patchCaption(live)).toBe("8 patches of 64 px, 3.2× closer than the grid, as step 1,240 saw them. Top: the target. Bottom: what the layer made there.");
+    expect(patchCaption(live)).toBe("8 patches, each 64 px across and 1.5× to 3.2× closer than the grid, as step 1,240 saw them. Top: the target. Bottom: what the layer made there.");
   });
 
   it("says it is an example before a run", () => {
-    expect(patchCaption({ ...live, rows: 1, step: null, count: 1 })).toBe("1 patch of 64 px, 3.2× closer than the grid: an example of what a step looks at.");
+    expect(patchCaption({ ...live, rows: 1, step: null, count: 1, zoom: [3.2, 3.2] })).toBe("1 patch, each 64 px across and 3.2× closer than the grid: an example of what a step looks at.");
   });
 
   it("says what is missing when there is nothing to cut patches from", () => {
@@ -47,7 +47,14 @@ describe("the patch settings", () => {
     expect(TRAIN.sampling.options.map((o) => o.value)).toContain("patches");
     expect(TRAIN.patches.default).toBe(DEFAULT_TRAIN.patches);
     expect(TRAIN.patch_size.default).toBe(DEFAULT_TRAIN.patch_size);
-    expect(TRAIN.patch_zoom.default).toBe(DEFAULT_TRAIN.patch_zoom);
-    expect([DEFAULT_TRAIN.patches, DEFAULT_TRAIN.patch_size, DEFAULT_TRAIN.patch_zoom]).toEqual([8, 64, 4]);
+    expect(TRAIN.patch_min.default).toBe(DEFAULT_TRAIN.patch_min);
+    expect(TRAIN.patch_max.default).toBe(DEFAULT_TRAIN.patch_max);
+    expect([DEFAULT_TRAIN.patches, DEFAULT_TRAIN.patch_size, DEFAULT_TRAIN.patch_min, DEFAULT_TRAIN.patch_max]).toEqual([8, 64, 0.1, 0.3]);
+  });
+
+  it("say size as a share of the canvas and resolution as pixels, so the two cannot be mixed up", () => {
+    expect(TRAIN.patch_min.suffix).toBe("%");
+    expect(TRAIN.patch_max.suffix).toBe("%");
+    expect(TRAIN.patch_size.label).toBe("Patch resolution");
   });
 });

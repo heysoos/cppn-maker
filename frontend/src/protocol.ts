@@ -113,10 +113,12 @@ export type TrainSpec = {
   emphasis: number;
   /** scatter: points per step; 0 = as many as the even grid has. */
   points: number;
-  /** patches: how many close-up squares a step looks at besides the even grid, their size in pixels, and the closest they look (times closer than the grid). */
+  /** patches: how many close-up squares a step looks at besides the even grid, and the pixels along a side of each. */
   patches: number;
   patch_size: number;
-  patch_zoom: number;
+  /** patches: how much of the canvas a patch covers, as a share of its short side; each picks a size between these. */
+  patch_min: number;
+  patch_max: number;
   max_steps: number;
   preview_every: number;
   snapshot_every: number;
@@ -142,7 +144,8 @@ export const DEFAULT_TRAIN: TrainSpec = {
   points: 0,
   patches: 8,
   patch_size: 64,
-  patch_zoom: 4,
+  patch_min: 0.1,
+  patch_max: 0.3,
   max_steps: 0,
   preview_every: 20,
   snapshot_every: 250,

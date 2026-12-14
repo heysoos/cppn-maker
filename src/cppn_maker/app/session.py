@@ -587,7 +587,7 @@ class Session:
         buf = io.BytesIO()
         Image.fromarray((torch.cat(rows, dim=0).clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()).save(buf, format="PNG")
         sheet = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-        return {"count": len(boxes), "size": look["size"], "rows": len(rows), "step": look["step"], "zoom": round(look["zoom"], 3), "boxes": boxes, "sheet": sheet}
+        return {"count": len(boxes), "size": look["size"], "rows": len(rows), "step": look["step"], "zoom": [round(look["zoom"][0], 3), round(look["zoom"][1], 3)], "boxes": boxes, "sheet": sheet}
 
     def _open_segment(self) -> None:
         layer = self._layer_by_id(self.trainer.layer_id)

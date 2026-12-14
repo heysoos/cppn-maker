@@ -80,7 +80,7 @@ Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight
 | `set_mask` | `id`, `mask`: {`asset`, `channel`: `alpha` or `luma`, `invert`, `linked`} or `null` to remove |
 | `set_mask_props` | `id`, `props`: `invert`, `linked`, `transform` |
 | `paint` | `id`, `points` [[x, y], …], `size`, `feather?`, `opacity?`, `erase?`, `colour?`, `on?`: `layer` to paint on a paint layer instead of the mask |
-| `set_train` | `id`, `props`: `objectives`, `lr`, `resolution`, `optimizer`, `lr_decay`, `decay_every`, `grad_norm`, `z_noise`, `coord_noise`, `mask_aware`, `sampling` (`grid`, `area`, `scatter` or `patches`), `emphasis` (0 to 1), `points` (per step; 0 = as many as the grid), `patches` (how many, 1 to 64), `patch_size` (pixels, 16 to 256), `patch_zoom` (closest look, 1.5 to 32 times the grid), `max_steps` |
+| `set_train` | `id`, `props`: `objectives`, `lr`, `resolution`, `optimizer`, `lr_decay`, `decay_every`, `grad_norm`, `z_noise`, `coord_noise`, `mask_aware`, `sampling` (`grid`, `area`, `scatter` or `patches`), `emphasis` (0 to 1), `points` (per step; 0 = as many as the grid), `patches` (how many, 1 to 64), `patch_size` (pixels along a side, 16 to 256), `patch_min` and `patch_max` (how much of the canvas a patch covers, as a share of its short side, 0.02 to 1), `max_steps` |
 | `set_canvas` | `props`: `width_px`, `height_px`, `dpi`, `background`; `layers`: `fit` or `keep` |
 
 Coordinates: the canvas spans x from −aspect to aspect and y from −1 to 1, where aspect is its

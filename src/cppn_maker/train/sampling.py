@@ -102,25 +102,40 @@ def read(planes: torch.Tensor, points: torch.Tensor) -> torch.Tensor:
     return out[0, :, :, 0].T
 
 
-def patches(region: Region, centres: torch.Tensor, size: int, px: float) -> tuple[torch.Tensor, torch.Tensor]:
-    """Square patches of `size` x `size` pixels, each pixel `px` of the document across, about
-    `centres` (K, 2) in document coordinates. A patch is moved to lie inside the region; one
-    larger than the region sits on its middle.
+def place(density: torch.Tensor, sizes: list[int]) -> list[tuple[int, int, int]]:
+    """Put square windows on a (H, W) map so that no two overlap, each more likely where the map
+    has more inside it. `sizes` are their sides in cells; the largest are placed first, and one
+    larger than the map is cut down to it. A window that no longer fits anywhere without
+    overlapping, or would cover nothing the map asks for, is left out.
 
-    Returns the pixel centres (K, size, size, 2) and the boxes (K, 4) as x0, y0, x1, y1."""
-    half = size * px / 2
+    Returns (x, y, side) of each placed window: its top-left cell and its side."""
+    h, w = density.shape
+    asked = density[None, None].to(torch.float32)
+    taken = torch.zeros(1, 1, h, w, device=density.device)
+    placed = []
+    for k in sorted((min(int(side), h, w) for side in sizes), reverse=True):
+        if k < 1:
+            continue
+        inside = F.avg_pool2d(asked, k, stride=1)[0, 0]  # what a window with its corner here would hold
+        clear = F.max_pool2d(taken, k, stride=1)[0, 0] == 0  # and whether it would touch one already placed
+        score = inside * clear
+        if not bool(score.sum() > 0):
+            continue
+        at = int(torch.multinomial(score.flatten(), 1))
+        y, x = divmod(at, score.shape[1])
+        taken[0, 0, y : y + k, x : x + k] = 1.0
+        placed.append((x, y, k))
+    return placed
 
-    def inside(c: torch.Tensor, low: float, high: float) -> torch.Tensor:
-        if high - low <= 2 * half:
-            return torch.full_like(c, (low + high) / 2)
-        return c.clamp(low + half, high - half)
 
-    cx, cy = inside(centres[:, 0], region.x0, region.x1), inside(centres[:, 1], region.y0, region.y1)
-    k = centres.shape[0]
-    offsets = (torch.arange(size, dtype=torch.float32, device=centres.device) + 0.5 - size / 2) * px
-    xs = (cx[:, None, None] + offsets[None, None, :]).expand(k, size, size)
-    ys = (cy[:, None, None] + offsets[None, :, None]).expand(k, size, size)
-    return torch.stack([xs, ys], dim=-1), torch.stack([cx - half, cy - half, cx + half, cy + half], dim=1)
+def patch_points(boxes: torch.Tensor, size: int) -> torch.Tensor:
+    """The pixel centres of patches of `size` x `size` pixels, each filling its box (K, 4) of
+    x0, y0, x1, y1 in document coordinates: (K, size, size, 2)."""
+    k = boxes.shape[0]
+    along = (torch.arange(size, dtype=torch.float32, device=boxes.device) + 0.5) / size
+    xs = boxes[:, 0, None, None] + along[None, None, :] * (boxes[:, 2] - boxes[:, 0])[:, None, None]
+    ys = boxes[:, 1, None, None] + along[None, :, None] * (boxes[:, 3] - boxes[:, 1])[:, None, None]
+    return torch.stack([xs.expand(k, size, size), ys.expand(k, size, size)], dim=-1)
 
 
 def to_grid(region: Region, xy: torch.Tensor) -> torch.Tensor:

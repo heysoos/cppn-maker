@@ -168,8 +168,11 @@ class TrainSpec:
     points: int = 0  # scatter: points per step; 0 = as many as the even grid has
     # "patches": besides the even grid, every step looks at a few close-up squares of the canvas
     patches: int = 8  # how many
-    patch_size: int = 64  # pixels along a side
-    patch_zoom: float = 4.0  # the closest they look, in times closer than the even grid; each step picks between 1.5 and this
+    patch_size: int = 64  # pixels along a side of every patch, whatever it covers
+    # how much of the canvas a patch covers, as a share of its short side: each patch picks a size
+    # between these, so a smaller one looks closer. A step's patches never overlap.
+    patch_min: float = 0.1
+    patch_max: float = 0.3
     max_steps: int = 0  # 0 = until stopped
     preview_every: int = 20
     snapshot_every: int = 250

@@ -11,6 +11,7 @@ import random
 import time
 
 import torch
+import torch.nn.functional as F
 
 from ..document.model import CPPNLayer, Document, Objective
 from ..composite.compositor import composite_region
@@ -25,7 +26,7 @@ MAX_TARGETS = 24  # pictures to compare against, kept between steps
 COVERED = 1e-3  # a target or mask counts as present above this
 ATLAS = 1024  # long side of the picture scattered points read their target from
 PATCH_ATLAS = 2048  # at most this for patches, which look closer
-FARTHEST = 1.5  # a patch looks at least this many times closer than the even grid
+PLACE_CELLS = 96  # patches are placed on a map this many cells along its long side
 
 
 def _on_cpu(value):
@@ -315,34 +316,54 @@ class Trainer:
             planes.append(shown.unsqueeze(-1))
         return {"region": region, "px": pixel_size(region) / layer.transform.scale, "density": density, "planes": torch.cat(planes, dim=-1), "masked": shown is not None}
 
-    def _patch_side(self, spec) -> int:
-        """How closely the targets are kept for patches: enough for the closest look, within reason."""
-        return min(PATCH_ATLAS, max(ATLAS, round(spec.resolution * spec.patch_zoom)))
+    def _patch_side(self, spec, aspect: float) -> int:
+        """How closely the targets are kept for patches: enough for the smallest patch's pixels, within reason."""
+        long, short = 2.0 * max(aspect, 1.0), 2.0 * min(aspect, 1.0)
+        return min(PATCH_ATLAS, max(ATLAS, round(long * spec.patch_size / (spec.patch_min * short))))
 
-    def _cut(self, cloud: dict, spec, whole: Region) -> tuple:
+    def _cut(self, cloud: dict, spec, whole: Region) -> tuple | None:
         """One step's patches: their pixel centres (K, P, P, 2) and boxes (K, 4) in document
-        coordinates, how many times closer than the even grid they look, and the targets read
-        at those very pixels (K, P, P, planes). All of a step's patches look equally closely."""
-        zoom = math.exp(random.uniform(math.log(min(FARTHEST, spec.patch_zoom)), math.log(spec.patch_zoom)))
-        px = pixel_size(whole) / zoom
-        region = cloud["region"]
-        centres = S.to_document(region, S.draw(cloud["density"], spec.patches))
-        points, boxes = S.patches(region, centres, spec.patch_size, px)
-        if "levels" not in cloud:
+        coordinates, how many times closer than the even grid the farthest and the closest look,
+        and the targets read at those very pixels (K, P, P, planes). The patches do not overlap,
+        each has a size of its own, and more of them land where the targets have detail. None
+        when there is nowhere to put one."""
+        region, size = cloud["region"], spec.patch_size
+        if "cells" not in cloud:  # the density on a coarse map, for placing; the targets at several scales, for reading
+            f = PLACE_CELLS / max(region.width, region.height)
+            cells = (max(1, round(region.height * f)), max(1, round(region.width * f)))
+            cloud["cells"] = F.adaptive_avg_pool2d(cloud["density"][None, None], cells)[0, 0]
             cloud["levels"] = S.pyramid(cloud["planes"], 3)
-        planes = cloud["levels"][S.level(px / pixel_size(region), len(cloud["levels"]))]  # a coarser patch reads a coarser copy
-        scale = torch.tensor([planes.shape[1] / region.width, planes.shape[0] / region.height], device=points.device)
-        there = S.read(planes, S.to_grid(region, points.reshape(-1, 2)) * scale).reshape(*points.shape[:3], -1)
-        return points, boxes, zoom, there
+        cells, levels = cloud["cells"], cloud["levels"]
+        cell_x, cell_y = (region.x1 - region.x0) / cells.shape[1], (region.y1 - region.y0) / cells.shape[0]
+        short = min(whole.x1 - whole.x0, whole.y1 - whole.y0)  # the canvas's short side
+        low, high = math.log(spec.patch_min), math.log(spec.patch_max)
+        sides = [max(1, round(short * math.exp(random.uniform(low, high)) / cell_x)) for _ in range(spec.patches)]
+        placed = S.place(cells, sides)
+        if not placed:
+            return None
+        device = cloud["density"].device
+        boxes = torch.tensor([[region.x0 + x * cell_x, region.y0 + y * cell_y, region.x0 + (x + k) * cell_x, region.y0 + (y + k) * cell_y] for x, y, k in placed], dtype=torch.float32, device=device)
+        points = S.patch_points(boxes, size)
+        there = []
+        for j in range(len(placed)):  # a patch that covers more reads a coarser copy of the targets
+            planes = levels[S.level(float(boxes[j, 2] - boxes[j, 0]) / size / pixel_size(region), len(levels))]
+            scale = torch.tensor([planes.shape[1] / region.width, planes.shape[0] / region.height], device=device)
+            there.append(S.read(planes, S.to_grid(region, points[j].reshape(-1, 2)) * scale).reshape(size, size, -1))
+        closer = pixel_size(whole) * size / (boxes[:, 2] - boxes[:, 0])
+        return points, boxes, (float(closer.min()), float(closer.max())), torch.stack(there)
 
-    def _close_up(self, cloud: dict, layer: CPPNLayer, net, z, spec, objectives: list[Objective], whole: Region) -> dict:
-        """Each picture objective's loss on this step's patches, averaged over them."""
-        points, boxes, zoom, there = self._cut(cloud, spec, whole)
+    def _close_up(self, cloud: dict, layer: CPPNLayer, net, z, spec, objectives: list[Objective], whole: Region) -> dict | None:
+        """Each picture objective's loss on this step's patches, averaged over them. None when no patch could be placed."""
+        cut = self._cut(cloud, spec, whole)
+        if cut is None:
+            self.look = None
+            return None
+        points, boxes, zoom, there = cut
         k, size = points.shape[:2]
         s = self._slice
         lxy = to_layer_space(points.reshape(-1, 2), layer.transform)
-        inputs = build_inputs(layer.net, lxy, self.ctx, s["aspect"], pixel_size(whole) / zoom / layer.transform.scale)
-        made = to_rgba(net(inputs, z), layer.net).reshape(k, size, size, 4)
+        px = float((boxes[:, 2] - boxes[:, 0]).mean()) / size / layer.transform.scale
+        made = to_rgba(net(build_inputs(layer.net, lxy, self.ctx, s["aspect"], px), z), layer.net).reshape(k, size, size, 4)
         shown = there[..., -1] if cloud["masked"] else None
         values = {}
         for i, o in enumerate(objectives):
@@ -367,8 +388,11 @@ class Trainer:
         keys: dict = {}
         with torch.no_grad():
             self._look(doc, layer, whole, None, keys)
-            cloud = self._gather(doc, layer, spec, pictures, whole, keys, self._patch_side(spec))
-            _, boxes, zoom, there = self._cut(cloud, spec, whole)
+            cloud = self._gather(doc, layer, spec, pictures, whole, keys, self._patch_side(spec, aspect))
+            cut = self._cut(cloud, spec, whole)
+        if cut is None:
+            return None
+        _, boxes, zoom, there = cut
         return {"step": None, "zoom": zoom, "size": spec.patch_size, "boxes": boxes, "target": there[..., :5], "made": None}
 
     def _loss(self, o: Objective, rgba: torch.Tensor, weight, net, target=None) -> torch.Tensor:
@@ -453,7 +477,7 @@ class Trainer:
             if scattered or patched:
                 with torch.no_grad():
                     self._look(doc, layer, whole, None, keys)
-                    side = self._patch_side(spec) if patched else ATLAS
+                    side = self._patch_side(spec, aspect) if patched else ATLAS
                     situation = (spec.sampling, side, self._situation(layer, spec, scattered or patched), whole)
                     if self._cloud is None or self._cloud[0] != situation:
                         self._cloud = (situation, self._gather(doc, layer, spec, scattered or patched, whole, keys, side))
@@ -501,7 +525,7 @@ class Trainer:
                     values[o.id] = self._loss(o, rgba, weight, net)
                 if patched:  # the whole canvas and the close-ups count the same
                     close = self._close_up(cloud, layer, net, z, spec, patched, whole)
-                    for o in patched:
+                    for o in patched if close is not None else []:
                         values[o.id] = 0.5 * (values[o.id] + close[o.id])
                 total = sum(o.weight * values[o.id] for o in objectives)
                 if not math.isfinite(total.item()):

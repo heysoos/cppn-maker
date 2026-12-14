@@ -47,7 +47,7 @@ TRAIN_RESOLUTION = (64, 512)
 TRAIN_SAMPLING = ("grid", "area", "scatter", "patches")
 TRAIN_PATCHES = (1, 64)  # how many
 TRAIN_PATCH_SIZE = (16, 256)  # pixels along a side
-TRAIN_PATCH_ZOOM = (1.5, 32.0)  # times closer than the even grid
+TRAIN_PATCH_SHARE = (0.02, 1.0)  # of the canvas's short side
 MAX_TRAIN_POINTS = 1 << 22
 
 
@@ -101,6 +101,7 @@ def _net(d: dict) -> NetworkSpec:
 def train_spec(d: dict | None) -> TrainSpec | None:
     if d is None:
         return None
+    d = {k: v for k, v in d.items() if k != "patch_zoom"}  # a short-lived earlier way of sizing patches
     return TrainSpec(**{**d, "objectives": [Objective(**o) for o in d.get("objectives", [])]})
 
 
@@ -310,8 +311,8 @@ def _validate_train(spec: TrainSpec, fail) -> None:
         bad(f"the number of patches must be a whole number from {TRAIN_PATCHES[0]} to {TRAIN_PATCHES[1]}")
     if not _whole(spec.patch_size, TRAIN_PATCH_SIZE[0]) or spec.patch_size > TRAIN_PATCH_SIZE[1]:
         bad(f"a patch must be {TRAIN_PATCH_SIZE[0]} to {TRAIN_PATCH_SIZE[1]} pixels along a side")
-    if not _finite(spec.patch_zoom) or not TRAIN_PATCH_ZOOM[0] <= spec.patch_zoom <= TRAIN_PATCH_ZOOM[1]:
-        bad(f"the closest look must be between {TRAIN_PATCH_ZOOM[0]:g} and {TRAIN_PATCH_ZOOM[1]:g} times")
+    if not _finite(spec.patch_min, spec.patch_max) or not TRAIN_PATCH_SHARE[0] <= spec.patch_min <= spec.patch_max <= TRAIN_PATCH_SHARE[1]:
+        bad(f"patches cover between {TRAIN_PATCH_SHARE[0]:.0%} and {TRAIN_PATCH_SHARE[1]:.0%} of the canvas's short side, the smallest no larger than the largest")
     if spec.scope not in ("layer", "composite"):
         bad(f"scope must be layer or composite, got {spec.scope!r}")
     if len(spec.objectives) > MAX_OBJECTIVES:

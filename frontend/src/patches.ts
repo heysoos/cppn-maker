@@ -9,8 +9,8 @@ export type Patches = {
   rows: number;
   /** The training step that looked at them, or null for an example. */
   step: number | null;
-  /** How many times closer than the even grid they look. */
-  zoom: number | null;
+  /** How many times closer than the even grid the largest and the smallest of them look. */
+  zoom: [number, number] | null;
   /** Each patch as fractions of the canvas from its top-left: x0, y0, x1, y1. */
   boxes: [number, number, number, number][];
   /** All the patches side by side, a row for the targets and one for what the layer made. */
@@ -30,7 +30,9 @@ export function cellsAcross(count: number, width: number): number {
 
 export function patchCaption(p: Patches): string {
   if (!p.count || !p.sheet) return "Add an image goal to cut patches from: they are placed where its target has detail.";
-  const what = `${p.count} ${p.count === 1 ? "patch" : "patches"} of ${p.size} px, ${(p.zoom ?? 1).toFixed(1)}× closer than the grid`;
+  const [far, near] = p.zoom ?? [1, 1];
+  const closer = near.toFixed(1) === far.toFixed(1) ? `${near.toFixed(1)}×` : `${far.toFixed(1)}× to ${near.toFixed(1)}×`;
+  const what = `${p.count} ${p.count === 1 ? "patch" : "patches"}, each ${p.size} px across and ${closer} closer than the grid`;
   if (p.step === null) return `${what}: an example of what a step looks at.`;
   return `${what}, as step ${p.step.toLocaleString("en-US")} saw them. Top: the target. Bottom: what the layer made there.`;
 }
