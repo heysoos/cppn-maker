@@ -42,7 +42,7 @@ Every value is a one-line meter.
 
 - **Train toward**: an image, the layers marked as target, one other layer, a vignette, a style image, or a spectrum.
 - **R G B A** on an objective chooses which of the layer's outputs it trains. Two objectives can aim different outputs at different things: colour at one picture, transparency at another.
-- A layer whose output is RGBA becomes solid where its target is. Around a cropped target it stays free, unless the objective is set to make it see-through there. A vignette trains transparency to fade out toward the canvas edges.
+- A layer whose output is RGBA becomes opaque where its target is. **Outside target** sets what its alpha is trained to elsewhere: Ignore (unconstrained), Transparent, or Feathered (a fade around the target's outline, with a width and an edge shift). A vignette trains transparency to fade out toward the canvas edges.
 - **Keep the original**: hold on to the layer's look from before training, by style, by weights, or both.
   Update replaces the kept original with the layer as it is now.
 - Settings can be changed while training runs. Each run is one undo step.

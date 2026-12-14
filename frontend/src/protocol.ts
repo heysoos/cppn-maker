@@ -66,8 +66,11 @@ export type Objective = {
   layer: string | null;
   /** image: the outputs it trains, as letters of "rgba"; "" is all the layer has. */
   channels: string;
-  /** image: what transparency does where the target is empty: nothing ("free"), or it is trained see-through ("clear"). */
-  outside: "free" | "clear";
+  /** image: what transparency is trained to outside the target: nothing ("free"), transparent ("clear"), or a fade around its outline ("fade"). */
+  outside: "free" | "clear" | "fade";
+  /** fade: its width, and where it starts measured out from the target's outline; fractions of the canvas height. */
+  feather: number;
+  edge: number;
   /** vignette: where it has faded out (1 touches the middle of the canvas edges), and how much of the way the fade takes. */
   size: number;
   softness: number;
@@ -134,6 +137,8 @@ export function newObjective(kind: Objective["kind"], asset: string | null, sour
     layer: null,
     channels: "",
     outside: "free",
+    feather: 0.1,
+    edge: 0,
     size: 0.8,
     softness: 0.5,
     detail: 1,

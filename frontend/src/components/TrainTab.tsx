@@ -448,18 +448,31 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, onChange
           <Slider label={o.source === "original" || o.kind === "anchor" ? "Strength" : "Weight"} resetTo={1} value={o.weight} min={0.001} max={1000} log digits={3} onChange={(weight, g) => onChange({ weight }, g)} />
           {o.kind === "image" && <ChannelChips channels={o.channels} hasAlpha={hasAlpha} onChange={(channels) => onChange({ channels })} />}
           {o.kind === "image" && o.source !== "vignette" && trainedChannels(o.channels, hasAlpha).includes("a") && (
-            <span title="A cropped target leaves part of the canvas empty. Left free, this layer does what it likes there, in colour and in transparency. Made see-through, its transparency is trained to clear those places.">
-              <Segmented
-                label="Around the target"
-                value={o.outside}
-                resetTo="free"
-                options={[
-                  { value: "free", label: "Leave free" },
-                  { value: "clear", label: "Make see-through" },
-                ]}
-                onChange={(outside) => onChange({ outside })}
-              />
-            </span>
+            <>
+              <span title="The alpha this layer is trained to where the target is empty. Ignore: unconstrained, like its colour there. Transparent: alpha 0. Feathered: opaque on the target, fading to transparent around its outline.">
+                <Segmented
+                  label="Outside target"
+                  value={o.outside}
+                  resetTo="free"
+                  options={[
+                    { value: "free", label: "Ignore" },
+                    { value: "clear", label: "Transparent" },
+                    { value: "fade", label: "Feathered" },
+                  ]}
+                  onChange={(outside) => onChange({ outside })}
+                />
+              </span>
+              {o.outside === "fade" && (
+                <>
+                  <span title="Width of the fade, as a share of the canvas height. 0 is a hard edge.">
+                    <Slider label="Feather" resetTo={0.1} value={o.feather} min={0} max={0.5} displayScale={100} digits={0} suffix="%" onChange={(feather, g) => onChange({ feather }, g)} />
+                  </span>
+                  <span title="Where the fade starts, measured from the target's outline. Positive keeps an opaque margin around the target; negative starts the fade inside it.">
+                    <Slider label="Shift edge" resetTo={0} value={o.edge} min={-0.2} max={0.2} displayScale={100} digits={0} suffix="%" onChange={(edge, g) => onChange({ edge }, g)} />
+                  </span>
+                </>
+              )}
+            </>
           )}
           {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="hint">This layer has no transparency to train. Set its output to RGBA in the Network tab; that starts its network again.</p>}
           {o.kind === "image" && (

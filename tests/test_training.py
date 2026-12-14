@@ -486,3 +486,50 @@ def test_a_saved_project_keeps_the_training_state_and_the_chart(session, tmp_pat
     assert session.trainer.step == 130 and session.trainer.lr < 0.01
     assert float((_picture(session, layer) - before).abs().mean()) < 0.02  # ten steps at the old pace, not a fresh start
     session.train_stop()
+
+
+# ---- transparency that fades out around the target's outline ----
+
+
+def _square(device):
+    """A 21 x 21 opaque square in the middle of an 81 x 101 picture: rows 30..50, columns 40..60."""
+    alpha = torch.zeros(81, 101, device=device)
+    alpha[30:51, 40:61] = 1.0
+    return alpha
+
+
+def test_a_feathered_outline_is_solid_on_the_target_and_fades_with_distance(device):
+    alpha = _square(device)
+    fade = L.feathered_alpha(alpha, feather=10 / 81, edge=0.0)  # widths are fractions of the picture's height
+    assert fade.shape == alpha.shape
+    assert float(fade[alpha > 0].min()) == pytest.approx(1.0)  # the target itself stays solid
+    assert float(fade[40, 61]) > 0.95 and 0.4 < float(fade[40, 65]) < 0.6 and float(fade[40, 72]) == 0.0  # 0.5, 4.5 and 11.5 px out
+    assert float(fade[40, 62]) > float(fade[40, 64]) > float(fade[40, 68])
+    # distance is measured as the crow flies: 3 across and 4 down from a corner is as far as 5 straight out
+    assert float(fade[54, 63]) == pytest.approx(float(fade[40, 65]), abs=0.02)
+
+
+def test_the_edge_of_the_fade_can_be_shifted_out_or_in(device):
+    alpha = _square(device)
+    out = L.feathered_alpha(alpha, feather=10 / 81, edge=6 / 81)
+    assert float(out[40, 65]) == pytest.approx(1.0) and 0.0 < float(out[40, 70]) < 1.0  # still solid 4.5 px out
+    inward = L.feathered_alpha(alpha, feather=10 / 81, edge=-6 / 81)
+    assert float(inward[40, 59]) < 1.0 and float(inward[40, 50]) == pytest.approx(1.0)  # the fade begins inside the target
+    hard = L.feathered_alpha(alpha, feather=0.0, edge=3 / 81)
+    assert set(hard.unique().tolist()) == {0.0, 1.0} and float(hard[40, 63]) == 1.0 and float(hard[40, 64]) == 0.0
+
+
+def test_fading_out_around_the_target_is_trained_everywhere(session):
+    layer = _rgba_layer(session)
+    asset = session.import_asset(_half_see_through(), "half.png")["id"]
+    objective = {"id": "img", "kind": "image", "asset": asset, "fit": "stretch", "channels": "a", "outside": "fade", "feather": 0.3, "edge": 0.05}
+    session.apply({"op": "set_train", "id": layer, "props": {"resolution": 64, "objectives": [objective]}})
+    session.train_start(layer)
+    session.train_run(0.05, until_step=1)
+    out = torch.rand(43, 64, 4, device=session.device, requires_grad=True)
+    session.trainer._loss(session.doc.layers[0].train.objectives[0], out, None, None).backward()
+    assert float(out.grad[:, 60:, 3].abs().max()) > 0.0  # far from the target counts too: it is asked to be clear
+    session.train_stop()
+    for bad in ({"outside": "fade", "feather": -0.1}, {"outside": "fade", "edge": 3}, {"outside": "blur"}):
+        with pytest.raises(CommandError):
+            session.apply({"op": "set_train", "id": layer, "props": {"objectives": [{**objective, **bad}]}})

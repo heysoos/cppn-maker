@@ -155,7 +155,8 @@ class Trainer:
         if o.kind == "spectral" and o.spectrum == "slope":
             key = (o.kind, o.beta)
         else:
-            key = (o.kind, o.source, self._slice["keys"].setdefault(o.id, self._source_key(o)), width, height)
+            fade = (o.feather, o.edge) if o.kind == "image" and o.outside == "fade" else None
+            key = (o.kind, o.source, self._slice["keys"].setdefault(o.id, self._source_key(o)), width, height, fade)
         if key not in self._targets:
             device = self.ctx.device
             if o.kind == "spectral" and o.spectrum == "slope":
@@ -167,7 +168,10 @@ class Trainer:
                     # a fifth plane: what the layer's transparency aims at. The target's own
                     # transparency where it has any; the brightness of a target that is opaque.
                     see_through = float(image[..., 3].min()) < 0.999
-                    value = torch.cat([image, (image[..., 3] if see_through else L.luma(image[..., :3]))[..., None]], dim=-1)
+                    aim = image[..., 3] if see_through else L.luma(image[..., :3])
+                    if o.outside == "fade":  # solid on the target, fading out around its outline
+                        aim = L.feathered_alpha(image[..., 3], o.feather, o.edge)
+                    value = torch.cat([image, aim[..., None]], dim=-1)
                 elif o.kind == "spectral":
                     value = L.radial_spectrum(image[..., :3])
                 else:
@@ -204,7 +208,7 @@ class Trainer:
             if "a" in chosen:
                 # Where the target is empty it asks for nothing, of the transparency as of the
                 # colour, unless the objective says to clear those places.
-                alpha_weight = weight if o.outside == "clear" else pixel_weight
+                alpha_weight = pixel_weight if o.outside == "free" else weight
                 loss = loss + L.image_loss(rgba[..., 3], target[..., 4], "mse", False, alpha_weight, o.detail)
             return loss
         if o.kind == "spectral":

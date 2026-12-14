@@ -51,6 +51,41 @@ def vignette(width: int, height: int, size: float, softness: float, device=None)
     return torch.stack([value, value, value, torch.ones_like(value)], dim=-1)
 
 
+def _distance(marked: torch.Tensor) -> torch.Tensor:
+    """(H, W) bool -> how far each pixel is, in pixels, from the nearest marked one (0 on them).
+
+    Exact, in two passes: along each row to the nearest marked pixel of that row, then down the
+    columns, where the squared distance is the smallest (row distance)^2 + (rows apart)^2.
+    """
+    h, w = marked.shape
+    far = float(2 * (h + w))
+    cols = torch.arange(w, dtype=torch.float32, device=marked.device).expand(h, w)
+    left = torch.where(marked, cols, torch.full_like(cols, -far)).cummax(dim=1).values
+    right = torch.where(marked, cols, torch.full_like(cols, far)).flip(1).cummin(dim=1).values.flip(1)
+    along = torch.minimum(cols - left, right - cols) ** 2
+    rows = torch.arange(h, dtype=torch.float32, device=marked.device)
+    apart = (rows[:, None] - rows[None, :]) ** 2
+    out = torch.empty(h, w, dtype=torch.float32, device=marked.device)
+    for x in range(0, w, 64):  # a strip of columns at a time keeps the (H, H, columns) table small
+        out[:, x : x + 64] = (apart[:, :, None] + along[None, :, x : x + 64]).min(dim=1).values
+    return out.sqrt()
+
+
+def feathered_alpha(alpha: torch.Tensor, feather: float, edge: float) -> torch.Tensor:
+    """(H, W) transparency of a target -> one that is solid on the target and fades out around it.
+
+    Distances are fractions of the picture's height, measured from the target's outline (where
+    its alpha crosses one half), positive outwards. The result is 1 up to `edge` from the outline
+    and falls smoothly to 0 over the next `feather`. A positive `edge` leaves a solid margin
+    around the target; a negative one starts the fade inside it. `feather` 0 is a hard edge.
+    """
+    inside = alpha >= 0.5
+    # half a pixel puts the outline between the last pixel inside and the first one outside
+    signed = torch.where(inside, 0.5 - _distance(~inside), _distance(inside) - 0.5) / alpha.shape[0]
+    t = ((signed - edge) / max(feather, 1e-6)).clamp(0, 1)
+    return 1.0 - t * t * (3.0 - 2.0 * t)
+
+
 def _resize(img: torch.Tensor, height: int, width: int) -> torch.Tensor:
     return F.interpolate(img, size=(height, width), mode="bilinear", antialias=True, align_corners=False).clamp(0, 1)
 
