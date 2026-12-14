@@ -71,6 +71,12 @@ class Trainer:
         if o.source == "layers":  # the target layers as they are arranged now
             marked = [dataclasses.asdict(l) for l in s["doc"].layers if l.target]
             return hashlib.sha1(json.dumps(marked, sort_keys=True, default=str).encode()).hexdigest()
+        if o.source == "vignette":
+            return (o.size, o.softness)
+        if o.source == "layer":  # that layer as it is now: its settings and, for a network, its weights
+            other = next((l for l in s["doc"].layers if l.id == o.layer), None)
+            weights = float(sum(p.detach().sum() for p in self.ctx.nets.get(other).parameters())) if isinstance(other, CPPNLayer) else 0.0
+            return (json.dumps(dataclasses.asdict(other) if other else None, sort_keys=True, default=str), weights)
         if o.source == "original":  # the layer's kept weights, seen through its current settings
             layer = s["layer"]
             settings = json.dumps([dataclasses.asdict(layer.net), layer.z, dataclasses.asdict(layer.transform)], sort_keys=True, default=str)
@@ -85,6 +91,16 @@ class Trainer:
             if float(image[..., 3].max()) <= 0:
                 raise ValueError("there is nothing to train toward: mark a layer as a target (the target icon in the layer list) and make sure it is visible")
             return image
+        if o.source == "vignette":
+            return L.vignette(width, height, o.size, o.softness, ctx.device)
+        if o.source == "layer":
+            other = next((l for l in s["doc"].layers if l.id == o.layer), None)
+            if other is None:
+                raise ValueError("the layer this objective aims at is no longer in the project: choose another")
+            if other.id == s["layer"].id:
+                raise ValueError("a layer cannot be trained toward itself: choose another layer, or its original")
+            alone = dataclasses.replace(other, visible=True, target=False, clip=False)  # the layer by itself, shown or not
+            return composite_region(Document(s["doc"].canvas, [alone]), s["region"], ctx)
         if o.source == "original":
             layer = s["layer"]
             original = CPPNNet(layer.net)
@@ -115,7 +131,10 @@ class Trainer:
                 with torch.no_grad():
                     image = self._source_image(o, width, height)
                 if o.kind == "image":
-                    value = image
+                    # a fifth plane: what the layer's transparency aims at. The target's own
+                    # transparency where it has any; the brightness of a target that is opaque.
+                    see_through = float(image[..., 3].min()) < 0.999
+                    value = torch.cat([image, (image[..., 3] if see_through else L.luma(image[..., :3]))[..., None]], dim=-1)
                 elif o.kind == "spectral":
                     value = L.radial_spectrum(image[..., :3])
                 else:
@@ -128,15 +147,30 @@ class Trainer:
             self._targets[key] = value
         return self._targets[key]
 
-    def _loss(self, o: Objective, rgb: torch.Tensor, weight, net) -> torch.Tensor:
+    def _loss(self, o: Objective, rgba: torch.Tensor, weight, net) -> torch.Tensor:
         if o.kind == "anchor":
             return L.weight_distance(net, self._original_weights())
+        rgb = rgba[..., :3]
         h, w = rgb.shape[:2]
         target = self._target(o, w, h)
         if o.kind == "image":
-            inside = target[..., 3]  # 0 in the bars a "contain" fit leaves and where the target layers are empty
+            # Each output the objective names is trained toward the target; a layer without
+            # transparency has only its colours. All of them is the default.
+            has_alpha = self._slice["layer"].net.output == "rgba"
+            chosen = [c for c in (o.channels or "rgba") if c != "a" or has_alpha]
+            if not chosen:
+                raise ValueError("this objective trains transparency, and the layer has none: set its output to RGBA in the Network tab")
+            colours = [i for i, c in enumerate("rgb") if c in chosen]
+            inside = target[..., 3]  # 0 in the bars a "contain" fit leaves and where the target is empty: colour is free there
             pixel_weight = inside if weight is None else inside * weight
-            return L.image_loss(rgb, target[..., :3], o.metric, o.match_contrast, pixel_weight, o.detail)
+            loss = rgba.new_zeros(())
+            if len(colours) == 3:
+                loss = loss + L.image_loss(rgb, target[..., :3], o.metric, o.match_contrast, pixel_weight, o.detail)
+            elif colours:  # some of the colours: each against the same colour of the target
+                loss = loss + L.image_loss(rgba[..., colours], target[..., colours], "mse", o.match_contrast, pixel_weight, o.detail)
+            if "a" in chosen:  # transparency counts everywhere: clear where the target is empty
+                loss = loss + L.image_loss(rgba[..., 3], target[..., 4], "mse", False, weight, o.detail)
+            return loss
         if o.kind == "spectral":
             return L.spectral_loss(rgb, target)
         if o.kind == "style":
@@ -197,8 +231,7 @@ class Trainer:
                 else:
                     inputs = fixed
                 rgba = to_rgba(net(inputs, z), layer.net).reshape(height, width, 4)
-                rgb = rgba[..., :3]
-                values = {o.id: self._loss(o, rgb, weight, net) for o in objectives}
+                values = {o.id: self._loss(o, rgba, weight, net) for o in objectives}
                 total = sum(o.weight * values[o.id] for o in objectives)
                 if not math.isfinite(total.item()):
                     self._stop("The loss stopped being a number. Try a lower learning rate.")

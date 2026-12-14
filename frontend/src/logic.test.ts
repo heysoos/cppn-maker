@@ -8,6 +8,7 @@ import { MAX_LAYERS, MAX_WIDTH, WEIGHT_BUDGET, paramCount, randomWidths } from "
 import { fitView, isFresh, plan, RequestLedger, visibleCanvas, wantedRegion, type View } from "./render/scheduler";
 import { PendingStrokes } from "./render/strokes";
 import { copySelected, pasteLayers } from "./actions";
+import { toggleChannel, trainedChannels } from "./channels";
 import { applyLocal } from "./state/applyCmd";
 import { setSender, useApp } from "./state/store";
 
@@ -564,5 +565,27 @@ describe("copying and pasting layers", () => {
     pasteLayers();
     expect(sent.map((m) => m.cmd)).toEqual([{ op: "paste_layers", above: "b" }]);
     expect(useApp.getState().doc!.layers.length).toBe(3); // the engine adds them: nothing is guessed here
+  });
+});
+
+describe("which outputs an objective trains", () => {
+  it("trains everything the layer has unless told otherwise", () => {
+    expect(trainedChannels("", false)).toBe("rgb");
+    expect(trainedChannels("", true)).toBe("rgba");
+    expect(trainedChannels("a", true)).toBe("a");
+    expect(trainedChannels("ga", false)).toBe("g"); // a layer without transparency has none to train
+  });
+
+  it("switches one output off and on, and goes back to 'all' when all are on", () => {
+    expect(toggleChannel("", "a", true)).toBe("rgb");
+    expect(toggleChannel("rgb", "a", true)).toBe("");
+    expect(toggleChannel("", "g", false)).toBe("rb");
+    expect(toggleChannel("rb", "g", false)).toBe("");
+    expect(toggleChannel("r", "b", true)).toBe("rb");
+  });
+
+  it("never switches the last output off", () => {
+    expect(toggleChannel("a", "a", true)).toBe("a");
+    expect(toggleChannel("r", "r", false)).toBe("r");
   });
 });

@@ -33,7 +33,11 @@ LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
 MASK_CHANNELS = ("alpha", "luma")
 OBJECTIVE_KINDS = ("image", "style", "spectral", "text", "anchor")
-OBJECTIVE_SOURCES = {"image": ("image", "layers"), "style": ("image", "layers", "original"), "spectral": ("image", "layers", "original")}
+OBJECTIVE_SOURCES = {
+    "image": ("image", "layers", "layer", "original", "vignette"),
+    "style": ("image", "layers", "layer", "original"),
+    "spectral": ("image", "layers", "layer", "original"),
+}
 IMAGE_METRICS = ("mse", "luma", "ssim")
 FITS = ("cover", "contain", "stretch")
 MAX_OBJECTIVES = 16
@@ -256,6 +260,12 @@ def _validate_train(spec: TrainSpec, fail) -> None:
         needs_image = o.source == "image" and (o.kind in ("image", "style") or (o.kind == "spectral" and o.spectrum == "image"))
         if needs_image and not o.asset:
             bad(f"the {o.kind} objective needs an image")
+        if not isinstance(o.channels, str) or set(o.channels) - set("rgba") or len(set(o.channels)) != len(o.channels):
+            bad(f"channels must be letters of 'rgba', each once, got {o.channels!r}")
+        if o.source == "layer" and not o.layer:
+            bad(f"the {o.kind} objective needs a layer to aim at")
+        if not _finite(o.size, o.softness) or not 0 < o.size <= 2 or not 0 <= o.softness <= 1:
+            bad("a vignette needs a size above 0 (up to 2) and a softness from 0 to 1")
         if o.fit not in FITS:
             bad(f"fit must be one of {FITS}, got {o.fit!r}")
         if o.kind == "image" and o.metric not in IMAGE_METRICS:

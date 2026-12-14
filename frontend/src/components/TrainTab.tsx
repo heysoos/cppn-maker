@@ -5,13 +5,17 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, newObjective, type CPPNLayer, type HistoryRow, type Objective, type TrainSpec } from "../protocol";
+import { toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
-import { Button, IconButton, NumberField, Section, Segmented, Slider, Toggle } from "./controls";
+import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
 import { TrashIcon } from "./icons";
 
 const KIND_LABEL: Record<Objective["kind"], string> = { image: "Match an image", style: "Match a style", spectral: "Match a spectrum", text: "Match a description", anchor: "Stay near the original weights" };
 
 function title(o: Objective): string {
+  if (o.kind === "image" && o.source === "vignette") return o.channels === "a" ? "Fade out toward the edges" : "Match a vignette";
+  if (o.kind === "image" && o.source === "layer") return o.channels === "a" ? "Take transparency from a layer" : "Match a layer";
+  if (o.kind === "image" && o.source === "original") return "Match the original picture";
   if (o.source === "layers") return o.kind === "image" ? "Match the target layers" : o.kind === "style" ? "Match the target layers' style" : "Match the target layers' spectrum";
   if (o.source === "original") return o.kind === "style" ? "Keep the original look" : "Keep the original spectrum";
   return KIND_LABEL[o.kind];
@@ -328,8 +332,56 @@ function Placement({ objective: o, onReplace }: { objective: Objective; onReplac
   );
 }
 
-function ObjectiveCard({ objective: o, index, value, layerId, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; layerId: string; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
+const CHANNELS: [string, string, string][] = [
+  ["r", "R", "Red"],
+  ["g", "G", "Green"],
+  ["b", "B", "Blue"],
+  ["a", "A", "Transparency"],
+];
+
+/** Which of the layer's outputs this objective trains. Two objectives with different outputs can aim at different things. */
+function ChannelChips({ channels, hasAlpha, onChange }: { channels: string; hasAlpha: boolean; onChange: (channels: string) => void }) {
+  const on = trainedChannels(channels, hasAlpha);
+  return (
+    <div className="field" title="The outputs of this layer that this objective trains. Give two objectives different outputs to aim them at different things: colour at one picture, transparency at another.">
+      <span className="field-label">Trains</span>
+      <div className="segmented chips" onContextMenu={(e) => (e.preventDefault(), channels && onChange(""))}>
+        {CHANNELS.map(([key, letter, name]) => (
+          <button
+            type="button"
+            key={key}
+            aria-pressed={on.includes(key)}
+            disabled={key === "a" && !hasAlpha}
+            title={key === "a" && !hasAlpha ? "This layer has no transparency. Set its output to RGBA in the Network tab (that starts its network again)." : name}
+            onClick={() => onChange(toggleChannel(channels, key, hasAlpha))}
+          >
+            {letter}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The vignette as it lies on the canvas: light where the layer stays, dark where it fades away. */
+function VignettePreview({ size, softness }: { size: number; softness: number }) {
+  const canvas = useApp((s) => s.doc!.canvas);
+  const aspect = canvas.width_px / canvas.height_px;
+  const width = Math.min(132, Math.max(40, Math.round(76 * aspect)));
+  const inner = Math.round(size * (1 - softness) * 100);
+  return (
+    <div
+      className="vignette-preview"
+      style={{ width, height: Math.round(width / aspect), backgroundImage: `radial-gradient(ellipse closest-side, var(--c-ink) ${inner}%, var(--c-well) ${Math.max(inner + 1, Math.round(size * 100))}%)` }}
+      title="The frame is your canvas"
+    />
+  );
+}
+
+function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; layerId: string; hasAlpha: boolean; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
   const setTargetView = useApp((s) => s.setTargetView);
+  const layers = useApp((s) => s.doc!.layers);
+  const colours = o.kind === "image" ? trainedChannels(o.channels, hasAlpha).replace("a", "").length : 3;
   const fromFile = o.source === "image" && !!o.asset;
   const replace = async () => {
     const asset = await chooseImage();
@@ -357,7 +409,33 @@ function ObjectiveCard({ objective: o, index, value, layerId, onChange, onRemove
               </Button>
             </div>
           )}
-          {o.source === "original" && (
+          {o.kind === "image" && (o.source === "layer" || o.source === "original") && (
+            <Select
+              label="Aim at"
+              value={o.source === "original" ? "" : (o.layer ?? "")}
+              options={[
+                { value: "", label: "This layer's original" },
+                ...layers.filter((l) => l.id !== layerId).map((l) => ({ value: l.id, label: l.name })).reverse(),
+                ...(o.source === "layer" && !layers.some((l) => l.id === o.layer) ? [{ value: o.layer ?? "?", label: "A layer that is gone" }] : []),
+              ]}
+              onChange={(id) => onChange(id ? { source: "layer", layer: id } : { source: "original", layer: null })}
+            />
+          )}
+          {o.kind === "image" && o.source === "layer" && <p className="hint">Trains toward that layer as it looks now, whether or not it is showing.</p>}
+          {o.kind === "image" && o.source === "original" && <Original layerId={layerId}>The picture this layer made before training. Unlike keeping its look, this holds every pixel in place.</Original>}
+          {o.kind === "image" && o.source === "vignette" && (
+            <div className="placement">
+              <VignettePreview size={o.size} softness={o.softness} />
+              <p className="hint">Light is where the layer stays, dark is where it fades away. The network learns the fade, so its edge follows the picture rather than a clean oval.</p>
+            </div>
+          )}
+          {o.kind === "image" && o.source === "vignette" && (
+            <>
+              <Slider label="Size" resetTo={0.8} value={o.size} min={0.1} max={1.5} displayScale={100} digits={0} suffix="%" onChange={(size, g) => onChange({ size }, g)} />
+              <Slider label="Softness" resetTo={0.5} value={o.softness} min={0} max={1} displayScale={100} digits={0} suffix="%" onChange={(softness, g) => onChange({ softness }, g)} />
+            </>
+          )}
+          {o.kind !== "image" && o.source === "original" && (
             <Original layerId={layerId}>
               This is the picture being kept. Its textures and colours are compared with the layer as it trains, not where things are, so the layout can follow your target while the look stays. The number above is how far the look has drifted: 0 is identical.
             </Original>
@@ -368,12 +446,14 @@ function ObjectiveCard({ objective: o, index, value, layerId, onChange, onRemove
             </Original>
           )}
           <Slider label={o.source === "original" || o.kind === "anchor" ? "Strength" : "Weight"} resetTo={1} value={o.weight} min={0.001} max={1000} log digits={3} onChange={(weight, g) => onChange({ weight }, g)} />
+          {o.kind === "image" && <ChannelChips channels={o.channels} hasAlpha={hasAlpha} onChange={(channels) => onChange({ channels })} />}
+          {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="hint">This layer has no transparency to train. Set its output to RGBA in the Network tab; that starts its network again.</p>}
           {o.kind === "image" && (
             <span title="How fine the match is. At 100% every training pixel counts. Lower values compare blurred versions of both pictures, so the target decides the layout and colours while the fine texture stays the layer's own.">
               <Slider label="Detail" resetTo={1} value={o.detail} min={0.02} max={1} log digits={2} onChange={(detail, g) => onChange({ detail }, g)} />
             </span>
           )}
-          {o.kind === "image" && (
+          {o.kind === "image" && colours === 3 && (
             <>
               <Segmented
                 label="Compare"
@@ -463,6 +543,17 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
     push({ ...newObjective("style", null, "original"), weight: 0.3 }); // 0.03 is a light touch, 3 barely lets the picture change
   };
 
+  const others = useApp((s) => s.doc!.layers).filter((l) => l.id !== layer.id);
+  const aimAtLayer = () => {
+    // the layer above this one's neighbours first: the newest other layer
+    const first = others[others.length - 1];
+    push(first ? { ...newObjective("image", null, "layer"), layer: first.id } : newObjective("image", null, "original"));
+  };
+  const fadeOut = () => {
+    if (layer.net.output !== "rgba") notify("A fade needs transparency. Set this layer's output to RGBA in the Network tab first; that starts its network again.");
+    push({ ...newObjective("image", null, "vignette"), channels: "a" });
+  };
+
   const state = status?.status ?? "idle";
   const ready = spec.objectives.some((o) => o.enabled && o.weight > 0);
   return (
@@ -517,6 +608,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             index={i}
             value={status?.losses.objectives[o.id]}
             layerId={layer.id}
+            hasAlpha={layer.net.output === "rgba"}
             onChange={(patch, gesture) => setObjective(o.id, patch, gesture)}
             onRemove={() => set({ objectives: spec.objectives.filter((x) => x.id !== o.id) })}
           />
@@ -527,6 +619,12 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             <Button onClick={() => add("image")} title="Match an image file">An image</Button>
             <Button onClick={() => push(newObjective("image", null, "layers"))} title="Match the layers marked as target, as arranged on the canvas">
               The target layers
+            </Button>
+            <Button onClick={() => aimAtLayer()} title="Match one other layer as it looks now, whether or not it is showing. Use the R G B A switches to give it only some of this layer's outputs.">
+              A layer
+            </Button>
+            <Button onClick={() => fadeOut()} title="Train this layer's transparency to fade out toward the edges of the canvas">
+              A vignette
             </Button>
             <Button onClick={() => add("style")} title="Take on the texture of an image file">A style image</Button>
             <Button onClick={() => add("spectral")} title="Match how much fine and coarse detail there is">A spectrum</Button>

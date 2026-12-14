@@ -35,6 +35,22 @@ def fit_target(store: AssetStore, asset: str, width: int, height: int, fit: str,
     return out[0].permute(1, 2, 0)
 
 
+def vignette(width: int, height: int, size: float, softness: float, device=None) -> torch.Tensor:
+    """(H, W, 4): an opaque grey picture, white in the middle and fading to black at `size`.
+
+    Distance is measured so that 1 touches the middle of each canvas edge (an ellipse on a canvas
+    that is not square); the corners are at about 1.41. The fade takes the last `softness` of the
+    way out and is smooth at both ends.
+    """
+    y = (torch.arange(height, dtype=torch.float32, device=device) + 0.5) / height * 2 - 1
+    x = (torch.arange(width, dtype=torch.float32, device=device) + 0.5) / width * 2 - 1
+    r = torch.sqrt(x[None, :] ** 2 + y[:, None] ** 2)
+    inner = size * (1.0 - softness)
+    t = ((r - inner) / max(size - inner, 1e-6)).clamp(0, 1)
+    value = 1.0 - t * t * (3.0 - 2.0 * t)
+    return torch.stack([value, value, value, torch.ones_like(value)], dim=-1)
+
+
 def _resize(img: torch.Tensor, height: int, width: int) -> torch.Tensor:
     return F.interpolate(img, size=(height, width), mode="bilinear", antialias=True, align_corners=False).clamp(0, 1)
 

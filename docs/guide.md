@@ -40,7 +40,9 @@ Every value is a one-line meter.
 
 ## Train
 
-- **Train toward**: an image, a style image, a spectrum, or the layers marked as target.
+- **Train toward**: an image, the layers marked as target, one other layer, a vignette, a style image, or a spectrum.
+- **R G B A** on an objective chooses which of the layer's outputs it trains. Two objectives can aim different outputs at different things: colour at one picture, transparency at another.
+- A layer whose output is RGBA learns its target's transparency too. A vignette trains transparency to fade out toward the canvas edges.
 - **Keep the original**: hold on to the layer's look from before training, by style, by weights, or both.
   Update replaces the kept original with the layer as it is now.
 - Settings can be changed while training runs. Each run is one undo step.

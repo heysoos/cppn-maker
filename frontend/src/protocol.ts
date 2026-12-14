@@ -60,8 +60,15 @@ export type Objective = {
   kind: "image" | "style" | "spectral" | "text" | "anchor";
   weight: number;
   enabled: boolean;
-  /** What it compares against: an image file, the layers marked as target, or the layer's own original look. */
-  source: "image" | "layers" | "original";
+  /** What it compares against: an image file, the layers marked as target, one layer, the layer's own original look, or a vignette. */
+  source: "image" | "layers" | "layer" | "original" | "vignette";
+  /** source "layer": the id of the layer to aim at. */
+  layer: string | null;
+  /** image: the outputs it trains, as letters of "rgba"; "" is all the layer has. */
+  channels: string;
+  /** vignette: where it has faded out (1 touches the middle of the canvas edges), and how much of the way the fade takes. */
+  size: number;
+  softness: number;
   /** image: 1 matches every training pixel; less compares blurred pictures, so only the layout counts. */
   detail: number;
   asset: string | null;
@@ -122,6 +129,10 @@ export function newObjective(kind: Objective["kind"], asset: string | null, sour
     weight: 1,
     enabled: true,
     source,
+    layer: null,
+    channels: "",
+    size: 0.8,
+    softness: 0.5,
     detail: 1,
     asset,
     fit: "cover",

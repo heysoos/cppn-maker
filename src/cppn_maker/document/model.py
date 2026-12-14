@@ -111,8 +111,16 @@ class Objective:
     weight: float = 1.0
     enabled: bool = True
     # What an image, style or spectral objective compares against: an "image" file (`asset`), the
-    # "layers" marked as target, composited, or (style and spectral) the layer's own "original" look.
+    # "layers" marked as target, composited, one "layer" (`layer`, whether or not it is showing),
+    # the layer's own "original" look, or (image) a "vignette": solid in the middle, fading outwards.
     source: str = "image"
+    layer: str | None = None  # source "layer": the id of the layer to aim at
+    # image: which of the layer's outputs are trained, as letters of "rgba"; "" is all it has. Colour
+    # outputs aim at the same colour of the target; "a" (transparency) aims at the target's own
+    # transparency, or at its brightness when the target is opaque everywhere.
+    channels: str = ""
+    size: float = 0.8  # vignette: where it has faded out; 1 touches the middle of the canvas edges
+    softness: float = 0.5  # vignette: how much of that distance the fade takes; 0 is a hard edge
     asset: str | None = None  # target, style or spectral reference image
     detail: float = 1.0  # image: 1 matches every training pixel; less compares blurred, so only the layout counts
     fit: str = "cover"  # how the image is fitted to the canvas: "cover" | "contain" | "stretch"

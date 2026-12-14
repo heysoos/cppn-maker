@@ -161,10 +161,10 @@ def test_the_original_is_saved_with_the_project(session, tmp_path):
 
 def test_objective_sources_are_checked(session):
     layer_id = session.doc.layers[0].id
-    for bad in ({"kind": "image", "source": "original"}, {"kind": "image", "source": "nowhere"}, {"kind": "image", "source": "layers", "detail": 0}):
+    for bad in ({"kind": "image", "source": "layer"}, {"kind": "image", "source": "nowhere"}, {"kind": "image", "source": "layers", "detail": 0}):
         with pytest.raises(CommandError):
             session.apply({"op": "set_train", "id": layer_id, "props": {"objectives": [{"id": "a", **bad}]}})
-    ok = [{"id": "a", "kind": "style", "source": "original"}, {"id": "b", "kind": "spectral", "source": "original"}, {"id": "c", "kind": "anchor"}]
+    ok = [{"id": "a", "kind": "style", "source": "original"}, {"id": "b", "kind": "spectral", "source": "original"}, {"id": "c", "kind": "anchor"}, {"id": "d", "kind": "image", "source": "original"}]
     session.apply({"op": "set_train", "id": layer_id, "props": {"objectives": ok}})
 
 

@@ -11,6 +11,7 @@ from cppn_maker.app.server import create_app
 from cppn_maker.app.session import CommandError, Session
 from cppn_maker.composite.compositor import composite_region
 from cppn_maker.net.coords import canvas_region
+from cppn_maker.render.layer import render_layer
 from cppn_maker.train import losses as L
 
 
@@ -232,3 +233,91 @@ def test_a_layer_reseeded_while_a_render_was_running_can_still_be_trained(sessio
     session.train_start(layer)
     session.train_run(0.3)
     assert session.trainer.status == "running", session.trainer.message
+
+
+# ---- transparency, single channels, and what an image objective can aim at ----
+
+
+def _rgba_layer(session):
+    """The session's layer with a fourth output: transparency."""
+    layer = session.doc.layers[0].id
+    session.apply({"op": "set_net", "id": layer, "props": {"output": "rgba"}})
+    return layer
+
+
+def _trained_picture(session, layer_id, objectives, steps=150, **props):
+    session.apply({"op": "set_train", "id": layer_id, "props": {"resolution": 64, "lr": 0.01, "objectives": objectives, **props}})
+    session.train_start(layer_id)
+    session.train_run(60.0, until_step=steps)
+    assert session.trainer.status == "running", session.trainer.message
+    first, last = session.trainer.history[0][1], session.trainer.history[-1][1]
+    session.train_stop()
+    layer = next(l for l in session.doc.layers if l.id == layer_id)
+    return render_layer(layer, session.doc.canvas, canvas_region(session.doc.canvas, 64, 43), session.ctx), first, last
+
+
+def _half_see_through():
+    """Opaque on the left, fully transparent on the right."""
+    arr = np.zeros((32, 48, 4), np.uint8)
+    arr[..., :3] = (200, 60, 30)
+    arr[:, :24, 3] = 255
+    return _png(arr)
+
+
+def test_a_vignette_is_solid_in_the_middle_and_gone_at_the_corners(device):
+    v = L.vignette(64, 40, size=0.9, softness=0.5, device=device)
+    assert v.shape == (40, 64, 4) and float(v[..., 3].min()) == 1.0  # the fade is in its brightness
+    value = v[..., 0]
+    assert float(value[20, 32]) == pytest.approx(1.0) and float(value[0, 0]) == 0.0
+    assert float(value[20, 2]) < float(value[20, 12]) <= float(value[20, 30])  # fades toward the edge
+    hard = L.vignette(64, 40, size=0.5, softness=0.0, device=device)[..., 0]
+    assert set(hard.unique().tolist()) == {0.0, 1.0}
+    assert float(L.vignette(64, 40, size=1.5, softness=0.0, device=device)[..., 0].min()) == 1.0  # past the corners: all of it
+
+
+def test_a_layer_with_transparency_learns_its_targets_transparency_by_default(session):
+    layer = _rgba_layer(session)
+    asset = session.import_asset(_half_see_through(), "half.png")["id"]
+    picture, first, last = _trained_picture(session, layer, [{"id": "img", "kind": "image", "asset": asset, "fit": "stretch"}])
+    alpha = picture[..., 3]
+    assert float(alpha[:, :24].mean()) > float(alpha[:, 40:].mean()) + 0.4
+    assert last < first
+
+
+def test_transparency_alone_can_be_trained_toward_a_vignette(session):
+    layer = _rgba_layer(session)
+    objectives = [{"id": "fade", "kind": "image", "source": "vignette", "channels": "a", "size": 0.8, "softness": 0.6}]
+    picture, first, last = _trained_picture(session, layer, objectives)
+    alpha = picture[..., 3]
+    assert float(alpha[16:27, 24:40].mean()) > float(alpha[:5, :8].mean()) + 0.4  # solid centre, clear corner
+    assert last < 0.5 * first
+
+
+def test_one_channel_can_be_trained_toward_another_layer(session):
+    layer = session.doc.layers[0].id
+    other = session.apply({"op": "add_cppn", "seed": 21, "preset": "tiny"})
+    session.apply({"op": "set_layer", "id": other, "props": {"visible": False}})  # it need not be showing
+    want = render_layer(session.doc.layers[1], session.doc.canvas, canvas_region(session.doc.canvas, 64, 43), session.ctx)
+    before = render_layer(session.doc.layers[0], session.doc.canvas, canvas_region(session.doc.canvas, 64, 43), session.ctx)
+    picture, first, last = _trained_picture(session, layer, [{"id": "red", "kind": "image", "source": "layer", "layer": other, "channels": "r"}], steps=200)
+    gap = lambda img, c: float(((img[..., c] - want[..., c]) ** 2).mean())  # noqa: E731
+    assert gap(picture, 0) < 0.5 * gap(before, 0)  # red moved to the other layer's red
+    assert last < first
+
+
+def test_an_objective_that_cannot_run_says_why(session):
+    layer = session.doc.layers[0].id  # three outputs: no transparency
+    for objective, words in [
+        ({"id": "a", "kind": "image", "source": "vignette", "channels": "a"}, "RGBA"),
+        ({"id": "b", "kind": "image", "source": "layer", "layer": "gone"}, "no longer"),
+        ({"id": "c", "kind": "image", "source": "layer", "layer": layer}, "itself"),
+    ]:
+        session.apply({"op": "set_train", "id": layer, "props": {"objectives": [objective]}})
+        session.train_start(layer)
+        session.train_run(0.2)
+        assert session.trainer.status == "stopped" and words in session.trainer.message, session.trainer.message
+        session.train_stop()
+    with pytest.raises(CommandError, match="channels"):
+        session.apply({"op": "set_train", "id": layer, "props": {"objectives": [{"id": "d", "kind": "image", "source": "vignette", "channels": "rx"}]}})
+    with pytest.raises(CommandError, match="vignette"):
+        session.apply({"op": "set_train", "id": layer, "props": {"objectives": [{"id": "e", "kind": "image", "source": "vignette", "size": 0}]}})
