@@ -310,6 +310,100 @@ svg [data-lit] {
   border-radius: 2px;
 }
 
+/* ------------------------------------------------------------ train: add grid, schedule */
+.kit-series {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.kit-addgrid {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  gap: 4px 6px;
+  align-items: start;
+  margin-top: 8px;
+  font-size: 11px;
+}
+
+.kit-addgrid-head {
+  color: var(--c-ink-dim);
+  font-size: 10.5px;
+}
+
+.kit-addgrid-row {
+  padding-top: 4px;
+  color: var(--c-ink-dim);
+}
+
+.kit-add-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kit-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--row);
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  background: var(--c-field);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.kit-add:hover:not(:disabled) {
+  border-color: var(--c-accent);
+}
+
+.kit-add:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.kit-add i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.kit-add .kit-anchor {
+  width: 11px;
+  height: 11px;
+  color: var(--c-ink-dim);
+}
+
+.kit-lr {
+  display: block;
+  width: 100%;
+  max-width: 240px;
+  height: 44px;
+  margin: 2px 0 6px;
+}
+
+.kit-lr path {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 1.5;
+}
+
+.kit-lr line {
+  stroke: var(--c-ink-dim);
+  stroke-dasharray: 2 2;
+}
+
+.kit-lr text {
+  fill: var(--c-ink-dim);
+  font-size: 9px;
+}
+
 /* ------------------------------------------------------------ gallery (?kit) */
 .kit-gallery {
   height: 100vh;

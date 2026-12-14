@@ -2,15 +2,16 @@
 // Settings are ordinary document edits; the engine re-reads them every few milliseconds, so
 // everything here can be changed while a run is going.
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
-import { DEFAULT_TRAIN, newObjective, type CPPNLayer, type HistoryRow, type Objective, type TrainSpec } from "../protocol";
+import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainSpec } from "../protocol";
 import { toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
 import { TrashIcon } from "./icons";
-import { CheckedPicture, FadeProfile, Setting } from "../kit";
+import { AnchorIcon, Card, CategoryLegend, CheckedPicture, FadeProfile, helpAttrs, Setting } from "../kit";
 import { TRAIN } from "../settings/train";
+import { ADD_ITEMS, CATEGORIES, describeObjective, OBJECTIVE, weightBar, type AddItem, type Category } from "../settings/objectives";
 
 const KIND_LABEL: Record<Objective["kind"], string> = { image: "Match an image", style: "Match a style", spectral: "Match a spectrum", text: "Match a description", anchor: "Stay near the original weights" };
 
@@ -405,26 +406,54 @@ function hashKey(text: string): string {
   return (h >>> 0).toString(36);
 }
 
-function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; layerId: string; hasAlpha: boolean; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
+/** The small picture on an objective's card: what it trains toward, where there is one to show. */
+function useThumb(o: Objective, layerId: string): string | undefined {
+  const version = useApp((s) => s.anchors[layerId]);
+  if (o.asset && (o.source === "image" || o.spectrum === "image")) return `center / cover no-repeat url(/api/assets/${o.asset}/thumb?size=64)`;
+  if ((o.source === "original" || o.kind === "anchor") && version) return `center / cover no-repeat url(/api/layers/${layerId}/original?size=64&v=${version})`;
+  if (o.source === "vignette") return `radial-gradient(ellipse closest-side, var(--c-ink) ${Math.round(o.size * (1 - o.softness) * 100)}%, var(--c-well) ${Math.round(o.size * 100)}%)`;
+  return undefined;
+}
+
+function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, onToggle, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; layerId: string; hasAlpha: boolean; open: boolean; onToggle: () => void; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
   const setTargetView = useApp((s) => s.setTargetView);
   const layers = useApp((s) => s.doc!.layers);
+  const look = describeObjective(o);
+  const thumb = useThumb(o, layerId);
   const colours = o.kind === "image" ? trainedChannels(o.channels, hasAlpha).replace("a", "").length : 3;
   const fromFile = o.source === "image" && !!o.asset;
   const replace = async () => {
     const asset = await chooseImage();
     if (asset) onChange({ asset: asset.id });
   };
+  const anchored = look.anchor;
   return (
-    <div className="objective" data-off={!o.enabled || undefined}>
-      <header className="objective-head">
-        <span className="series-dot" style={{ background: `var(--c-series-${(index % SERIES) + 1})` }} />
-        <span className="objective-title">{title(o)}</span>
-        <span className="objective-value">{fmt(value)}</span>
-        <Toggle label="On" checked={o.enabled} onChange={(enabled) => onChange({ enabled })} />
-        <IconButton title="Remove this objective" onClick={onRemove}>
-          <TrashIcon />
-        </IconButton>
-      </header>
+    <Card
+      title={title(o)}
+      dot={look.colour}
+      thumb={thumb}
+      badge={
+        <>
+          <i className="kit-series" style={{ background: `var(--c-series-${(index % SERIES) + 1})` }} {...helpAttrs("Chart line", "This goal's line on the chart above.")} />
+          {anchored && <AnchorIcon />}
+        </>
+      }
+      bar={weightBar(o.weight)}
+      value={fmt(value)}
+      open={open}
+      onToggle={onToggle}
+      off={!o.enabled}
+      link={`obj:${o.id}`}
+      help={`${CATEGORIES[look.category].label}. ${look.help} The bar is its ${anchored ? "strength" : "weight"}; the number is its loss now.`}
+      actions={
+        <>
+          <Toggle label="On" checked={o.enabled} onChange={(enabled) => onChange({ enabled })} />
+          <IconButton title="Remove this objective" onClick={onRemove}>
+            <TrashIcon />
+          </IconButton>
+        </>
+      }
+    >
       <div className="objective-body">
         {fromFile && (o.kind !== "spectral" || o.spectrum === "image") && <Placement objective={o} onReplace={replace} />}
         <div className="objective-fields">
@@ -451,15 +480,13 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, onChange
           {o.kind === "image" && o.source === "layer" && <p className="hint">Trains toward that layer as it looks now, whether or not it is showing.</p>}
           {o.kind === "image" && o.source === "original" && <Original layerId={layerId}>The picture this layer made before training. Unlike keeping its look, this holds every pixel in place.</Original>}
           {o.kind === "image" && o.source === "vignette" && (
-            <div className="placement">
-              <VignettePreview size={o.size} softness={o.softness} />
-              <p className="hint">Light is where the layer stays, dark is where it fades away. The network learns the fade, so its edge follows the picture rather than a clean oval.</p>
-            </div>
-          )}
-          {o.kind === "image" && o.source === "vignette" && (
             <>
-              <Slider label="Size" resetTo={0.8} value={o.size} min={0.1} max={1.5} displayScale={100} digits={0} suffix="%" onChange={(size, g) => onChange({ size }, g)} />
-              <Slider label="Softness" resetTo={0.5} value={o.softness} min={0} max={1} displayScale={100} digits={0} suffix="%" onChange={(softness, g) => onChange({ softness }, g)} />
+              <div className="placement">
+                <VignettePreview size={o.size} softness={o.softness} />
+                <p className="hint">Light is where the layer stays, dark is where it fades away. The network learns the fade, so its edge follows the picture rather than a clean oval.</p>
+              </div>
+              <Setting spec={OBJECTIVE.size} value={o.size} onChange={(size, g) => onChange({ size }, g)} />
+              <Setting spec={OBJECTIVE.softness} value={o.softness} onChange={(softness, g) => onChange({ softness }, g)} />
             </>
           )}
           {o.kind !== "image" && o.source === "original" && (
@@ -472,55 +499,26 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, onChange
               This is the picture being kept. Here the network itself is held: the further its weights move from the ones that made this picture, the more it costs. The number above is how far they have moved: 0 is untouched.
             </Original>
           )}
-          <Slider label={o.source === "original" || o.kind === "anchor" ? "Strength" : "Weight"} resetTo={1} value={o.weight} min={0.001} max={1000} log digits={3} onChange={(weight, g) => onChange({ weight }, g)} />
+          <Setting spec={OBJECTIVE.weight} label={anchored ? "Strength" : "Weight"} value={o.weight} onChange={(weight, g) => onChange({ weight }, g)} />
           {o.kind === "image" && <ChannelChips channels={o.channels} hasAlpha={hasAlpha} onChange={(channels) => onChange({ channels })} />}
           {o.kind === "image" && o.source !== "vignette" && trainedChannels(o.channels, hasAlpha).includes("a") && (
             <>
-              <span title="The alpha this layer is trained to where the target is empty. Ignore: unconstrained, like its colour there. Transparent: alpha 0. Feathered: opaque on the target, fading to transparent around its outline.">
-                <Segmented
-                  label="Outside target"
-                  value={o.outside}
-                  resetTo="free"
-                  options={[
-                    { value: "free", label: "Ignore" },
-                    { value: "clear", label: "Transparent" },
-                    { value: "fade", label: "Feathered" },
-                  ]}
-                  onChange={(outside) => onChange({ outside })}
-                />
-              </span>
+              <Setting spec={OBJECTIVE.outside} value={o.outside} onChange={(outside) => onChange({ outside })} />
               {o.outside !== "free" && <AimPreview layerId={layerId} objective={o} />}
               {o.outside === "fade" && (
                 <>
-                  <Slider label="Feather" link="fade:feather" help="Width of the fade, as a share of the canvas height. 0 is a hard edge." resetTo={0.1} value={o.feather} min={0} max={0.5} displayScale={100} digits={0} suffix="%" onChange={(feather, g) => onChange({ feather }, g)} />
-                  <Slider label="Shift edge" link="fade:edge" help="Where the fade starts, measured from the target's outline. Positive keeps an opaque margin around the target; negative starts the fade inside it." resetTo={0} value={o.edge} min={-0.2} max={0.2} displayScale={100} digits={0} suffix="%" onChange={(edge, g) => onChange({ edge }, g)} />
+                  <Setting spec={OBJECTIVE.feather} link="fade:feather" value={o.feather} onChange={(feather, g) => onChange({ feather }, g)} />
+                  <Setting spec={OBJECTIVE.edge} link="fade:edge" value={o.edge} onChange={(edge, g) => onChange({ edge }, g)} />
                 </>
               )}
             </>
           )}
           {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="hint">This layer has no transparency to train. Set its output to RGBA in the Network tab; that starts its network again.</p>}
-          {o.kind === "image" && (
-            <span title="How fine the match is. At 100% every training pixel counts. Lower values compare blurred versions of both pictures, so the target decides the layout and colours while the fine texture stays the layer's own.">
-              <Slider label="Detail" resetTo={1} value={o.detail} min={0.02} max={1} log digits={2} onChange={(detail, g) => onChange({ detail }, g)} />
-            </span>
-          )}
+          {o.kind === "image" && <Setting spec={OBJECTIVE.detail} value={o.detail} onChange={(detail, g) => onChange({ detail }, g)} />}
           {o.kind === "image" && colours === 3 && (
             <>
-              <Segmented
-                label="Compare"
-                value={o.metric}
-                options={[
-                  { value: "mse", label: "Colour" },
-                  { value: "luma", label: "Brightness" },
-                  { value: "ssim", label: "Structure" },
-                ]}
-                onChange={(metric) => onChange({ metric })}
-              />
-              {o.metric !== "ssim" && (
-                <span title="Both pictures are first brought to the same average level and the same spread of light and dark, so a layer with the right shapes is not penalised for being darker or flatter than the target.">
-                  <Toggle label="Match the pattern, not the overall level" checked={o.match_contrast} onChange={(match_contrast) => onChange({ match_contrast })} />
-                </span>
-              )}
+              <Setting spec={OBJECTIVE.metric} value={o.metric} onChange={(metric) => onChange({ metric })} />
+              {o.metric !== "ssim" && <Setting spec={OBJECTIVE.match_contrast} value={o.match_contrast} onChange={(match_contrast) => onChange({ match_contrast })} />}
             </>
           )}
           {o.kind === "spectral" && o.source === "image" && (
@@ -539,7 +537,7 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, onChange
                   } else onChange({ spectrum });
                 }}
               />
-              {o.spectrum === "slope" && <Slider label="Falloff β" resetTo={2} value={o.beta} min={0} max={4} onChange={(beta, g) => onChange({ beta }, g)} />}
+              {o.spectrum === "slope" && <Setting spec={OBJECTIVE.beta} value={o.beta} onChange={(beta, g) => onChange({ beta }, g)} />}
             </>
           )}
           {o.kind === "style" && (
@@ -551,21 +549,67 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, onChange
               ))}
             </details>
           )}
-          {fromFile && (o.kind === "image" || o.kind === "style" || o.spectrum === "image") && (
-            <Segmented
-              label="Placement"
-              value={o.fit}
-              options={[
-                { value: "cover", label: "Fill" },
-                { value: "contain", label: "Fit" },
-                { value: "stretch", label: "Stretch" },
-              ]}
-              onChange={(fit) => onChange({ fit })}
-            />
-          )}
+          {fromFile && (o.kind === "image" || o.kind === "style" || o.spectrum === "image") && <Setting spec={OBJECTIVE.fit} value={o.fit} onChange={(fit) => onChange({ fit })} />}
         </div>
       </div>
+    </Card>
+  );
+}
+
+/** Ways to add a goal: a row for each kind of comparison, new targets on the left, anchors to
+ * where the layer started on the right. */
+function AddGrid({ onAdd, disabled }: { onAdd: (item: AddItem) => void; disabled: (item: AddItem) => boolean }) {
+  const rows = (Object.keys(CATEGORIES) as Category[]).filter((c) => ADD_ITEMS.some((i) => i.category === c));
+  const cell = (c: Category, anchor: boolean) => (
+    <div className="kit-add-cell">
+      {ADD_ITEMS.filter((i) => i.category === c && i.anchor === anchor).map((item) => (
+        <button key={item.label} type="button" className="kit-add" disabled={disabled(item)} onClick={() => onAdd(item)} {...helpAttrs(item.label, item.help)}>
+          <i style={{ background: CATEGORIES[c].colour }} />
+          {item.label}
+          {anchor && <AnchorIcon />}
+        </button>
+      ))}
     </div>
+  );
+  return (
+    <div className="kit-addgrid">
+      <span />
+      <span className="kit-addgrid-head">Toward something new</span>
+      <span className="kit-addgrid-head">Anchor to the start</span>
+      {rows.map((c) => (
+        <Fragment key={c}>
+          <span className="kit-addgrid-row" data-link={`cat:${c}`} {...helpAttrs(CATEGORIES[c].label, CATEGORIES[c].help)}>
+            {CATEGORIES[c].label}
+          </span>
+          {cell(c, false)}
+          {cell(c, true)}
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** The learning rate over a run: where it starts, how it steps down, and where this run is. */
+function LrSchedule({ lr, decay, every, maxSteps, step }: { lr: number; decay: number; every: number; maxSteps: number; step: number }) {
+  const W = 240;
+  const H = 44;
+  const span = Math.max(maxSteps || 0, every * 5, step * 1.2, 10);
+  const end = lr * decay ** Math.floor(span / every);
+  const lo = Math.log10(Math.min(end, lr) * 0.8);
+  const hi = Math.log10(lr * 1.25);
+  const y = (v: number) => 4 + (H - 8) * (1 - (Math.log10(v) - lo) / (hi - lo || 1));
+  const x = (s: number) => (s / span) * W;
+  let d = `M0 ${y(lr)}`;
+  for (let k = 1; k * every <= span && k < 400; k++) d += ` H${x(k * every)} V${y(lr * decay ** k)}`;
+  d += ` H${W}`;
+  return (
+    <svg className="kit-lr" viewBox={`0 0 ${W} ${H}`} {...helpAttrs("Learning-rate schedule", "The learning rate across a run, on a log scale: it starts at the rate above and is multiplied by the decay every so many steps. The mark is this layer's step.")}>
+      <path d={d} />
+      {step > 0 && <line x1={x(step)} x2={x(step)} y1={0} y2={H} />}
+      <text x={W - 2} y={9} textAnchor="end">
+        {Math.round(span)} steps
+      </text>
+    </svg>
   );
 }
 
@@ -597,28 +641,22 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const setObjective = (id: string, patch: Partial<Objective>, gesture?: string) => set({ objectives: spec.objectives.map((o) => (o.id === id ? { ...o, ...patch } : o)) }, gesture);
   const run = (action: "start" | "pause" | "resume" | "stop") => send({ type: "train", action, layer: layer.id });
 
-  const add = async (kind: Objective["kind"]) => {
-    if (kind === "spectral") return set({ objectives: [...spec.objectives, newObjective(kind, null)] });
-    if (kind === "style" && !caps.style) notify("The style model (VGG19, 548 MB) will be downloaded the first time this objective runs.");
-    const asset = await chooseImage();
-    if (asset) set({ objectives: [...spec.objectives, newObjective(kind, asset.id)] });
-  };
-
-  const push = (objective: Objective) => set({ objectives: [...spec.objectives, objective] });
-  const keepLook = () => {
-    if (!caps.style) notify("The style model (VGG19, 548 MB) will be downloaded the first time this objective runs.");
-    push({ ...newObjective("style", null, "original"), weight: 0.3 }); // 0.03 is a light touch, 3 barely lets the picture change
-  };
-
   const others = useApp((s) => s.doc!.layers).filter((l) => l.id !== layer.id);
-  const aimAtLayer = () => {
-    // the layer above this one's neighbours first: the newest other layer
-    const first = others[others.length - 1];
-    push(first ? { ...newObjective("image", null, "layer"), layer: first.id } : newObjective("image", null, "original"));
-  };
-  const fadeOut = () => {
-    if (layer.net.output !== "rgba") notify("A fade needs transparency. Set this layer's output to RGBA in the Network tab first; that starts its network again.");
-    push({ ...newObjective("image", null, "vignette"), channels: "a" });
+  // a card starts folded, except the one just added and a lone goal
+  const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  const add = async (item: AddItem) => {
+    if (item.needs === "style" && !caps.style) notify("The style model (VGG19, 548 MB) will be downloaded the first time this objective runs.");
+    if (item.needs === "alpha" && layer.net.output !== "rgba") notify("A fade needs transparency. Set this layer's output to RGBA in the Network tab first; that starts its network again.");
+    let asset: string | null = null;
+    if (item.pick) {
+      const got = await chooseImage();
+      if (!got) return;
+      asset = got.id;
+    }
+    // the newest other layer first
+    const objective = item.make({ asset, layer: others[others.length - 1]?.id ?? null });
+    setOpenIds((ids) => ({ ...ids, [objective.id]: true }));
+    set({ objectives: [...spec.objectives, objective] });
   };
 
   const state = status?.status ?? "idle";
@@ -677,7 +715,11 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section title="Objectives">
-        {spec.objectives.length === 0 && <p className="hint">Choose what this layer should learn. Several objectives are added together by their weights.</p>}
+        {spec.objectives.length === 0 ? (
+          <p className="hint">Choose what this layer should learn. Several goals are added together by their weights.</p>
+        ) : (
+          <CategoryLegend only={[...new Set(spec.objectives.map((o) => describeObjective(o).category))]} />
+        )}
         {spec.objectives.map((o, i) => (
           <ObjectiveCard
             key={o.id}
@@ -686,63 +728,33 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             value={status?.losses.objectives[o.id]}
             layerId={layer.id}
             hasAlpha={layer.net.output === "rgba"}
+            open={openIds[o.id] ?? spec.objectives.length === 1}
+            onToggle={() => setOpenIds((ids) => ({ ...ids, [o.id]: !(ids[o.id] ?? spec.objectives.length === 1) }))}
             onChange={(patch, gesture) => setObjective(o.id, patch, gesture)}
             onRemove={() => set({ objectives: spec.objectives.filter((x) => x.id !== o.id) })}
           />
         ))}
-        <div className="add-groups">
-          <span className="add-label">Train toward</span>
-          <div className="row add-row">
-            <Button onClick={() => add("image")} title="Match an image file">An image</Button>
-            <Button onClick={() => push(newObjective("image", null, "layers"))} title="Match the layers marked as target, as arranged on the canvas">
-              The target layers
-            </Button>
-            <Button onClick={() => aimAtLayer()} title="Match one other layer as it looks now, whether or not it is showing. Use the R G B A switches to give it only some of this layer's outputs.">
-              A layer
-            </Button>
-            <Button onClick={() => fadeOut()} title="Train this layer's transparency to fade out toward the edges of the canvas">
-              A vignette
-            </Button>
-            <Button onClick={() => add("style")} title="Take on the texture of an image file">A style image</Button>
-            <Button onClick={() => add("spectral")} title="Match how much fine and coarse detail there is">A spectrum</Button>
-          </div>
-          <span className="add-label">Keep the original</span>
-          <div className="row add-row">
-            <Button onClick={() => keepLook()} title="A style objective pointed at this layer's own picture from before training: keeps its texture while the layout changes">
-              Its look
-            </Button>
-            <Button onClick={() => push({ ...newObjective("anchor", null), weight: 10 })} title="Penalise the weights for moving away from where they started">
-              Its weights
-            </Button>
-          </div>
-        </div>
+        <AddGrid onAdd={add} disabled={(item) => item.needs === "other-layer" && others.length === 0} />
       </Section>
 
       <Section title="Learning">
-        <Slider label="Learning rate" resetTo={DEFAULT_TRAIN.lr} value={spec.lr} min={1e-6} max={1e-1} log digits={6} onChange={(lr, g) => set({ lr }, g)} />
-        <Segmented
-          label="Optimiser"
-          value={spec.optimizer}
-          options={[
-            { value: "adam", label: "Adam" },
-            { value: "sgd", label: "SGD" },
-          ]}
-          onChange={(optimizer) => set({ optimizer })}
-        />
-        <Slider label="Decay" resetTo={1} value={spec.lr_decay} min={0.1} max={1} onChange={(lr_decay, g) => set({ lr_decay }, g)} />
-        <NumberField label="Decay every" resetTo={DEFAULT_TRAIN.decay_every} value={spec.decay_every} digits={0} suffix=" steps" onCommit={(v) => set({ decay_every: Math.max(1, Math.round(v)) })} />
-        <Toggle label="Normalise gradients" checked={spec.grad_norm} onChange={(grad_norm) => set({ grad_norm })} />
-        <Toggle label="Keep the colour layer fixed" checked={spec.trainable === "freeze_readout"} onChange={(on) => set({ trainable: on ? "freeze_readout" : "all" })} />
+        <Setting spec={TRAIN.lr} value={spec.lr} onChange={(lr, g) => set({ lr }, g)} />
+        <Setting spec={TRAIN.lr_decay} value={spec.lr_decay} onChange={(lr_decay, g) => set({ lr_decay }, g)} />
+        {spec.lr_decay < 1 && <Setting spec={TRAIN.decay_every} value={spec.decay_every} onChange={(decay_every, g) => set({ decay_every: Math.max(1, Math.round(decay_every)) }, g)} />}
+        {spec.lr_decay < 1 && <LrSchedule lr={spec.lr} decay={spec.lr_decay} every={spec.decay_every} maxSteps={spec.max_steps} step={status?.step ?? leftOff} />}
+        <Setting spec={TRAIN.optimizer} value={spec.optimizer} onChange={(optimizer) => set({ optimizer: optimizer as TrainSpec["optimizer"] })} />
+        <Setting spec={TRAIN.grad_norm} value={spec.grad_norm} onChange={(grad_norm) => set({ grad_norm })} />
+        <Setting spec={TRAIN.freeze_readout} value={spec.trainable === "freeze_readout"} onChange={(on) => set({ trainable: on ? "freeze_readout" : "all" })} />
       </Section>
 
       <Section title="Sampling">
-        <Segmented label="Resolution" resetTo={DEFAULT_TRAIN.resolution} value={spec.resolution} options={[64, 128, 256, 384, 512].map((v) => ({ value: v, label: String(v) }))} onChange={(resolution) => set({ resolution })} />
-        <Slider label="Latent noise" resetTo={0} value={spec.z_noise} min={0} max={1} onChange={(z_noise, g) => set({ z_noise }, g)} />
-        <Slider label="Position noise" resetTo={0} value={spec.coord_noise} min={0} max={2} suffix=" px" onChange={(coord_noise, g) => set({ coord_noise }, g)} />
+        <Setting spec={TRAIN.resolution} value={spec.resolution} onChange={(resolution) => set({ resolution })} />
+        <Setting spec={TRAIN.z_noise} value={spec.z_noise} onChange={(z_noise, g) => set({ z_noise }, g)} />
+        <Setting spec={TRAIN.coord_noise} value={spec.coord_noise} onChange={(coord_noise, g) => set({ coord_noise }, g)} />
         <Setting spec={TRAIN.mask_aware} value={spec.mask_aware} onChange={(mask_aware) => set({ mask_aware })} />
         <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
         <NumberField label="Repaint every" resetTo={DEFAULT_TRAIN.preview_every} value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
-        <p className="hint">"Stop after 0" trains until you stop it. A higher resolution learns finer detail and takes longer per step.</p>
+        <p className="hint">"Stop after 0" trains until you stop it.</p>
       </Section>
     </>
   );

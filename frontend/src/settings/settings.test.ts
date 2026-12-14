@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { newObjective, type Objective } from "../protocol";
 import { ALL_SETTINGS } from "./registry";
 import { problems, type SettingSpec } from "./spec";
-import { CATEGORIES, describeObjective } from "./objectives";
+import { ADD_ITEMS, CATEGORIES, describeObjective, OBJECTIVE, weightBar } from "./objectives";
+import { TRAIN } from "./train";
+import { DEFAULT_TRAIN, type TrainSpec } from "../protocol";
 
 describe("setting specs", () => {
   const entries = Object.entries(ALL_SETTINGS).flatMap(([group, specs]) => Object.entries(specs).map(([key, spec]) => [`${group}.${key}`, spec as SettingSpec] as const));
@@ -59,5 +61,37 @@ describe("training settings", () => {
     expect(spec?.kind).toBe("flag");
     expect(spec?.label).toMatch(/layer's mask/);
     expect(spec?.help).toMatch(/No effect without a mask/);
+  });
+});
+
+describe("train tab", () => {
+  it("each training setting starts where the engine does", () => {
+    for (const [key, spec] of Object.entries(TRAIN)) {
+      if (key in DEFAULT_TRAIN) expect([key, spec.default]).toEqual([key, DEFAULT_TRAIN[key as keyof TrainSpec]]);
+    }
+    expect(Object.keys(TRAIN)).toEqual(expect.arrayContaining(["lr", "lr_decay", "optimizer", "resolution", "z_noise", "coord_noise", "grad_norm"]));
+  });
+
+  it("each objective setting starts where a new objective does", () => {
+    const fresh = newObjective("image", null);
+    for (const [key, spec] of Object.entries(OBJECTIVE)) expect([key, spec.default]).toEqual([key, fresh[key as keyof Objective]]);
+    expect(Object.keys(OBJECTIVE)).toEqual(expect.arrayContaining(["weight", "detail", "outside", "feather", "edge", "size", "softness", "metric", "fit"]));
+  });
+
+  it("the Add grid puts each goal in its own category's row and the anchors in their column", () => {
+    expect(ADD_ITEMS.length).toBeGreaterThanOrEqual(8);
+    for (const item of ADD_ITEMS) {
+      const d = describeObjective(item.make());
+      expect([item.label, d.category, d.anchor]).toEqual([item.label, item.category, item.anchor]);
+      expect(item.help.length).toBeGreaterThan(20);
+    }
+    expect(ADD_ITEMS.filter((i) => i.anchor).map((i) => i.category)).toEqual(expect.arrayContaining(["pixels", "texture", "weights"]));
+  });
+
+  it("the weight bar grows with the weight, 0 to 1 across the slider's range", () => {
+    expect(weightBar(OBJECTIVE.weight.min)).toBeCloseTo(0);
+    expect(weightBar(OBJECTIVE.weight.max)).toBeCloseTo(1);
+    expect(weightBar(1)).toBeCloseTo(0.5);
+    expect(weightBar(10)).toBeGreaterThan(weightBar(1));
   });
 });
