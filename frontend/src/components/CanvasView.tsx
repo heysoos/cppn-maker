@@ -1,5 +1,6 @@
 // The live canvas: WebGL composite, a 2D overlay for the frame and crop marks, pointer tools,
 // and the loop that asks the engine for rasters once things have settled.
+import { soloDoc, soloLayer } from "../solo";
 import { shownDoc } from "../targetView";
 import { useEffect, useRef } from "react";
 import { Compositor, type Chrome } from "../gl/compositor";
@@ -222,7 +223,7 @@ export function CanvasView() {
       const onMask = brush && layer && (layer.kind !== "image" || brush.on === "mask");
       compositor.maskOnly = state.maskView && state.doc.layers.some((l) => l.id === state.maskView) ? state.maskView : null;
       compositor.overlay = onMask && state.maskOverlay ? layer!.id : null;
-      compositor.draw(compositor.maskOnly ? state.doc : shownDoc(state.doc, state.targetView), view, chrome);
+      compositor.draw(compositor.maskOnly ? state.doc : soloLayer(state.doc, state.solo) ? soloDoc(state.doc, state.solo) : shownDoc(state.doc, state.targetView), view, chrome);
       // the origin marker is in the way most of the time: it shows only when it is what you turn or scale about
       const transforming = state.transforming && !!layer && !brush;
       const box = transforming ? layerBox(layer!.transform, state.doc.canvas.width_px / state.doc.canvas.height_px) : null;
@@ -245,7 +246,7 @@ export function CanvasView() {
       const regionKey = JSON.stringify(region);
       compositor.prune(state.doc);
       ledger.keep(new Set(state.doc.layers.map((l) => l.id)));
-      const needed = plan({ doc: state.doc, renderKeys: state.renderKeys, maskKeys: state.maskKeys, view, ...compositor.cached() });
+      const needed = plan({ doc: soloDoc(state.doc, state.solo), renderKeys: state.renderKeys, maskKeys: state.maskKeys, view, ...compositor.cached() });
       const request = (id: string, kind: "layer" | "mask", key: string) => {
         const req = ledger.want(`${kind}:${id}`, key, regionKey);
         if (req !== null) send({ type: "render", layer: id, kind, region, req });
@@ -288,7 +289,7 @@ export function CanvasView() {
     resize();
 
     const unsubscribe = useApp.subscribe((state, previous) => {
-      if (state.tool !== previous.tool || state.brush !== previous.brush || state.maskView !== previous.maskView || state.maskOverlay !== previous.maskOverlay || state.selectedId !== previous.selectedId) {
+      if (state.tool !== previous.tool || state.brush !== previous.brush || state.maskView !== previous.maskView || state.maskOverlay !== previous.maskOverlay || state.selectedId !== previous.selectedId || state.solo !== previous.solo) {
         wrap.style.cursor = state.tool === "brush" ? "crosshair" : "";
         invalidate();
       }

@@ -5,6 +5,7 @@ import { chooseImages, onFrame, send } from "../net/socket";
 import { placeMenu } from "../place";
 import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
+import { soloLayer, toggleSolo } from "../solo";
 import { newGestureId, useApp } from "../state/store";
 import { liveRun, trainingMark } from "../training";
 import { IconButton, pretty, Segmented, Select } from "./controls";
@@ -58,6 +59,11 @@ function SweepButton({ layer, prop, title, children }: { layer: Layer; prop: "vi
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.stopPropagation(); // not a click on the row: the selection stays where it is
+        if (prop === "visible" && e.altKey) {
+          // Alt-click the eye: this layer by itself, and back
+          useApp.getState().setSolo(toggleSolo(useApp.getState().solo, layer.id));
+          return;
+        }
         sweep = { prop, value: !layer[prop], gesture: newGestureId() };
         set(sweep.value, sweep.gesture);
       }}
@@ -82,6 +88,8 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
   const setBrush = useApp((s) => s.setBrush);
   const maskView = useApp((s) => s.maskView);
   const setMaskView = useApp((s) => s.setMaskView);
+  const solo = useApp((s) => s.solo);
+  const setSolo = useApp((s) => s.setSolo);
   useEffect(() => {
     const close = () => onClose();
     window.addEventListener("pointerdown", close);
@@ -125,6 +133,7 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
       style={{ left: (place ?? at).x, top: (place ?? at).y, visibility: place ? "visible" : "hidden" }}
       onPointerDown={(e) => e.stopPropagation()}
     >
+      {item(solo === layer.id ? "Show every layer" : "Show only this layer", () => setSolo(toggleSolo(solo, layer.id)))}
       {item(layer.mask ? "Paint on the mask" : "Add a mask and paint on it", paintMask)}
       {layer.mask && item(maskView === layer.id ? "Back to the picture" : "Show the mask", () => setMaskView(maskView === layer.id ? null : layer.id))}
       {layer.mask && item("Remove the mask", () => sendCmd({ op: "set_mask", id: layer.id, mask: null }))}
@@ -147,6 +156,8 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
   const setBrush = useApp((s) => s.setBrush);
   const maskShown = useApp((s) => s.maskView === layer.id);
   const training = useApp((s) => trainingMark(s.training, layer.id));
+  const soloing = useApp((s) => !!s.doc && !!soloLayer(s.doc, s.solo));
+  const soloed = useApp((s) => soloing && s.solo === layer.id);
   const maskKey = useApp((s) => s.maskKeys[layer.id]);
   const setMaskView = useApp((s) => s.setMaskView);
   const [renaming, setRenaming] = useState(false);
@@ -164,6 +175,8 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       data-target={layer.target || undefined}
       data-kind={kind}
       data-training={training || undefined}
+      data-solo={soloed || undefined}
+      data-muted={(soloing && !soloed) || undefined}
       data-clip={layer.clip || undefined}
       title={layer.clip ? "Clipped to the layer below: it shows only where that layer does. Alt-click to release it." : "Right-click for masks and paint layers. Alt-click clips this layer to the one below, so it shows only where that layer does."}
       onClick={(e) => {
@@ -198,8 +211,12 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
         if (id && id !== layer.id) sendCmd({ op: "move_layer", id, index });
       }}
     >
-      <SweepButton layer={layer} prop="visible" title={layer.visible ? "Hide layer. Drag up or down to hide several." : "Show layer. Drag up or down to show several."}>
-        <EyeIcon off={!layer.visible} />
+      <SweepButton
+        layer={layer}
+        prop="visible"
+        title={soloed ? "Shown by itself. Alt-click to show every layer again." : `${layer.visible ? "Hide layer. Drag up or down to hide several." : "Show layer. Drag up or down to show several."} Alt-click to show only this layer.`}
+      >
+        <EyeIcon off={soloing ? !soloed : !layer.visible} />
       </SweepButton>
       <SweepButton
         layer={layer}
@@ -236,6 +253,11 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
           <span className="layer-kind" data-kind={kind}>
             {KIND_LABEL[kind]}
           </span>
+          {soloed && (
+            <span className="layer-solo" title="Only this layer is shown on the canvas. Alt-click its eye, or press Esc, to show every layer again.">
+              Solo
+            </span>
+          )}
           {training && (
             <span className="layer-training" data-state={training} title={training === "running" ? "This layer is training" : "This layer's training is paused"}>
               {training === "running" ? "Training" : "Paused"}
@@ -269,6 +291,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
 export function LayersPanel() {
   const doc = useApp((s) => s.doc);
   const training = useApp((s) => liveRun(s.training));
+  const soloName = useApp((s) => (s.doc ? (soloLayer(s.doc, s.solo)?.name ?? null) : null));
   const selectedId = useApp((s) => s.selectedId);
   const sendCmd = useApp((s) => s.sendCmd);
   const blendModes = useApp((s) => s.blendModes);
@@ -289,6 +312,11 @@ export function LayersPanel() {
       <header className="panel-head">
         <h2>Layers</h2>
         <div className="panel-actions">
+          {soloName !== null && (
+            <button type="button" className="button end-solo" onClick={() => useApp.getState().setSolo(null)} title="The canvas shows one layer by itself. Click, or press Esc, to show every layer again.">
+              Solo: {soloName} ✕
+            </button>
+          )}
           {training && (
             <button type="button" className="button stop-training" onClick={() => send({ type: "train", action: "stop" })} title="Stop all training. The layer keeps what it has learned and can carry on later.">
               <StopIcon /> Stop training

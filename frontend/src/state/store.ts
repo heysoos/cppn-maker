@@ -81,6 +81,9 @@ export type AppState = {
   /** The layer whose mask is shown on the canvas in place of the picture, if any. */
   maskView: string | null;
   setMaskView: (layerId: string | null) => void;
+  /** The layer shown on the canvas by itself, if any (see solo.ts). */
+  solo: string | null;
+  setSolo: (layerId: string | null) => void;
   /** While brushing a mask: show the whole layer with the hidden parts tinted red, rather than the result. */
   maskOverlay: boolean;
   setMaskOverlay: (on: boolean) => void;
@@ -236,6 +239,8 @@ export const useApp = create<AppState>()((set, get) => ({
   setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
   maskView: null,
   setMaskView: (maskView) => set({ maskView }),
+  solo: null,
+  setSolo: (solo) => set({ solo }),
   maskOverlay: true,
   setMaskOverlay: (maskOverlay) => set({ maskOverlay }),
   setTheme: (theme) => set({ theme }),

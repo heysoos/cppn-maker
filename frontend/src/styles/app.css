@@ -934,6 +934,15 @@ input[type="range"]::-moz-range-thumb {
   background-size: auto, 10px 10px;
 }
 
+.points-note {
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.points-note .hint {
+  margin: 0;
+}
+
 .fill-head span {
   width: 64px;
   flex: none;
@@ -1356,6 +1365,31 @@ input[type="range"]::-moz-range-thumb {
   .layer-training[data-state="running"] {
     animation: none;
   }
+}
+
+/* Solo: one layer shown by itself. Its row is tagged, the others step back. */
+.layer-solo {
+  display: inline-block;
+  padding: 0 5px;
+  margin-right: 2px;
+  border-radius: var(--r-1);
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+  font-weight: var(--fw-strong);
+}
+
+.layer-row[data-muted] > :not(.icon-button) {
+  opacity: 0.45;
+}
+
+.end-solo {
+  margin-right: var(--s-1);
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--c-accent);
+  border-color: color-mix(in srgb, var(--c-accent) 55%, transparent);
 }
 
 .stop-training {

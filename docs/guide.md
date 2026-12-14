@@ -25,6 +25,7 @@ Every value is a one-line meter.
 ## Layers
 
 - Add CPPN, image (several at once), paint and fill layers. Drag to reorder, double-click to rename.
+- **Solo**: Alt-click a layer's eye (or right-click the layer) to see only that layer on the canvas, even if it is hidden, a target or clipped. Alt-click again, press Esc, or use the Solo button at the top of the panel to show everything. Solo is a way of looking: it changes nothing in the project or the export.
 - The layer being trained carries a Training tag, and Stop training appears at the top of the panel while a run is going. One layer trains at a time.
 - A fill layer is one colour or a gradient, set in its Layer tab. Each colour has its own opacity, so a gradient can fade out. A linear gradient runs across the canvas and a radial one spreads from the layer's centre; move, rotate and scale the layer to place it.
 - Shift- or Ctrl-click selects several; moving, scaling, rotating and layer settings apply to all of them.
@@ -48,7 +49,7 @@ Every value is a one-line meter.
 - A layer whose output is RGBA becomes opaque where its target is. **Outside target** sets what its alpha is trained to elsewhere: Ignore (unconstrained), Transparent, or Feathered (a fade around the target's outline, with a width and an edge shift). A vignette trains transparency to fade out toward the canvas edges.
 - **Keep the original**: hold on to the layer's look from before training, by style, by weights, or both.
   Update replaces the kept original with the layer as it is now.
-- **Look at** (under Sampling) chooses where a step compares the layer with its targets. Whole canvas is an even grid and the default. Target area fits that grid to the part the image goals cover, so a cut-out is seen more closely. Scattered draws new points every step where the goals ask for something, so the layer also learns the target between the grid's pixels; Emphasis on detail sends more points to edges and texture, and Points per step trades speed against a noisier loss. Goals that compare whole pictures (structure, style, spectrum, layout) always use the grid.
+- **Look at** (under Sampling) chooses where a step compares the layer with its targets. Whole canvas is an even grid and the default. Target area fits that grid to the part the image goals cover, so a cut-out is seen more closely. Scattered draws new points every step where the goals ask for something, so the layer also learns the target between the grid's pixels; Emphasis on detail sends more points to edges and texture, and Points per step trades speed against a noisier loss (a slider that ends at what fits in video memory with the layer's network; Same as the grid follows the even grid's count). Goals that compare whole pictures (structure, style, spectrum, layout) always use the grid.
 - Settings can be changed while training runs. Each run is one undo step.
 - Training carries on where it stopped: the optimiser, the learning-rate schedule and the chart are kept with the layer, in duplicates and pasted copies, and in the saved project. **Start fresh** forgets them.
 
