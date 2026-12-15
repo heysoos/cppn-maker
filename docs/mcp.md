@@ -28,7 +28,8 @@ Claude Desktop, in `claude_desktop_config.json`:
 }
 ```
 
-Add a project path after `mcp` to open it at start.
+On macOS and Linux the program is `.venv/bin/cppn-maker` instead. Add a project path after
+`mcp` to open it at start.
 
 ## Ask
 
