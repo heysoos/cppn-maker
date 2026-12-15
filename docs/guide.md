@@ -20,7 +20,7 @@ Every value is a one-line meter.
 | Drag the row | change it (Shift for fine steps) |
 | Click the number | type a value |
 | Right-click | reset |
-| Alt-click | lock: Randomize and presets leave it alone |
+| Alt-click | lock: Randomise and presets leave it alone |
 
 ## Layers
 
@@ -36,7 +36,7 @@ Every value is a one-line meter.
 
 ## Network
 
-- Under the diagram: the **seed**, **Randomize** (rolls everything that is not locked) and **Variations**.
+- Under the diagram: the **seed**, **Randomise** (new values for everything that is not locked) and **Variations**.
 - **Presets** are thumbnails of the selected layer in each preset's network. Save your own.
 - **Inputs**: up to eight formulas over `x y r a`, with thumbnails, and the **input scale** (how far the coordinates reach).
 - **Layers**: one width per layer and an activation for each. Fourier features show example waves.

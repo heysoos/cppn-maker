@@ -189,7 +189,7 @@ export function LayerTab({ layer }: { layer: Layer }) {
               Remove
             </Button>
           ) : (
-            <Button onClick={importMask}>Import mask</Button>
+            <Button onClick={importMask} help="Use an image as this layer's mask.">+ Mask</Button>
           )
         }
       >

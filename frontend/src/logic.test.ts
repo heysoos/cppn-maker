@@ -250,26 +250,28 @@ describe("store reconciliation", () => {
     expect(useApp.getState().renderKeys).toEqual({ a: "k-a", b: "k-b" });
   });
 
-  it("solo shows the selected layer: soloing selects it, and selecting another moves the solo there", () => {
+  it("solo is its own set of layers: selecting neither starts nor moves it", () => {
     const { setSolo, select } = useApp.getState();
-    useApp.setState({ solo: null });
+    setSolo([]);
     select("a");
-    expect(useApp.getState().solo).toBeNull(); // selecting alone never soloes
-    setSolo("b");
-    expect(useApp.getState()).toMatchObject({ solo: "b", selectedId: "b", selectedIds: ["b"] });
-    select("a");
-    expect(useApp.getState()).toMatchObject({ solo: "a", selectedId: "a" });
-    setSolo(null);
-    expect(useApp.getState()).toMatchObject({ solo: null, selectedId: "a" });
+    expect(useApp.getState().solo).toEqual([]); // selecting alone never soloes
+    setSolo(["a", "b"]);
+    select("b");
+    expect(useApp.getState()).toMatchObject({ solo: ["a", "b"], selectedId: "b" });
+    setSolo([]);
+    expect(useApp.getState()).toMatchObject({ solo: [], selectedId: "b" });
   });
 
-  it("solo follows a new layer, and ends when its layer is deleted", () => {
+  it("a new layer joins the solo so it can be seen, and a deleted one leaves it", () => {
     const { setSolo, receive } = useApp.getState();
-    setSolo("a");
+    setSolo(["a"]);
     receive(stateMsg(doc(cppn("a"), cppn("b"), cppn("c")), { created: "c" }));
-    expect(useApp.getState()).toMatchObject({ solo: "c", selectedId: "c" });
-    receive(stateMsg(doc(cppn("a"), cppn("b"))));
-    expect(useApp.getState().solo).toBeNull();
+    expect(useApp.getState().solo).toEqual(["a", "c"]);
+    receive(stateMsg(doc(cppn("b"), cppn("c"))));
+    expect(useApp.getState().solo).toEqual(["c"]);
+    setSolo([]);
+    receive(stateMsg(doc(cppn("b"), cppn("c"), cppn("d")), { created: "d" }));
+    expect(useApp.getState().solo).toEqual([]); // nothing soloed: a new layer starts none
   });
 
   it("applies an edit locally at once and sends it with an increasing sequence number", () => {

@@ -36,14 +36,6 @@ export const EyeIcon = ({ off }: { off?: boolean }) => (
     {off && <path d="M2.500 13.500 13.500 2.500" />}
   </Icon>
 );
-/** Solo: one thing in view, alone in the frame. */
-export const SoloIcon = () => (
-  <Icon>
-    <path d="M1.500 4.500v-3h3M11.500 1.500h3v3M14.500 11.500v3h-3M4.500 14.500h-3v-3" />
-    <path d="M3.500 8S5.200 5 8 5s4.500 3 4.500 3S10.800 11 8 11 3.500 8 3.500 8Z" />
-    <circle cx="8" cy="8" r="1.200" />
-  </Icon>
-);
 export const PlusIcon = () => (
   <Icon>
     <path d="M8 3v10M3 8h10" />

@@ -76,7 +76,7 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
       {locked.length > 0 && (
         <div className="preset-locks">
           <LockIcon open={false} />
-          <span title="Presets and Randomize leave locked settings as they are. The pictures below already include them.">
+          <span title="Presets and Randomise leave locked settings as they are. The pictures below already include them.">
             Locked, so presets keep {locked.length === 1 ? "it" : "them"}: {locked.map(lockLabel).join(", ")}
           </span>
           <Button onClick={() => clearLocks(layer.id)} title="Unlock every setting of this layer">

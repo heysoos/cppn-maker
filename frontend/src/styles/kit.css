@@ -13,9 +13,10 @@
   min-height: 0;
 }
 
+/* Two lines of help, and under them one line of keys: how to use what is pointed at. */
 .help-bar {
   flex: none;
-  height: 52px;
+  height: 62px;
   padding: 6px var(--s-3);
   overflow: hidden;
   border-top: 1px solid var(--c-line);
@@ -23,6 +24,24 @@
   color: var(--c-ink-dim);
   font-size: var(--fs-small);
   line-height: 1.4;
+}
+
+.help-bar p {
+  margin: 0;
+}
+
+.help-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.help-keys {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--c-ink-faint);
 }
 
 .help-bar b {
@@ -755,10 +774,6 @@ path.net-wire {
 
 .shape-foot {
   margin-top: 3px;
-}
-
-.shape-count {
-  margin-left: auto;
 }
 
 /* ------------------------------------------------------------ fades: what a fade setting does */

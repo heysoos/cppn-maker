@@ -21,6 +21,7 @@ describe("setting specs", () => {
     expect(problems({ kind: "amount", label: "X", help: "Long enough help.", min: 0, max: 1, default: 0.5, log: true })).toContain("a log scale needs a minimum above 0");
     expect(problems({ kind: "choice", label: "X", help: "Long enough help.", default: "c", options: [{ value: "a", label: "A" }] })).toContain("default is not one of its options");
     expect(problems({ kind: "amount", label: "X", help: "The strip shows the colour.", min: 0, max: 1, default: 0.5 })).toContain("help promises a strip it does not have");
+    expect(problems({ kind: "flag", label: "X", help: "Feeds waves in. Starts the network again.", default: false, rebuilds: true })[0]).toMatch(/repeats/);
   });
 });
 

@@ -119,7 +119,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         title="Network"
         actions={
           <div className="row">
-            <IconButton title="Roll a new shape" help="Roll a new shape. Locked layers stay." onClick={() => void restart({ widths: randomWidths(net.inputs.length + net.image_inputs.length, net.z_dim, lockedWidths()) })}>
+            <IconButton title="Randomise the shape" help="A new random shape. Locked layers stay." onClick={() => void restart({ widths: randomWidths(net.inputs.length + net.image_inputs.length, net.z_dim, lockedWidths()) })}>
               <DiceIcon />
             </IconButton>
             <LockButton lockKey={`${id}/shape`} what="The whole shape" />
@@ -136,7 +136,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
           </IconButton>
           <LockButton lockKey={`${id}/seed`} what="Seed" />
           <Button onClick={() => void randomize()} help="New seed, shape, inputs, input scale and latent. Locked settings stay as they are.">
-            <DiceIcon /> Randomize
+            <DiceIcon /> Randomise
           </Button>
           <Button onClick={() => setShowVariations((v) => !v)} help="Browse alternatives side by side.">
             {showVariations ? "Hide variations" : "Variations"}
@@ -196,7 +196,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
 
       <Section title="Output" actions={<LockButton lockKey={`${id}/output`} what="Colour output" />}>
         <div data-link="out">
-          <Setting spec={NETWORK.output} value={net.output} columns={4} options={NETWORK.output.options.map((o) => ({ ...o, picture: outputPictures[o.value], link: "out" }))} onChange={(output) => void restart({ output })} />
+          <Setting spec={NETWORK.output} bare value={net.output} columns={4} options={NETWORK.output.options.map((o) => ({ ...o, picture: outputPictures[o.value], link: "out" }))} onChange={(output) => void restart({ output })} />
         </div>
         {net.output === "mono" && (
           <div className="gradient">
@@ -220,7 +220,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         actions={
           <div className="row">
             <Button onClick={() => sendCmd({ op: "set_z", id, z: randomLatent(layer.z.length) })} help="A new random latent vector.">
-              <DiceIcon /> Randomize
+              <DiceIcon /> Randomise
             </Button>
             <Button onClick={() => sendCmd({ op: "set_z", id, z: layer.z.map(() => 0) })} help="Set every latent value to zero.">
               Zero
@@ -229,7 +229,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
           </div>
         }
       >
-        <Bars values={layer.z} min={NETWORK.latent.min} max={NETWORK.latent.max} resetTo={NETWORK.latent.default} label="Latent" help="Each bar is one latent value: drag it up or down, Shift for fine, right-click to reset. Changing them morphs the picture without changing its character." link="z" onChange={setZ} />
+        <Bars values={layer.z} min={NETWORK.latent.min} max={NETWORK.latent.max} resetTo={NETWORK.latent.default} label="Latent" help="Each bar is one latent value. Changing them morphs the picture without changing its character." link="z" onChange={setZ} />
         <Setting spec={NETWORK.z_dim} value={net.z_dim} onChange={(v) => void restart({ z_dim: Math.max(1, Math.round(v)) })} />
       </Section>
 

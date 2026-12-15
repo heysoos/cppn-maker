@@ -42,7 +42,7 @@ export type AppState = {
   trainHistory: HistoryRow[];
   trainEvents: TrainEvent[]; // settings changed during the current run
   trainCaps: { style: boolean; text: boolean };
-  /** Values Randomize must leave alone, keyed "<layer id>/<setting>". Not part of the document. */
+  /** Values Randomise must leave alone, keyed "<layer id>/<setting>". Not part of the document. */
   locks: Record<string, true>;
   toggleLock: (key: string) => void;
   /** Unlock everything of one layer. */
@@ -82,9 +82,9 @@ export type AppState = {
   /** The layer whose mask is shown on the canvas in place of the picture, if any. */
   maskView: string | null;
   setMaskView: (layerId: string | null) => void;
-  /** The layer shown on the canvas by itself, if any (see solo.ts). It is always the selected layer. */
-  solo: string | null;
-  setSolo: (layerId: string | null) => void;
+  /** The layers shown on the canvas by themselves, if any (see solo.ts). */
+  solo: string[];
+  setSolo: (layerIds: string[]) => void;
   /** While brushing a mask: show the whole layer with the hidden parts tinted red, rather than the result. */
   maskOverlay: boolean;
   setMaskOverlay: (on: boolean) => void;
@@ -121,9 +121,16 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
     lastAck: Math.max(state.lastAck, msg.ack ?? 0),
     selectedId,
     selectedIds,
-    solo: state.solo && ids.has(state.solo) ? selectedId : null, // solo goes with the selection; it ends with its layer
+    // a deleted layer leaves the solo; a new one joins it, so what was just made can be seen
+    solo: soloAfter(state.solo, ids, msg.created),
     needsFit: state.needsFit || replaced,
   };
+}
+
+function soloAfter(solo: string[], ids: Set<string>, created: string | undefined): string[] {
+  const kept = solo.filter((id) => ids.has(id));
+  const next = kept.length && created && ids.has(created) && !kept.includes(created) ? [...kept, created] : kept;
+  return next.length === solo.length && next.every((id, i) => id === solo[i]) ? solo : next;
 }
 
 function canvasChanged(a: Doc, b: Doc): boolean {
@@ -234,8 +241,7 @@ export const useApp = create<AppState>()((set, get) => ({
       const order = state.doc?.layers.map((layer) => layer.id) ?? [];
       const selectedIds = pickLayers(order, state.selectedIds, state.selectedId, id, mode);
       const selectedId = selectedIds[selectedIds.length - 1] ?? null;
-      // while one layer is shown by itself, it is the selected one: what is edited is what is seen
-      return { selectedIds, selectedId, solo: state.solo && selectedId };
+      return { selectedIds, selectedId };
     }),
   setViewport: (viewport) => set({ viewport, settleAt: Date.now() + SETTLE_MS, needsFit: false }),
   setViewSize: (width, height) => set({ viewSize: { width, height }, settleAt: Date.now() + SETTLE_MS }),
@@ -245,8 +251,8 @@ export const useApp = create<AppState>()((set, get) => ({
   setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
   maskView: null,
   setMaskView: (maskView) => set({ maskView }),
-  solo: null,
-  setSolo: (solo) => set(solo ? { solo, selectedId: solo, selectedIds: [solo] } : { solo: null }),
+  solo: [],
+  setSolo: (solo) => set({ solo }),
   maskOverlay: true,
   setMaskOverlay: (maskOverlay) => set({ maskOverlay }),
   setTheme: (theme) => set({ theme }),

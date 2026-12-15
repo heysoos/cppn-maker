@@ -19,15 +19,17 @@ type Props = {
   off?: boolean;
   link?: string;
   help?: string;
+  /** The keys line: how to read and use the card. */
+  keys?: string;
   /** Buttons at the end of the line; clicks on them do not fold the card. */
   actions?: ReactNode;
   children?: ReactNode;
 };
 
-export function Card({ title, dot, thumb, badge, bar, value, open, onToggle, off, link, help, actions, children }: Props) {
+export function Card({ title, dot, thumb, badge, bar, value, open, onToggle, off, link, help, keys, actions, children }: Props) {
   return (
     <div className="kit-card" data-open={open || undefined} data-off={off || undefined} data-link={link}>
-      <div className="kit-card-head" role="button" tabIndex={0} aria-expanded={open} onClick={onToggle} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle())} {...helpAttrs(title, help)}>
+      <div className="kit-card-head" role="button" tabIndex={0} aria-expanded={open} onClick={onToggle} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle())} {...helpAttrs(title, help, keys ?? "Click to open or close")}>
         <svg className="kit-chev" viewBox="0 0 10 10" aria-hidden>
           <path d="M3 1.5 7 5 3 8.5" />
         </svg>
@@ -53,13 +55,15 @@ export function Card({ title, dot, thumb, badge, bar, value, open, onToggle, off
 }
 
 /** A label above its control, with an optional note on the right of the label. */
-export function Block({ label, note, help, children }: { label: string; note?: ReactNode; help?: string; children: ReactNode }) {
+export function Block({ label, note, help, bare, children }: { label: string; note?: ReactNode; help?: string; bare?: boolean; children: ReactNode }) {
   return (
     <div className="kit-block" {...helpAttrs(label, help)}>
-      <div className="kit-label">
-        {label}
-        {note !== undefined && <span>{note}</span>}
-      </div>
+      {!bare && (
+        <div className="kit-label">
+          {label}
+          {note !== undefined && <span>{note}</span>}
+        </div>
+      )}
       {children}
     </div>
   );

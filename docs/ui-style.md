@@ -26,7 +26,17 @@ in `frontend/src/kit/`; the gallery shows them all (open the app with `?kit`, e.
    result next to its sliders, updated as they move. A slider alone is not enough.
 4. **Help in the help bar, not in tooltips.** Every control takes `help`; the panel's help bar
    shows it while the mouse is over it, after the label in bold. Write it as a short plain
-   sentence that does not repeat the label. Say what the extremes do. Outside a panel with a help bar (the Layers panel, the top bar, the tools, dialogs) the same text shows as a tooltip, by itself (`installTooltips` in `kit/help.ts`): nothing is ever left without hover text.
+   sentence that does not repeat the label. Say what the extremes do. Outside a panel with a help
+   bar (the Layers panel, the top bar, the tools, dialogs) the same text shows as a tooltip, by
+   itself (`installTooltips` in `kit/help.ts`): nothing is ever left without hover text.
+   - **Two lines at most: 120 characters.** Say what the control is for, not how it works
+     inside; no citations. `helpText.test.ts` fails on longer help.
+   - **Gestures go on the keys line, never in the help.** The help bar's third line says how to
+     use what is pointed at ("Drag, Shift for fine · right-click resets · Alt-click locks"). Kit
+     controls write it themselves from what they can do (`dragKeys`, `clickKeys` in
+     `kit/help.ts`); a custom control passes it as `helpAttrs(name, help, keys)`.
+   - **⟲ means "starts the network again".** A setting with `rebuilds: true` (or a control with
+     `restarts`) shows it on the keys line; its help does not say it again.
 5. **Overview, then settings.** A section may start with a diagram (the network, the objective
    map). Give each part of the diagram and the setting below it the same `link` (e.g.
    `layer:2`, `obj:<id>`); hovering one lights up the other.
@@ -53,6 +63,31 @@ in `frontend/src/kit/`; the gallery shows them all (open the app with `?kit`, e.
    colour literal anywhere else. Channel colours are `--c-chan-r/g/b/a`; loss categories are
    `--c-cat-*`.
 
+14. **One word for one thing**, in British spelling. `vocabulary.test.ts` fails on a replaced
+    word.
+
+    | say            | for                                              | not                         |
+    | -------------- | ------------------------------------------------ | --------------------------- |
+    | Randomise      | the dice: new values for what is not locked      | Randomize, Roll, Reroll     |
+    | + Noun         | adding something (+ Layer, + Input, + Mask)      | Add an input, Import mask   |
+    | Solo           | the dot on a layer row                           | Show only this layer        |
+    | Reset          | back to the default (right-click)                | Restore, Clear              |
+    | Lock           | keep a value when randomising (Alt-click)        | Pin, Freeze                 |
+
+15. **Every control looks like one, at any value.** A meter always draws its track, and a tick
+    where right-click puts it back, so a meter at 0 still reads as a control. No native
+    `<select>` or `<input type="range">`: use `<Setting>`, `Choice` or `Slider`.
+16. **One place per fact, one signal per state.** A setting alone under a heading of its own name
+    is `bare` (no second label). A number shown in a diagram is not shown again under it. A state
+    (a target, a solo) is marked once on a row, not by a tint, a badge and an icon together.
+17. **Captions report, help explains.** Text that stays on screen says something live (a count, a
+    size, what is selected). How-to sentences belong in help, where they show only when asked for.
+18. **Names are never cut short.** Labels, card titles and column headings fit at the narrowest
+    panel width (320 px); shorten the name rather than letting it end in an ellipsis.
+19. **Per-layer switches live on the row, in one column each.** Eye (shown), solo dot (shown by
+    itself), target. Each is a `SweepButton`: press and drag down the column to set a run of
+    layers. Panel-wide buttons in the Layers header add or remove layers only.
+
 ## Losses
 
 Every training goal has a category (what it compares) and may be an anchor (it pulls toward
@@ -73,7 +108,7 @@ in `KINDS`; a new kind of comparison is one entry in `CATEGORIES` plus a token i
 
 ## Adding a setting: checklist
 
-- [ ] Spec in a registry, with label, help, default and range.
+- [ ] Spec in a registry, with label, help (≤120 characters, no gestures), default and range.
 - [ ] Drawn with `<Setting>`, or with a kit control that takes the same `help`, `link` and reset.
 - [ ] If it changes where or how much something applies: a live picture of the result.
 - [ ] If it has a part in a diagram: the same `link` on both.
@@ -81,4 +116,5 @@ in `KINDS`; a new kind of comparison is one entry in `CATEGORIES` plus a token i
 - [ ] `?audit` (or `cppnAudit()` in the console) finds nothing on the tab: it checks that sections
       fold, links are not shared, rows fill the width, tile pictures stay small and no text
       crosses a line.
+- [ ] Its words are in the vocabulary (rule 14), and it looks like a control at any value.
 - [ ] Anything the approved mockup draws for it is drawn: see `docs/ui-mockup-parity.md`.

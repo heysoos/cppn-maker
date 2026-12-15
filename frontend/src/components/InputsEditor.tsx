@@ -170,7 +170,7 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
         </span>
         <Toggle label="Normalise" checked={layer.net.normalize_inputs} onChange={(normalize_inputs) => setNet({ normalize_inputs })} resetTo={false} />
         <Button onClick={() => setNet({ inputs: rollInputs(inputs, isLocked, layer.net.normalize_inputs) })} title="New formulas for every input that is not locked">
-          <DiceIcon /> Roll
+          <DiceIcon /> Randomise
         </Button>
         <Button onClick={() => void reset()} disabled={isDefault} title="Back to the default inputs: x, y and r, not normalised">
           Reset
@@ -203,7 +203,7 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
           }}
           title="Adding or removing an input starts the network again from its seed"
         >
-          Add an input
+          + Input
         </Button>
       </div>
       <div className="expr-hints">
@@ -222,7 +222,7 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
       </div>
       <p className="hint">Click a formula, then a name to insert it. Also + - * / ^, numbers, pi and e. Thumbnails show each input across the canvas at the current zoom.</p>
       <details className="fold">
-        <summary>What Roll makes</summary>
+        <summary>What Randomise makes</summary>
         <Slider label="Complexity" value={gen.complexity} min={0} max={1} resetTo={0.5} onChange={(complexity) => updateGen({ ...gen, complexity })} />
         <Segmented
           label="Vocabulary"

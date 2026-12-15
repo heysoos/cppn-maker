@@ -1,12 +1,12 @@
-// Project name, file menu, undo/redo, theme and export.
+// Project name, File and View menus (the theme is under View), undo/redo and export.
 import { useEffect, useRef, useState } from "react";
 import { newProject, openProject, redo, saveProject, saveProjectAs, undo, useUi } from "../actions";
 import { useApp } from "../state/store";
 import { applyTheme, THEMES } from "../themes";
-import { Button, IconButton, Select } from "./controls";
+import { Button, IconButton } from "./controls";
 import { RedoIcon, UndoIcon } from "./icons";
 
-type Item = { label: string; keys?: string; run: () => void };
+type Item = { label: string; keys?: string; checked?: boolean; run: () => void };
 
 function Menu({ label, items }: { label: string; items: Item[] }) {
   const [open, setOpen] = useState(false);
@@ -44,13 +44,17 @@ function Menu({ label, items }: { label: string; items: Item[] }) {
             <li key={item.label} role="none">
               <button
                 type="button"
-                role="menuitem"
+                role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+                aria-checked={item.checked}
                 onClick={() => {
                   setOpen(false);
                   item.run();
                 }}
               >
-                <span>{item.label}</span>
+                <span>
+                  {item.checked !== undefined && <i className="menu-check">{item.checked ? "✓" : ""}</i>}
+                  {item.label}
+                </span>
                 {item.keys && <kbd>{item.keys}</kbd>}
               </button>
             </li>
@@ -83,7 +87,20 @@ export function TopBar() {
           { label: "Export…", keys: "Ctrl+E", run: () => openDialog("export") },
         ]}
       />
-      <Menu label="View" items={[{ label: "Fit canvas in window", keys: "Ctrl+0", run: requestFit }]} />
+      <Menu
+        label="View"
+        items={[
+          { label: "Fit canvas in window", keys: "Ctrl+0", run: requestFit },
+          ...THEMES.map((t) => ({
+            label: `${t.label} theme`,
+            checked: theme === t.id,
+            run: () => {
+              applyTheme(t.id);
+              setTheme(t.id);
+            },
+          })),
+        ]}
+      />
       <div className="topbar-group">
         <IconButton title={undoInfo.undoLabel ? `Undo ${undoInfo.undoLabel} (Ctrl+Z)` : "Undo (Ctrl+Z)"} disabled={!undoInfo.canUndo} onClick={undo}>
           <UndoIcon />
@@ -96,14 +113,6 @@ export function TopBar() {
         {project.name}
         {project.dirty && <span className="dirty" title="Unsaved changes" aria-label="Unsaved changes" />}
       </span>
-      <Select
-        value={theme}
-        options={THEMES.map((t) => ({ value: t.id as string, label: t.label }))}
-        onChange={(id) => {
-          applyTheme(id);
-          setTheme(id);
-        }}
-      />
       <Button kind="primary" onClick={() => openDialog("export")}>
         Export
       </Button>

@@ -4,10 +4,21 @@
 
 export const HELP_DEFAULT = "Point at anything to read what it does. Right-click resets a control.";
 
-/** Attributes that give an element help text, under a name shown in bold. */
-export function helpAttrs(name: string | undefined, help: string | undefined): Record<string, string> {
-  if (!help) return {};
-  return name ? { "data-help": help, "data-help-name": name } : { "data-help": help };
+/** Attributes that give an element help text, under a name shown in bold. `keys` says how to use
+ * it (drag, right-click…): the help bar shows it on a line of its own, so help never repeats it. */
+export function helpAttrs(name: string | undefined, help: string | undefined, keys?: string): Record<string, string> {
+  if (!help && !keys) return {};
+  return { "data-help": help ?? "", ...(name && { "data-help-name": name }), ...(keys && { "data-help-keys": keys }) };
+}
+
+/** The keys line of a control that is dragged, from what it can do. */
+export function dragKeys({ reset, lock, restarts }: { reset?: boolean; lock?: boolean; restarts?: boolean }): string {
+  return ["Drag, Shift for fine", "click the number to type", reset && "right-click resets", lock && "Alt-click locks", restarts && "⟲ starts the network again"].filter(Boolean).join(" · ");
+}
+
+/** The keys line of a control that is clicked. */
+export function clickKeys({ reset, restarts }: { reset?: boolean; restarts?: boolean }): string {
+  return [reset && "Right-click resets", restarts && "⟲ starts the network again"].filter(Boolean).join(" · ");
 }
 
 type Pointed = { closest?: (selector: string) => Pointed | null; getAttribute?: (name: string) => string | null } | null;
@@ -16,9 +27,10 @@ type Pointed = { closest?: (selector: string) => Pointed | null; getAttribute?: 
 export function strayHelp<T extends Pointed>(target: T): { element: NonNullable<T>; text: string } | null {
   const element = target?.closest?.("[data-help]");
   const text = element?.getAttribute?.("data-help");
-  if (!element || !text || element.closest?.(".hover-scope")) return null;
+  if (!element || text == null || element.closest?.(".hover-scope")) return null;
   const name = element.getAttribute?.("data-help-name");
-  return { element: element as NonNullable<T>, text: name ? `${name}. ${text}` : text };
+  const keys = element.getAttribute?.("data-help-keys");
+  return { element: element as NonNullable<T>, text: `${name ? `${name}. ${text}` : text}${keys ? ` (${keys})` : ""}` };
 }
 
 /** Show such help as the browser's own tooltip. An element's own title is left alone. */

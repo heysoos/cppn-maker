@@ -9,7 +9,7 @@ export type Category = "pixels" | "texture" | "meaning" | "weights";
 
 export const CATEGORIES: Record<Category, { label: string; colour: string; help: string }> = {
   pixels: { label: "Pixels", colour: "var(--c-cat-pixels)", help: "Compare two pictures place by place: colour or brightness (MSE), or local structure (SSIM). Where things are matters." },
-  texture: { label: "Texture", colour: "var(--c-cat-texture)", help: "Compare statistics with positions thrown away: style (which image features occur together) and spectrum (how much fine and coarse detail). The layout is free." },
+  texture: { label: "Texture", colour: "var(--c-cat-texture)", help: "Compares statistics, not positions: style (which features occur together) and spectrum (fine and coarse detail)." },
   meaning: { label: "Meaning", colour: "var(--c-cat-meaning)", help: "Compare what a picture shows, as an image-and-text model sees it, not how it is drawn." },
   weights: { label: "Weights", colour: "var(--c-cat-weights)", help: "Act on the network itself, not on its picture: regularisers." },
 };
@@ -46,7 +46,7 @@ const KINDS: Record<Kind, { category: Category; names: Partial<Record<Source, st
   anchor: {
     category: "weights",
     names: { image: "Weight anchor" },
-    help: "Pulls every weight back toward its starting value. In the literature: L2-SP (Li et al. 2018); EWC is the same idea with a per-weight importance. Strength is how hard it pulls.",
+    help: "Pulls every weight back toward its starting value (L2-SP). Strength is how hard it pulls.",
   },
 };
 
@@ -77,7 +77,7 @@ export const OBJECTIVE = {
   }),
   detail: amount({
     label: "Detail",
-    help: "How fine the match is. At 100% every training pixel counts. Lower values compare blurred versions of both pictures, so the target decides the layout and colours while the fine texture stays the layer's own.",
+    help: "How fine the match is. At 100% every pixel counts; lower compares blurred pictures, so fine texture stays free.",
     min: 0.02,
     max: 1,
     log: true,
@@ -86,7 +86,7 @@ export const OBJECTIVE = {
   }),
   outside: choice({
     label: "Outside target",
-    help: "The transparency this layer is trained to where the target is empty. Ignore: left free, like its colour there. Transparent: see-through. Feathered: opaque on the target, fading to see-through around its outline.",
+    help: "What this layer is trained to where the target is empty: left free, see-through, or fading out around it.",
     default: "free",
     look: "tiles",
     options: [
@@ -98,7 +98,7 @@ export const OBJECTIVE = {
   feather: amount({ label: "Feather", help: "Width of the fade, as a share of the canvas height. 0 is a hard edge.", min: 0, max: 0.5, displayScale: 100, digits: 0, suffix: "%", default: 0.1 }),
   edge: amount({
     label: "Shift edge",
-    help: "Where the fade starts, measured from the target's outline. Positive keeps an opaque margin around the target; negative starts the fade inside it.",
+    help: "Where the fade starts from the target's outline. Above 0 keeps an opaque margin; below 0 starts inside it.",
     min: -0.2,
     max: 0.2,
     displayScale: 100,
@@ -110,7 +110,7 @@ export const OBJECTIVE = {
   softness: amount({ label: "Softness", help: "How much of the way from the middle the fade takes. 0 is a hard edge.", min: 0, max: 1, displayScale: 100, digits: 0, suffix: "%", default: 0.5 }),
   metric: choice({
     label: "Compare",
-    help: "What counts as a match. Colour: every channel (MSE). Brightness: light and dark only, colours free. Structure: local patterns of light and dark (SSIM).",
+    help: "What counts as a match. Colour: every channel. Brightness: light and dark only. Structure: local patterns.",
     default: "mse",
     look: "tiles",
     options: [
@@ -121,12 +121,12 @@ export const OBJECTIVE = {
   }),
   match_contrast: flag({
     label: "Match the pattern, not the overall level",
-    help: "Both pictures are first brought to the same average level and the same spread of light and dark, so a layer with the right shapes is not penalised for being darker or flatter than the target.",
+    help: "Evens out brightness and contrast first, so the right shapes are not penalised for being darker or flatter.",
     default: false,
   }),
   fit: choice({
     label: "Placement",
-    help: "How the image sits on the canvas. Fill covers it and crops; Fit shows all of it and leaves the rest free; Stretch fills it and distorts.",
+    help: "How the image sits on the canvas. Fill crops it; Fit shows all of it; Stretch distorts it.",
     default: "cover",
     options: [
       { value: "cover", label: "Fill" },
@@ -164,7 +164,7 @@ export const ADD_ITEMS: AddItem[] = [
     category: "pixels",
     anchor: false,
     needs: "other-layer",
-    help: "Match one other layer as it looks now, whether or not it is showing. Use the R G B A switches to give it only some of this layer's outputs.",
+    help: "Match another layer as it looks now, shown or not. The R G B A switches pick which outputs it trains.",
     make: (w) => ({ ...newObjective("image", null, "layer"), layer: w?.layer ?? null }),
   },
   { label: "A vignette", category: "pixels", anchor: false, needs: "alpha", help: "Train this layer's transparency to fade out toward the edges of the canvas.", make: () => ({ ...newObjective("image", null, "vignette"), channels: "a" }) },

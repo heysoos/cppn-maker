@@ -4,7 +4,7 @@ import { amount, choice, flag } from "./spec";
 export const TRAIN = {
   lr: amount({
     label: "Learning rate",
-    help: "How big a step the network takes each time. Too high and the picture jumps about; too low and it barely moves. Changing it during a run takes effect at once.",
+    help: "How big each step is. Too high and the picture jumps about; too low and it barely moves. Takes effect at once.",
     min: 1e-6,
     max: 1e-1,
     log: true,
@@ -13,7 +13,7 @@ export const TRAIN = {
   }),
   optimizer: choice({
     label: "Optimiser",
-    help: "How each step is taken. Adam adapts the step to every weight and is the usual choice; SGD takes plain steps and needs a higher learning rate.",
+    help: "How each step is taken. Adam adapts to every weight and is the usual choice; SGD needs a higher learning rate.",
     default: "adam",
     options: [
       { value: "adam", label: "Adam" },
@@ -44,7 +44,7 @@ export const TRAIN = {
   }),
   freeze_readout: flag({
     label: "Keep the colour layer fixed",
-    help: "Trains every layer of the network except the last, which turns its features into colours. The palette stays while the shapes change.",
+    help: "Trains every layer except the last, which turns features into colours: the palette stays, the shapes change.",
     default: false,
   }),
   resolution: choice<number>({
@@ -55,25 +55,25 @@ export const TRAIN = {
   }),
   sampling: choice({
     label: "Look at",
-    help: "Which places a training step compares with the target. Whole canvas is an even grid over everything. Target area fits that grid to the part of the canvas the targets cover, so the same pixels see it more closely. Scattered draws new points every step, so the layer learns the target between the grid's pixels too.",
+    help: "Which places a training step compares with the target. Point at each choice to read what it does.",
     default: "grid",
     options: [
       { value: "grid", label: "Whole canvas", help: "An even grid over the whole canvas, the same every step." },
-      { value: "area", label: "Target area", help: "The same grid, fitted to the part of the canvas the image goals cover. A goal that trains transparency everywhere keeps the whole canvas." },
-      { value: "scatter", label: "Scattered", help: "New points every step, only where the image goals ask for something, each compared with the target at its own place. Goals that compare whole pictures (structure, style, spectrum, layout) keep the grid." },
-      { value: "patches", label: "Patches", help: "The whole canvas on the even grid, and a few close-up squares cut afresh every step where the image goals have detail. Every image goal is compared on them, structure and layout included; the patches are shown below as training goes." },
+      { value: "area", label: "Target area", help: "The even grid, fitted to the part of the canvas the image goals cover, so it is seen more closely." },
+      { value: "scatter", label: "Scattered", help: "New points every step where the image goals ask for something. Goals that compare whole pictures keep the grid." },
+      { value: "patches", label: "Patches", help: "The whole canvas, plus close-up squares cut afresh each step where the target has detail." },
     ],
   }),
   emphasis: amount({
     label: "Emphasis on detail",
-    help: "Where the scattered points go. 0 spreads them evenly over the target; higher sends more of them to its edges and textures and fewer to its flat parts, which are then matched less exactly.",
+    help: "Where scattered points go. 0 spreads them evenly; higher sends more to edges and textures, fewer to flat parts.",
     min: 0,
     max: 1,
     default: 0.5,
   }),
   patches: amount({
     label: "Patches per step",
-    help: "How many close-up squares each step looks at, besides the whole canvas. They never overlap, so a step may use fewer when they do not all fit. More gives a steadier loss and slower steps.",
+    help: "How many close-up squares each step looks at, besides the whole canvas. More: a steadier loss, slower steps.",
     min: 1,
     max: 32,
     step: 1,
@@ -82,7 +82,7 @@ export const TRAIN = {
   }),
   patch_min: amount({
     label: "Smallest patch",
-    help: "How much of the canvas the smallest patches cover, as a share of its short side. Every patch picks a size between this and the largest, so one step looks at several scales. Smaller patches look closer.",
+    help: "Size of the smallest patches, as a share of the canvas's short side. Smaller patches look closer.",
     min: 0.02,
     max: 1,
     log: true,
@@ -93,7 +93,7 @@ export const TRAIN = {
   }),
   patch_max: amount({
     label: "Largest patch",
-    help: "How much of the canvas the largest patches cover, as a share of its short side. Patches never overlap, so large ones leave room for fewer.",
+    help: "Size of the largest patches, as a share of the canvas's short side. Large ones leave room for fewer.",
     min: 0.02,
     max: 1,
     log: true,
@@ -104,14 +104,14 @@ export const TRAIN = {
   }),
   patch_size: choice<number>({
     label: "Patch resolution",
-    help: "How many pixels across every patch is drawn at, whatever it covers. More shows finer detail in each patch and costs more per step.",
+    help: "Pixels across each patch as it is drawn. More shows finer detail and costs more per step.",
     default: 64,
     options: [32, 64, 96, 128].map((v) => ({ value: v, label: String(v) })),
   }),
   // stored as `points`, where 0 means "as many as the even grid has": see training.ts
   scatter_points: amount({
     label: "Points per step",
-    help: "How many scattered points each step compares. Fewer makes steps faster and the loss noisier; more does the opposite. The slider ends at what fits in your video memory with this network. Right-click for as many as the even grid has.",
+    help: "Points each step compares. Fewer: faster, noisier steps. It ends at what fits in your video memory.",
     min: 1000,
     max: 4194304,
     log: true,
@@ -127,7 +127,7 @@ export const TRAIN = {
   }),
   coord_noise: amount({
     label: "Position noise",
-    help: "Shifts the training pixels by up to this much each step, so the network learns the picture between them too and stays smooth at higher resolutions.",
+    help: "Shifts the training pixels a little each step, so the picture stays smooth between them at higher resolutions.",
     min: 0,
     max: 2,
     suffix: " px",
@@ -135,7 +135,7 @@ export const TRAIN = {
   }),
   mask_aware: flag({
     label: "Train only where the layer's mask shows",
-    help: "Weights the error by this layer's mask, so the parts the mask hides are not trained. No effect without a mask. Applies to image objectives only; a target's transparency is always respected.",
+    help: "Leaves out what this layer's mask hides, for image goals. No effect without a mask.",
     default: false,
   }),
 };

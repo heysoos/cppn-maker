@@ -53,6 +53,7 @@ export function problems(spec: SettingSpec): string[] {
   const out: string[] = [];
   if (!spec.label.trim()) out.push("no label");
   if (spec.help.trim().length < 10) out.push("no help text");
+  if (spec.rebuilds && /network again/i.test(spec.help)) out.push("help repeats the keys line's ⟲ (starts the network again)");
   if (spec.kind === "amount") {
     if (!(spec.min < spec.max)) out.push("its range is empty");
     if (spec.default < spec.min || spec.default > spec.max) out.push("default outside its range");

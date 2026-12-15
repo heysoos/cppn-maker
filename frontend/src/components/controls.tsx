@@ -1,7 +1,7 @@
 // Small unstyled-by-default controls. All look comes from tokens in src/themes via styles/app.css.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { newGestureId, useApp } from "../state/store";
-import { helpAttrs } from "../kit/help";
+import { clickKeys, dragKeys, helpAttrs } from "../kit/help";
 import { useFold } from "../kit/fold";
 import { LockIcon } from "./icons";
 
@@ -21,12 +21,14 @@ type SliderProps = {
   onChange: (value: number, gesture: string) => void;
   /** Right-click puts the value back to this. */
   resetTo?: number;
-  /** Alt-click locks the value against Randomize, under this key. */
+  /** Alt-click locks the value against Randomise, under this key. */
   lockKey?: string;
   /** Show the value while dragging but only send it on release (for edits that rebuild a network). */
   commitOnRelease?: boolean;
   /** Shown in the panel's help bar while the mouse is over it (see kit/HoverScope). */
   help?: string;
+  /** A new value starts the network again: the keys line says so. */
+  restarts?: boolean;
   /** Highlights everything else with the same link while hovered. */
   link?: string;
   /** A CSS background along the bottom of the row: what each value looks like (e.g. hue). */
@@ -43,7 +45,7 @@ const SLOP = 4;
  * fine), click the number to type, right-click to reset, Alt-click to lock. One drag is one
  * undo step, sent at most every 50 ms.
  */
-export function Slider({ label, value, min, max, step, displayScale = 1, digits = 2, suffix = "", log = false, onChange, resetTo, lockKey, commitOnRelease, help, link, strip }: SliderProps) {
+export function Slider({ label, value, min, max, step, displayScale = 1, digits = 2, suffix = "", log = false, onChange, resetTo, lockKey, commitOnRelease, help, restarts, link, strip }: SliderProps) {
   const gesture = useRef("");
   const pending = useRef<number | null>(null);
   const timer = useRef(0);
@@ -101,8 +103,9 @@ export function Slider({ label, value, min, max, step, displayScale = 1, digits 
       aria-valuenow={shown}
       data-locked={locked || undefined}
       data-dragging={local !== null || undefined}
-      style={{ "--f": toPos(shown).toFixed(4) } as React.CSSProperties}
-      {...helpAttrs(label, help ?? `Drag to change (Shift for fine). Click the number to type.${resetTo !== undefined ? " Right-click to reset." : ""}${lockKey ? " Alt-click to lock." : ""}`)}
+      data-default={resetTo !== undefined || undefined}
+      style={{ "--f": toPos(shown).toFixed(4), ...(resetTo !== undefined && { "--d": toPos(resetTo).toFixed(4) }) } as React.CSSProperties}
+      {...helpAttrs(label, help, dragKeys({ reset: resetTo !== undefined, lock: !!lockKey, restarts }))}
       data-link={link}
       onPointerDown={(e) => {
         if (e.button !== 0 || e.altKey || (e.target as HTMLElement).tagName === "INPUT") return;
@@ -328,11 +331,11 @@ export function Segmented<T extends string | number>({ label, value, options, on
   );
 }
 
-export function Toggle({ label, checked, onChange, resetTo, help }: { label: string; checked: boolean; onChange: (checked: boolean) => void; resetTo?: boolean; help?: string }) {
+export function Toggle({ label, checked, onChange, resetTo, help, restarts }: { label: string; checked: boolean; onChange: (checked: boolean) => void; resetTo?: boolean; help?: string; restarts?: boolean }) {
   return (
     <label
       className="toggle"
-      {...helpAttrs(label, help)}
+      {...helpAttrs(label, help, clickKeys({ reset: resetTo !== undefined, restarts }))}
       onContextMenu={(e) => {
         if (resetTo === undefined) return;
         e.preventDefault();
@@ -345,11 +348,11 @@ export function Toggle({ label, checked, onChange, resetTo, help }: { label: str
   );
 }
 
-type ButtonProps = { children: ReactNode; onClick: () => void; kind?: "plain" | "primary" | "danger"; disabled?: boolean; title?: string; help?: string };
+type ButtonProps = { children: ReactNode; onClick: () => void; kind?: "plain" | "primary" | "danger"; disabled?: boolean; title?: string; help?: string; restarts?: boolean };
 
-export function Button({ children, onClick, kind = "plain", disabled, title, help }: ButtonProps) {
+export function Button({ children, onClick, kind = "plain", disabled, title, help, restarts }: ButtonProps) {
   return (
-    <button type="button" className={`button button-${kind}`} onClick={onClick} disabled={disabled} title={help ? undefined : title} {...helpAttrs(undefined, help ?? title)}>
+    <button type="button" className={`button button-${kind}`} onClick={onClick} disabled={disabled} title={help ? undefined : title} {...helpAttrs(undefined, help ?? title, clickKeys({ restarts }))}>
       {children}
     </button>
   );
@@ -363,7 +366,7 @@ export function IconButton({ children, onClick, title, active, disabled, help }:
   );
 }
 
-/** A padlock that keeps one setting as it is when Randomize runs. */
+/** A padlock that keeps one setting as it is when Randomise runs. */
 export function LockButton({ lockKey, what }: { lockKey: string; what: string }) {
   const locked = useApp((s) => !!s.locks[lockKey]);
   const toggle = useApp((s) => s.toggleLock);
@@ -372,7 +375,7 @@ export function LockButton({ lockKey, what }: { lockKey: string; what: string })
       type="button"
       className="icon-button lock-button"
       data-active={locked || undefined}
-      {...helpAttrs(locked ? "Locked" : "Lock", locked ? `${what} is locked: Randomize and presets leave it alone. Click to unlock.` : `Lock ${what.toLowerCase()} so Randomize and presets leave it alone.`)}
+      {...helpAttrs(locked ? "Locked" : "Lock", locked ? `${what} is locked: Randomise and presets leave it alone. Click to unlock.` : `Lock ${what.toLowerCase()} so Randomise and presets leave it alone.`)}
       aria-pressed={locked}
       onClick={() => toggle(lockKey)}
     >

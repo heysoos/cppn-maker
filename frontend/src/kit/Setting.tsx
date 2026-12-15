@@ -7,7 +7,8 @@ import { Slider, Toggle } from "../components/controls";
 import { Block } from "./Card";
 import { Choice, type ChoiceItem } from "./Choice";
 
-type Common = { label?: string; link?: string; lockKey?: string };
+/** `bare`: the setting sits alone under a heading of the same name, so it shows no label of its own. */
+type Common = { label?: string; link?: string; lockKey?: string; bare?: boolean };
 
 export function Setting(props: Common & { spec: AmountSpec; value: number; onChange: (v: number, gesture?: string) => void }): JSX.Element;
 export function Setting<T extends string | number>(props: Common & { spec: ChoiceSpec<T>; value: T; onChange: (v: T) => void; options?: readonly ChoiceItem<T>[]; columns?: number }): JSX.Element;
@@ -29,6 +30,7 @@ export function Setting(props: Common & { spec: SettingSpec; value: unknown; onC
         suffix={spec.suffix}
         displayScale={spec.displayScale}
         commitOnRelease={spec.rebuilds}
+        restarts={spec.rebuilds}
         resetTo={spec.default}
         lockKey={lockKey}
         help={spec.help}
@@ -37,10 +39,10 @@ export function Setting(props: Common & { spec: SettingSpec; value: unknown; onC
         onChange={(v, g) => onChange(v, g)}
       />
     );
-  if (spec.kind === "flag") return <Toggle label={label} checked={props.value as boolean} resetTo={spec.default} help={spec.help} onChange={(v) => onChange(v)} />;
+  if (spec.kind === "flag") return <Toggle label={label} checked={props.value as boolean} resetTo={spec.default} help={spec.help} restarts={spec.rebuilds} onChange={(v) => onChange(v)} />;
   const options = props.options ?? spec.options;
   return (
-    <Block label={label} help={spec.help}>
+    <Block label={label} help={spec.help} bare={props.bare}>
       <Choice
         options={options}
         value={props.value as string | number}
@@ -48,6 +50,7 @@ export function Setting(props: Common & { spec: SettingSpec; value: unknown; onC
         columns={props.columns}
         label={label}
         help={spec.help}
+        restarts={spec.rebuilds}
         onPick={(v) => v !== props.value && onChange(v)}
         onReset={() => spec.default !== props.value && onChange(spec.default)}
       />

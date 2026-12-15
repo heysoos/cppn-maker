@@ -44,7 +44,7 @@ export function PatchStrip({ patches, hot, onHot }: { patches: Patches | null; h
   const sheet = patches.sheet;
   const across = cellsAcross(patches.count, width);
   return (
-    <div ref={ref} className="patch-strip" {...helpAttrs("Patches", "The close-up squares this layer's training compares with its target, as well as the whole canvas. New ones are cut every step, more often where the target has detail. Point at one to find it on the picture above.")}>
+    <div ref={ref} className="patch-strip" {...helpAttrs("Patches", "The close-up squares the last step compared with the target. Point at one to find it on the picture above.")}>
       {sheet && (
         <div className="patch-cells" style={{ gridTemplateColumns: `repeat(${across}, 1fr)` }}>
           {Array.from({ length: patches.count }, (_, i) => (

@@ -1,6 +1,6 @@
 // The live canvas: WebGL composite, a 2D overlay for the frame and crop marks, pointer tools,
 // and the loop that asks the engine for rasters once things have settled.
-import { soloDoc, soloLayer } from "../solo";
+import { isSoloing, soloDoc } from "../solo";
 import { shownDoc } from "../targetView";
 import { useEffect, useRef } from "react";
 import { Compositor, type Chrome } from "../gl/compositor";
@@ -80,14 +80,6 @@ function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: 
     }
   }
   ctx.stroke();
-
-  // physical size along the bottom edge, like a print ruler
-  const c = doc.canvas;
-  const inches = (px: number) => (px / c.dpi).toFixed(px / c.dpi >= 10 ? 1 : 2).replace(/\.?0+$/, "");
-  ctx.fillStyle = cssVar("--c-ink-dim");
-  ctx.font = `500 11px ${cssVar("--font-ui")}`;
-  ctx.textBaseline = "top";
-  ctx.fillText(`${inches(c.width_px)} × ${inches(c.height_px)} in at ${c.dpi} dpi    ${c.width_px} × ${c.height_px} px`, left, bottom + gap + len + 4);
 
   const { hover, brush } = paint;
   if (brush && hover) {
@@ -224,7 +216,7 @@ export function CanvasView() {
       const onMask = brush && layer && (layer.kind !== "image" || brush.on === "mask");
       compositor.maskOnly = state.maskView && state.doc.layers.some((l) => l.id === state.maskView) ? state.maskView : null;
       compositor.overlay = onMask && state.maskOverlay ? layer!.id : null;
-      compositor.draw(compositor.maskOnly ? state.doc : soloLayer(state.doc, state.solo) ? soloDoc(state.doc, state.solo) : shownDoc(state.doc, state.targetView), view, chrome);
+      compositor.draw(compositor.maskOnly ? state.doc : isSoloing(state.doc, state.solo) ? soloDoc(state.doc, state.solo) : shownDoc(state.doc, state.targetView), view, chrome);
       // the origin marker is in the way most of the time: it shows only when it is what you turn or scale about
       const transforming = state.transforming && !!layer && !brush;
       const box = transforming ? layerBox(layer!.transform, state.doc.canvas.width_px / state.doc.canvas.height_px) : null;

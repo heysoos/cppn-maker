@@ -49,7 +49,7 @@ export function FadeProfile({ feather, edge }: { feather: number; edge: number }
   const half = (label.length * CHAR) / 2;
   const mid = Math.min(W - half - 1, Math.max(targetRight + 8 + half, (x(edge) + x(edge + feather)) / 2));
   return (
-    <svg ref={ref} className="kit-fade" width="100%" height={H} viewBox={`0 0 ${W} ${H}`} {...helpAttrs("The fade", "How opaque the layer is trained to be, from inside the target (left) to the empty canvas (right). Widths are shares of the canvas height.")}>
+    <svg ref={ref} className="kit-fade" width="100%" height={H} viewBox={`0 0 ${W} ${H}`} {...helpAttrs("The fade", "How opaque the layer is trained to be, from inside the target (left) to the empty canvas (right).")}>
       <rect className="kit-fade-target" x={0} y={TOP} width={x(0)} height={BASE - TOP} />
       <path className="kit-fade-area" d={`${line}L${W},${BASE}L0,${BASE}Z`} />
       <path className="kit-fade-line" d={line} />

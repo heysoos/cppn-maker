@@ -352,7 +352,7 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
           e.preventDefault();
           setView(null);
         }}
-        {...helpAttrs("Losses", "Wheel to zoom into the steps under the pointer, drag to move along the run. Middle- or right-click shows the whole run.")}
+        {...helpAttrs("Losses", "The loss of each goal over the run: lower is closer to the target.", "Wheel zooms · drag moves along the run · right-click shows it all")}
       />
       <div ref={stripRef} className="kit-events" {...helpAttrs("Changes", "Where settings were changed during the run. Point at a mark to read what changed.")}>
         {marks.map((m) => {
@@ -726,7 +726,8 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
       onToggle={onToggle}
       off={!o.enabled}
       link={`obj:${o.id}`}
-      help={`${CATEGORIES[look.category].label}. ${look.help} The bar is its ${anchored ? "strength" : "weight"}; the number is its loss now.`}
+      help={`${CATEGORIES[look.category].label}. ${look.help}`}
+      keys={`Bar: its ${anchored ? "strength" : "weight"} · number: its loss now · click to open`}
       actions={
         <>
           <Toggle label="On" checked={o.enabled} onChange={(enabled) => onChange({ enabled })} />
@@ -835,7 +836,7 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
             </>
           )}
           {o.kind === "style" && (
-            <Block label="Texture sizes" help="A look is compared at five sizes of detail, from the finest grain to the largest shapes. Drag a bar up to make that size count more; 0 leaves it out. Right-click a bar: back to 1.">
+            <Block label="Texture sizes" help="Five sizes of detail, finest grain to largest shapes: how much each counts. 0 leaves that size out.">
               <Bars
                 values={o.style_weights}
                 min={0}
@@ -844,7 +845,7 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
                 resetTo={1}
                 height={36}
                 label="Texture size"
-                help="How much this size of texture counts. Drag up or down; right-click: back to 1."
+                help="How much this size of texture counts."
                 labels={["Finest", "Fine", "Medium", "Large", "Largest"]}
                 onChange={(i, v, g) => onChange({ style_weights: o.style_weights.map((w, j) => (j === i ? v : w)) }, g)}
               />

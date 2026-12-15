@@ -1,7 +1,7 @@
 // One row per hidden layer: a meter for its units (drag, Alt-click to lock) and a chip showing its
 // activation as a curve (click for the next one). Rows share links with the network diagram.
 import type { CPPNLayer } from "../protocol";
-import { MAX_LAYERS, MAX_WIDTH, MIN_WIDTH, paramCount } from "../randomize";
+import { MAX_LAYERS, MAX_WIDTH, MIN_WIDTH } from "../randomize";
 import { helpAttrs } from "../kit/help";
 import { ACTIVATIONS, ACTIVATION_LABEL, activationPath } from "../kit/glyphs";
 import { NETWORK } from "../settings/network";
@@ -21,10 +21,8 @@ export function ActivationGlyph({ name, width = 26, height = 16 }: { name: strin
 export function ShapeRows({ layer, onWidths, onActivations }: { layer: CPPNLayer; onWidths: (widths: number[]) => void; onActivations: (activations: string[]) => void }) {
   const net = layer.net;
   const widths = net.widths;
-  const nIn = net.inputs.length + net.image_inputs.length;
   const act = (i: number) => net.activations?.[i] ?? defaultAct(i);
   const setAct = (i: number, value: string) => onActivations(widths.map((_, j) => (j === i ? value : act(j))));
-  const count = paramCount(widths, nIn, net.z_dim, net.output === "mono" ? 1 : net.output === "rgba" ? 4 : 3);
   return (
     <div className="shape">
       {widths.map((width, i) => (
@@ -39,6 +37,7 @@ export function ShapeRows({ layer, onWidths, onActivations }: { layer: CPPNLayer
             digits={0}
             suffix=" units"
             commitOnRelease
+            restarts
             resetTo={NETWORK.width.default}
             lockKey={`${layer.id}/w${i}`}
             help={NETWORK.width.help}
@@ -52,7 +51,7 @@ export function ShapeRows({ layer, onWidths, onActivations }: { layer: CPPNLayer
               data-link={`act:${i}`}
               data-link-also={`layer:${i}`}
               data-changed={act(i) !== defaultAct(i) || undefined}
-              {...helpAttrs("Activation", `Layer ${i + 1}'s activation, drawn as its curve. Click for the next one, right-click to reset. The weights stay.`)}
+              {...helpAttrs("Activation", `Layer ${i + 1}'s activation, drawn as its curve. The weights stay.`, "Click for the next one · right-click resets")}
               onClick={() => setAct(i, nextAct(act(i)))}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -66,13 +65,12 @@ export function ShapeRows({ layer, onWidths, onActivations }: { layer: CPPNLayer
         </div>
       ))}
       <div className="row shape-foot">
-        <Button disabled={widths.length >= MAX_LAYERS * 4} onClick={() => onWidths([...widths, widths[widths.length - 1]])} help="Add a layer at the end. Starts the network again.">
+        <Button disabled={widths.length >= MAX_LAYERS * 4} onClick={() => onWidths([...widths, widths[widths.length - 1]])} help="Add a layer at the end." restarts>
           + Layer
         </Button>
-        <Button disabled={widths.length <= 1} onClick={() => onWidths(widths.slice(0, -1))} help="Remove the last layer. Starts the network again.">
+        <Button disabled={widths.length <= 1} onClick={() => onWidths(widths.slice(0, -1))} help="Remove the last layer." restarts>
           − Layer
         </Button>
-        <span className="hint shape-count">{count >= 1000 ? `${(count / 1000).toFixed(count >= 10000 ? 0 : 1)}k` : count} weights</span>
       </div>
     </div>
   );

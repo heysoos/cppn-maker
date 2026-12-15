@@ -87,7 +87,7 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
           e.preventDefault();
           if (net.output !== NETWORK.output.default) onOutput(NETWORK.output.default);
         }}
-        {...helpAttrs("Output", `${OUT_NAME[net.output]}: what the last layer's values become. Click for the next kind, right-click for RGB. Starts the network again.`)}
+        {...helpAttrs("Output", `${OUT_NAME[net.output]}: what the last layer's values become.`, "Click for the next kind · right-click: RGB · ⟲ starts the network again")}
       >
         {chans ? (
           chans.map(([l, c], k) => (
@@ -161,7 +161,7 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
               e.preventDefault();
               setUnits(b.index, NETWORK.width.default);
             }}
-            {...helpAttrs(`Layer ${b.index + 1}`, `${b.units} units: taller means more. Drag up for more, down for fewer (40 px doubles them), Shift for fine, right-click for ${NETWORK.width.default}. Starts the network again.`)}
+            {...helpAttrs(`Layer ${b.index + 1}`, `${b.units} units: taller means more.`, `Drag up or down (40 px doubles), Shift for fine · right-click: ${NETWORK.width.default} · ⟲ starts the network again`)}
           >
             <rect className="net-bar-hit" x={b.x - 14} y={b.top - 16} width="28" height={b.h + 16} />
             <rect className="net-bar" x={b.x - 9} y={b.top} width="18" height={b.h} rx="4" />
@@ -187,8 +187,9 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
                 {...helpAttrs(
                   "Activation",
                   glyph.cycles
-                    ? `Layer ${b.index + 1}'s activation, drawn as its curve: ${name}. Click for the next one. The weights stay.`
+                    ? `Layer ${b.index + 1}'s activation, drawn as its curve: ${name}. The weights stay.`
                     : `A sine network (SIREN) is sine on every layer. Pick Tanh under Activation family to choose each layer's activation.`,
+                  glyph.cycles ? "Click for the next one" : undefined,
                 )}
               >
                 <rect x={b.x - 15} y={b.top + b.h + 5} width="30" height="18" rx="3" />
@@ -199,11 +200,11 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
         </g>
       ))}
       <g className="net-addrm">
-        <g role="button" data-off={net.widths.length >= MOST_LAYERS || undefined} onClick={() => net.widths.length < MOST_LAYERS && onWidths(addLayer(net.widths))} {...helpAttrs("Add a layer", "One more layer at the end, as wide as the last. Starts the network again.")}>
+        <g role="button" data-off={net.widths.length >= MOST_LAYERS || undefined} onClick={() => net.widths.length < MOST_LAYERS && onWidths(addLayer(net.widths))} {...helpAttrs("Add a layer", "One more layer at the end, as wide as the last.", "⟲ starts the network again")}>
           <rect x={PILL_W + 30} y={H - 16} width="16" height="14" rx="3" />
           <text x={PILL_W + 38} y={H - 5} textAnchor="middle">+</text>
         </g>
-        <g role="button" data-off={net.widths.length <= 1 || undefined} onClick={() => net.widths.length > 1 && onWidths(net.widths.slice(0, -1))} {...helpAttrs("Remove a layer", "Takes away the last layer. Starts the network again.")}>
+        <g role="button" data-off={net.widths.length <= 1 || undefined} onClick={() => net.widths.length > 1 && onWidths(net.widths.slice(0, -1))} {...helpAttrs("Remove a layer", "Takes away the last layer.", "⟲ starts the network again")}>
           <rect x={PILL_W + 50} y={H - 16} width="16" height="14" rx="3" />
           <text x={PILL_W + 58} y={H - 5} textAnchor="middle">−</text>
         </g>

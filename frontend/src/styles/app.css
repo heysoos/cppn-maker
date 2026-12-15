@@ -297,15 +297,27 @@ kbd {
   cursor: ew-resize;
   touch-action: none;
   outline-offset: -1px;
+  position: relative;
+  /* the fill and its edge; under them a track along the bottom, so a meter at zero still reads as one */
   background:
     linear-gradient(90deg, transparent calc(var(--f) * 100% - 1px), var(--edge) calc(var(--f) * 100% - 1px), var(--edge) calc(var(--f) * 100%), transparent calc(var(--f) * 100%)),
-    linear-gradient(90deg, var(--meter) calc(var(--f) * 100%), transparent 0);
+    linear-gradient(90deg, var(--meter) calc(var(--f) * 100%), transparent 0),
+    linear-gradient(var(--c-line), var(--c-line)) bottom / 100% 1px no-repeat;
+}
+
+/* a tick on the track where right-click puts the value back */
+.meter-row[data-default]::after {
+  content: "";
+  position: absolute;
+  left: clamp(0px, calc(var(--d) * 100% - 1px), calc(100% - 2px));
+  bottom: 0;
+  width: 2px;
+  height: 5px;
+  background: var(--c-ink-faint);
+  pointer-events: none;
 }
 
 /* a picture of the values along the bottom of the row (hue, saturation) */
-.meter-row:has(.meter-strip) {
-  position: relative;
-}
 
 .meter-strip {
   position: absolute;
@@ -1413,32 +1425,35 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
-/* Solo: one layer shown by itself. Its row is tagged, the others step back. */
-.layer-solo {
-  display: inline-block;
-  padding: 0 5px;
-  margin-right: 2px;
-  border-radius: var(--r-1);
+/* Solo: a dot on each row, between the eye and the target. Soloed rows show on the canvas by
+   themselves; the others step back. */
+.solo-dot {
+  width: 16px;
+  margin: 0 calc(-1 * var(--s-1));
+}
+
+.solo-dot .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--c-ink-faint);
+}
+
+.solo-dot:hover .dot {
+  border-color: var(--c-ink);
+}
+
+.solo-dot[data-active] {
+  background: none;
+}
+
+.solo-dot[data-active] .dot {
   background: var(--c-accent);
-  color: var(--c-accent-ink);
-  font-weight: var(--fw-strong);
+  border-color: var(--c-accent);
 }
 
 .layer-row[data-muted] > :not(.icon-button) {
   opacity: 0.45;
-}
-
-.solo-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-right: var(--s-1);
-}
-
-.solo-toggle[data-active] {
-  background: var(--c-accent);
-  border-color: var(--c-accent);
-  color: var(--c-accent-ink);
 }
 
 .stop-training {
@@ -1598,13 +1613,6 @@ input[type="range"]::-moz-range-thumb {
 
 .shape-foot button:disabled {
   opacity: 0.35;
-}
-
-.shape-count {
-  margin-left: auto;
-  color: var(--c-ink-faint);
-  font-size: var(--fs-small);
-  font-variant-numeric: tabular-nums;
 }
 
 .section-head .row {
@@ -1999,4 +2007,12 @@ input[type="range"]::-moz-range-thumb {
 .seed-row .field {
   flex: 1;
   grid-template-columns: auto minmax(56px, 1fr);
+}
+
+/* the tick before a menu choice that is on (View > theme) */
+.menu-check {
+  display: inline-block;
+  width: 1.2em;
+  font-style: normal;
+  color: var(--c-accent);
 }

@@ -9,7 +9,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { HELP_DEFAULT } from "./help";
 
-type Help = { name: string | null; text: string } | null;
+type Help = { name: string | null; text: string; keys: string | null } | null;
 
 export function HoverScope({ children, bodyClass = "" }: { children: ReactNode; bodyClass?: string }) {
   const root = useRef<HTMLDivElement>(null);
@@ -34,7 +34,7 @@ export function HoverScope({ children, bodyClass = "" }: { children: ReactNode; 
         const t = e.target as Element;
         const h = t.closest("[data-help]");
         const text = h?.getAttribute("data-help");
-        setHelp(text ? { name: h!.getAttribute("data-help-name"), text } : null);
+        setHelp(h && text != null ? { name: h!.getAttribute("data-help-name"), text, keys: h!.getAttribute("data-help-keys") } : null);
         light(t.closest("[data-link]"));
       }}
       onMouseLeave={() => {
@@ -44,14 +44,17 @@ export function HoverScope({ children, bodyClass = "" }: { children: ReactNode; 
     >
       <div className={`hover-body ${bodyClass}`}>{children}</div>
       <div className="help-bar" aria-live="polite">
-        {help ? (
-          <>
-            {help.name && <b>{help.name}. </b>}
-            {help.text}
-          </>
-        ) : (
-          HELP_DEFAULT
-        )}
+        <p className="help-text">
+          {help ? (
+            <>
+              {help.name && <b>{help.name}. </b>}
+              {help.text}
+            </>
+          ) : (
+            HELP_DEFAULT
+          )}
+        </p>
+        {help?.keys && <p className="help-keys">{help.keys}</p>}
       </div>
     </div>
   );
