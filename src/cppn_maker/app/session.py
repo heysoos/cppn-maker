@@ -26,6 +26,7 @@ from PIL import Image
 from ..assets.sample import image_extent
 from ..assets.store import AssetStore, decode_image
 from ..color import parse_hex
+from ..device import release
 from ..composite.adjust import apply_adjust
 from ..composite.compositor import thumbnail
 from ..document.model import (
@@ -671,6 +672,14 @@ class Session:
             self._keep_training(ended=True)
             self._close_segment()
         return result
+
+    def release_memory(self) -> None:
+        """Give back the video memory that is not needed right now: what a run that has stopped
+        kept for its steps, and what PyTorch holds on to for reuse. For when the engine has gone
+        quiet; the next render or step simply asks the card again."""
+        if self.trainer is not None and self.trainer.status == "stopped":
+            self.trainer.release()
+        release(self.device)
 
     def train_info(self) -> dict | None:
         return self.trainer.info() if self.trainer is not None else None

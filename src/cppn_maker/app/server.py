@@ -552,7 +552,7 @@ class _UI(StaticFiles):
 
 
 def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_sec: float | None = None) -> FastAPI:
-    worker = Worker()
+    worker = Worker(on_idle=session.release_memory)  # a quiet engine gives its video memory back
     if mads_per_sec is None:
         mads_per_sec = load_calibration(app_home()) or DEFAULT_MADS_PER_SEC
     engine = Engine(session, worker, picker or dialogs.pick, mads_per_sec)

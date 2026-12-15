@@ -84,6 +84,16 @@ class Trainer:
         optimizer, trainable = self._opt_key[1], self._opt_key[2]
         return {"step": self.step, "optimizer": optimizer, "trainable": trainable, "opt": _on_cpu(self._opt.state_dict()), "history": [list(row) for row in self.history], "keep_every": self._keep_every}
 
+    def release(self) -> None:
+        """Let go of everything kept on the graphics card for the steps: the pictures compared
+        against, the grid, the optimiser, the feature network. For a run that has stopped. Where
+        it left off is kept, off the card, so `state()` answers as before."""
+        self._resume = self.state()
+        self._opt = self._opt_key = None
+        self._targets, self._slice = {}, {}
+        self._vgg = self._grid = self._focus = self._cloud = None
+        self.look = self.spots = None  # only shown while the run goes on
+
     # ------------------------------------------------------------------ setup
 
     def _layer(self, doc: Document) -> CPPNLayer | None:

@@ -17,10 +17,15 @@ import torch
 from concurrent.futures import Future
 
 COMMAND, FAST, RENDER, BACKGROUND = 0, 1, 2, 3
+IDLE_AFTER_S = 3.0  # with nothing to do for this long, the worker counts as quiet
+_QUIET = object()
 
 
 class Worker:
-    def __init__(self, name: str = "cppn-engine"):
+    def __init__(self, name: str = "cppn-engine", on_idle: Callable[[], object] | None = None, idle_after: float = IDLE_AFTER_S):
+        """`on_idle` is called on the worker, once, each time it has had nothing to do for
+        `idle_after` seconds after doing something: the moment to give memory back."""
+        self.on_idle, self.idle_after = on_idle, idle_after
         self._heap: list = []
         self._ready = threading.Condition()
         self._order = itertools.count()
@@ -46,7 +51,9 @@ class Worker:
         """Jobs queued and not yet started."""
         return len(self._heap)
 
-    def _take(self, commands_only: bool, block: bool, levels: tuple[int, ...] | None = None):
+    def _take(self, commands_only: bool, block: bool, levels: tuple[int, ...] | None = None, timeout: float | None = None):
+        """The next job; None when there is none (or the worker has stopped); `_QUIET` when
+        `timeout` seconds went by with nothing queued."""
         with self._ready:
             while True:
                 top = self._heap[0][0] if self._heap else None
@@ -58,7 +65,8 @@ class Worker:
                     return fn, future
                 if not block or self._stopped:
                     return None
-                self._ready.wait()
+                if not self._ready.wait(timeout) and not self._heap and not self._stopped:
+                    return _QUIET
 
     @staticmethod
     def _execute(fn, future: Future) -> None:
@@ -89,11 +97,20 @@ class Worker:
             self._execute(*item)
 
     def _run(self) -> None:
+        worked = False  # since it was last quiet
         while not self._stopped:
-            item = self._take(commands_only=False, block=True)
+            item = self._take(commands_only=False, block=True, timeout=self.idle_after if worked and self.on_idle is not None else None)
             if item is None:
                 return
+            if item is _QUIET:
+                worked = False
+                try:
+                    self.on_idle()
+                except Exception:  # giving memory back is a courtesy: it must never stop the engine
+                    pass
+                continue
             self._execute(*item)
+            worked = True
 
     def stop(self) -> None:
         """Finish the running job and stop; jobs still waiting are dropped."""
