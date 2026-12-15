@@ -26,7 +26,7 @@ from PIL import Image
 from ..assets.sample import image_extent
 from ..assets.store import AssetStore, decode_image
 from ..color import parse_hex
-from ..device import release
+from ..device import limit_memory, release
 from ..composite.adjust import apply_adjust
 from ..composite.compositor import thumbnail
 from ..document.model import (
@@ -182,6 +182,7 @@ def apply_net_props(layer: CPPNLayer, props: dict, z=None) -> None:
 class Session:
     def __init__(self, device, workdir: Path, home: Path, seed: int | None = None):
         self.device = torch.device(device)
+        limit_memory(self.device)  # a step too big for the card fails, rather than crawl in borrowed memory
         self.workdir = Path(workdir)
         self.home = Path(home)
         self._projects_opened = 0

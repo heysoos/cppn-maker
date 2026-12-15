@@ -192,6 +192,8 @@ export type TrainStatus = {
   lr: number;
   losses: { total: number | null; objectives: Record<string, number> };
   message: string | null;
+  /** When it stopped for want of video memory: a training resolution that fits. */
+  fitsResolution?: number | null;
 };
 
 export type CPPNLayer = LayerBase & { kind: "cppn"; net: NetworkSpec; z: number[]; train: TrainSpec | null; trained_steps: number };

@@ -14,6 +14,7 @@ import time
 import torch
 import torch.nn.functional as F
 
+from ..device import memory_limit
 from ..document.model import CPPNLayer, Document, Objective
 from ..composite.compositor import composite_region, groups
 from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
@@ -30,6 +31,8 @@ PATCH_ATLAS = 2048  # at most this for patches, which look closer
 PLACE_CELLS = 96  # patches are placed on a map this many cells along its long side
 SPOTS = 2000  # scattered points kept from the last step, to show where it looked
 CHUNK_BYTES = 1 << 30  # about how much a chunked step holds on the graphics card at once
+MARGIN = 1.3  # what a step really holds over the estimate: targets, inputs, the optimiser (measured)
+GB = float(1 << 30)
 
 
 def _on_cpu(value):
@@ -71,6 +74,7 @@ class Trainer:
         # positions on, (N, 2) positions). None without scattered points.
         self.spots: tuple | None = None
         self.start_step = 0  # the step this run began at: a step limit counts from here
+        self.fits: int | None = None  # when it stopped for want of video memory: a resolution that fits
         self._resume = resume
         if resume is not None:
             self.step = self.start_step = int(resume["step"])
@@ -104,6 +108,20 @@ class Trainer:
 
     def _stop(self, message: str) -> None:
         self.status, self.message = "stopped", message
+
+    def _out_of_memory(self, doc: Document, layer: CPPNLayer, need: int, spare: int | None) -> None:
+        """Stop for want of video memory, saying what would fit. `spare` is None when the card
+        ran out part way through a step: then the estimate was short, and half of it is aimed at."""
+        res = layer.train.resolution
+        self.fits = fits_resolution(doc, layer, spare if spare is not None else need // 2)
+        heavy = any(o.enabled and o.weight > 0 and o.kind == "style" for o in layer.train.objectives)
+        lighter = " Style objectives take the most." if heavy else ""
+        free = f" and {spare / GB:.1f} GB is free" if spare is not None else ""
+        fewer = "fewer points per step, " if layer.train.sampling == "scatter" else ""
+        if self.fits is None:
+            self._stop(f"Not enough video memory to train: a step needs about {need / GB:.1f} GB{free}, even at the lowest resolution. Use {fewer}fewer objectives, or close other programs that use the graphics card.{lighter}")
+        else:
+            self._stop(f"Not enough video memory to train at resolution {res}: a step needs about {need / GB:.1f} GB{free}. Train at resolution {self.fits} or lower, use {fewer}fewer objectives, or close other programs that use the graphics card.{lighter}")
 
     def _optimizer(self, net, spec):
         key = (id(net), spec.optimizer, spec.trainable)
@@ -531,6 +549,11 @@ class Trainer:
                 weight = render_mask(layer, canvas, region, ctx) if spec.mask_aware else None
             draws_a_picture = any(o.kind != "anchor" for o in on_grid)
             spare, per_point = room(ctx.device), point_bytes(layer.net)
+            floor = step_floor(doc, layer, spec.resolution)
+            if floor > spare:  # not even in chunks: say so now, rather than crawl in borrowed memory
+                self._out_of_memory(doc, layer, floor, spare)
+                return result
+            whole_picture = picture_bytes(on_grid) * (region.width * region.height if draws_a_picture else 0)
 
             while True:
                 z = z0 + spec.z_noise * torch.randn_like(z0) if spec.z_noise > 0 else z0
@@ -554,7 +577,7 @@ class Trainer:
                         blocks["patches"] = {"lxy": to_layer_space(cut[0].reshape(-1, 2), layer.transform), "inputs": None, "px": patch_px}
                 sizes = {name: (b["inputs"] if b["inputs"] is not None else b["lxy"]).shape[0] for name, b in blocks.items()}
                 chunk = chunk_points(layer.net)
-                split = sum(sizes.values()) > chunk and sum(sizes.values()) * per_point > spare
+                split = sum(sizes.values()) > chunk and MARGIN * sum(sizes.values()) * per_point + whole_picture > spare
                 if split:
                     # Too much to hold at once. First what the network makes, without keeping what
                     # the backward pass needs; the losses then say how each pixel should change;
@@ -622,7 +645,7 @@ class Trainer:
         except torch.OutOfMemoryError:
             if ctx.device.type == "cuda":
                 torch.cuda.empty_cache()
-            self._stop("Not enough video memory to train with this many pixels a step. Lower the training resolution, or the points per step.")
+            self._out_of_memory(doc, layer, step_floor(doc, layer, spec.resolution), None)
         except Exception as e:  # a bad target, a missing model file: say so instead of dying silently
             self._stop(f"Training stopped: {e}")
         elapsed = time.perf_counter() - started
@@ -649,12 +672,61 @@ class Trainer:
             "lr": self.lr,
             "losses": self.last,
             "message": self.message,
+            "fitsResolution": self.fits,
         }
 
 
 def point_bytes(spec) -> int:
     """About what one pixel of a step keeps for the backward pass (the estimate the UI makes too)."""
     return 8 * sum(spec.widths) + (30 * spec.fourier_dim if spec.fourier else 0) + 256
+
+
+# What one pixel of the even grid holds for the backward pass, per objective that compares whole
+# pictures there: the picture and its target; SSIM's local averages; the feature network's
+# activations for a style (measured: about 2.6 KB a pixel for VGG19 up to relu5_1).
+PICTURE_BYTES = {"image": 64, "spectral": 96, "style": 3200}
+SSIM_BYTES = 320
+
+
+def picture_bytes(objectives) -> int:
+    """Bytes a pixel of the grid holds for these objectives' losses: these cannot be chunked."""
+    total = 0
+    for o in objectives:
+        total += PICTURE_BYTES.get(o.kind, 0) + (SSIM_BYTES if o.kind == "image" and o.metric == "ssim" else 0)
+    return total
+
+
+def grid_size(resolution: int, aspect: float) -> tuple[int, int]:
+    """The even training grid's width and height."""
+    width = resolution if aspect >= 1 else max(8, round(resolution * aspect))
+    height = resolution if aspect < 1 else max(8, round(resolution / aspect))
+    return width, height
+
+
+def step_floor(doc: Document, layer: CPPNLayer, resolution: int) -> int:
+    """About the least video memory one training step of `layer` at `resolution` needs: the
+    whole-picture losses over the grid, which cannot be chunked, and one chunk of the network."""
+    spec = layer.train
+    objectives = [o for o in spec.objectives if o.enabled and o.weight > 0]
+    w, h = grid_size(resolution, doc.canvas.width_px / doc.canvas.height_px)
+    scattered = [o for o in objectives if o.kind == "image" and spec.sampling == "scatter" and pointwise(o)]
+    on_grid = [o for o in objectives if o not in scattered]
+    draws = any(o.kind != "anchor" for o in on_grid)
+    points = (w * h if draws else 0) + ((spec.points or w * h) if scattered else 0)
+    if spec.sampling == "patches" and any(o.kind == "image" for o in objectives):
+        points += spec.patches * spec.patch_size**2
+    pictures = picture_bytes(on_grid) * w * h if draws else 0
+    return int(MARGIN * min(points, chunk_points(layer.net)) * point_bytes(layer.net) + pictures)
+
+
+def fits_resolution(doc: Document, layer: CPPNLayer, spare: int) -> int | None:
+    """The highest training resolution below the layer's own, in steps of 16, whose steps fit in
+    `spare` bytes; None when not even the lowest training allows does."""
+    from ..document.serialize import TRAIN_RESOLUTION
+    for r in range((layer.train.resolution - 1) // 16 * 16, TRAIN_RESOLUTION[0] - 1, -16):
+        if step_floor(doc, layer, r) <= spare:
+            return r
+    return None
 
 
 def chunk_points(spec) -> int:
@@ -669,7 +741,10 @@ def room(device) -> int:
     if device.type != "cuda":
         return sys.maxsize
     free, _ = torch.cuda.mem_get_info(device)
-    return free + torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(device)
+    held = torch.cuda.memory_allocated(device)
+    spare = free + torch.cuda.memory_reserved(device) - held
+    limit = memory_limit(device)  # and no more than the engine is allowed to take
+    return spare if limit is None else min(spare, limit - held)
 
 
 def pointwise(o: Objective) -> bool:

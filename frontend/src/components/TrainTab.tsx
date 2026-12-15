@@ -1050,6 +1050,20 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
           </span>
         </div>
         {status?.message && <p className="hint run-message">{status.message}</p>}
+        {state === "stopped" && status?.fitsResolution && spec.resolution > status.fitsResolution && (
+          <div className="run-row">
+            <Button
+              kind="primary"
+              onClick={() => {
+                set({ resolution: status.fitsResolution! });
+                run("start");
+              }}
+              title="Lower this layer's training resolution to one that fits in video memory, and carry on training"
+            >
+              Train at {status.fitsResolution}
+            </Button>
+          </div>
+        )}
         {other && <p className="hint">Another layer is training. Starting here stops that run.</p>}
         <LossChart history={history} objectives={spec.objectives} events={events} />
         <div className="legend">
