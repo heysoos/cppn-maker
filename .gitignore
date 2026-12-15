@@ -10,3 +10,5 @@ dist/
 .superpowers/
 /src/cppn_maker/app/static/
 /CPPN Maker.lnk
+/saves/
+/target_images/
