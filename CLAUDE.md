@@ -56,6 +56,9 @@ cd frontend; npm run build                         type-check and build the UI i
 - Work on branch `app`. The remote is the public repo github.com/heysoos/cppn-maker: push only
   when the user asks (`app` to both `origin/app` and `origin/main`). Commit as the noreply
   address set in the local git config, never a personal email.
+- Releases: bump `__version__` in `src/cppn_maker/__init__.py` and `frontend/package.json`, tag
+  `vX.Y.Z`, push the tag. `.github/workflows/release.yml` builds the UI and attaches the install
+  zip (`scripts/make_release.py`). Dependencies live in `pyproject.toml`; run `uv lock` after changing them.
 - Never commit or modify `target_images/` or `saves/` (the user's own files).
 - The user runs the native app; it only picks up changes after a UI rebuild and a restart.
 - Write a failing test before a fix or feature. Keep the UI plain: visual controls over text

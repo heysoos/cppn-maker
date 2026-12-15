@@ -738,8 +738,9 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
         @app.get("/")
         async def missing_ui():
             return HTMLResponse(
-                "<p>The CPPN Maker interface has not been built yet. Run <code>npm install</code> and "
-                "<code>npm run build</code> in the <code>frontend</code> folder, then restart.</p>"
+                "<p>The CPPN Maker interface has not been built yet. Install from a release zip, which has it "
+                "built, or run <code>npm install</code> and <code>npm run build</code> in the "
+                "<code>frontend</code> folder, then restart.</p>"
             )
 
     return app

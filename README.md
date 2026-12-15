@@ -10,12 +10,23 @@ layers with blend modes, masks and paint, trains them toward images, and exports
 
 ## Install
 
-Windows with an NVIDIA GPU, Python 3.12 and Node.js.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), download
+`cppn-maker-<version>.zip` from [Releases](https://github.com/heysoos/cppn-maker/releases),
+unzip it, and in that folder run:
 
 ```powershell
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install torch==2.8.0 --index-url https://download.pytorch.org/whl/cu129
-.venv\Scripts\python -m pip install -e ".[dev]"
+uv sync
+uv run cppn-maker app
+```
+
+uv fetches Python 3.12 and PyTorch. On Windows and Linux that is the NVIDIA build, which falls
+back to the CPU without an NVIDIA card. Tested on Windows with an NVIDIA GPU.
+
+**From source** also needs Node.js, to build the interface:
+
+```powershell
+git clone https://github.com/heysoos/cppn-maker.git; cd cppn-maker
+uv sync --extra dev
 cd frontend; npm install; npm run build; cd ..
 ```
 
@@ -24,8 +35,8 @@ cd frontend; npm install; npm run build; cd ..
 ### The app
 
 ```powershell
-.venv\Scripts\cppn-maker app                # add a .cppn path to open a project
-scripts\make-shortcut.ps1 -Desktop          # a shortcut to double-click
+uv run cppn-maker app        # add a .cppn path to open a project
+powershell -ExecutionPolicy Bypass -File scripts\make-shortcut.ps1 -Desktop   # a shortcut to double-click (Windows)
 ```
 
 - **Layers**: CPPN, image, paint and fill (colour or gradient) layers with blend modes, opacity, masks and clipping.
@@ -38,10 +49,10 @@ Controls and shortcuts are in the [guide](docs/guide.md).
 ### Command line
 
 ```powershell
-.venv\Scripts\cppn-maker new out\print.cppn --width 7200 --height 10800 --layers 3 --seed 11
-.venv\Scripts\cppn-maker info out\print.cppn
-.venv\Scripts\cppn-maker export out\print.cppn out\print.tif --supersample 2
-.venv\Scripts\cppn-maker export out\print.cppn out\small.png --width 1200 --format png8
+uv run cppn-maker new out\print.cppn --width 7200 --height 10800 --layers 3 --seed 11
+uv run cppn-maker info out\print.cppn
+uv run cppn-maker export out\print.cppn out\print.tif --supersample 2
+uv run cppn-maker export out\print.cppn out\small.png --width 1200 --format png8
 ```
 
 `cppn-maker <command> --help` lists every option.
@@ -61,7 +72,7 @@ Twenty-one networks from the web version, plus shape presets and any you save yo
 ## Development
 
 ```powershell
-.venv\Scripts\python -m pytest
+uv run pytest
 cd frontend; npm test; npm run check:theme
 ```
 

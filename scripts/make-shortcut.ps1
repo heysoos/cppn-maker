@@ -7,7 +7,7 @@ param([switch]$Desktop, [switch]$StartMenu)
 $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root ".venv\Scripts\cppn-maker-app.exe"
 if (-not (Test-Path $exe)) {
-    Write-Error "$exe is missing. Run:  .venv\Scripts\python -m pip install -e ."
+    Write-Error "$exe is missing. Run:  uv sync"
     exit 1
 }
 

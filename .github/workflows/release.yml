@@ -1,0 +1,32 @@
+# On a version tag (v0.2.0, ...): build the UI and attach a ready-to-install zip to the release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the UI
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Pack the zip
+        run: python3 scripts/make_release.py
+      - name: Attach it to the release
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "CPPN Maker ${TAG#v}" --generate-notes
+          gh release upload "$TAG" dist/*.zip --clobber
