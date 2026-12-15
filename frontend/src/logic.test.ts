@@ -5,7 +5,7 @@ import { decodeFrame, encodeFrame } from "./protocol";
 import { isTextEntry, keepsArrowKeys } from "./input/keys";
 import { Pending } from "./net/pending";
 import { MAX_LAYERS, MAX_WIDTH, WEIGHT_BUDGET, paramCount, randomWidths } from "./randomize";
-import { fitView, isFresh, plan, RequestLedger, visibleCanvas, wantedRegion, type View } from "./render/scheduler";
+import { fitView, isFresh, keepWhole, plan, RequestLedger, showWhole, visibleCanvas, wantedRegion, type View } from "./render/scheduler";
 import { PendingStrokes } from "./render/strokes";
 import { copySelected, pasteLayers } from "./actions";
 import { toggleChannel, trainedChannels } from "./channels";
@@ -651,5 +651,48 @@ describe("the transform box", () => {
     expect(useApp.getState().transforming).toBe(true);
     useApp.getState().setTool("rotate");
     expect(useApp.getState().transforming).toBe(false);
+  });
+});
+
+describe("the picture of the whole canvas kept for zooming back out", () => {
+  const d = doc(cppn("a"));
+  const fit: View = { cx: 0, cy: 0, zoom: 200, width: 800, height: 600, dpr: 1 }; // shows the whole 3 x 2 canvas
+  const close: View = { ...fit, zoom: 2000 };
+  const whole = { key: "k", region: wantedRegion(d, fit)! };
+  const detail = { key: "k", region: wantedRegion(d, close)! };
+
+  it("is kept when a close-up replaces it, and not when another whole picture does", () => {
+    expect(keepWhole({ ...whole, final: true }, detail.region, d)).toBe(true);
+    expect(keepWhole({ ...whole, final: true }, whole.region, d)).toBe(false);
+    expect(keepWhole({ ...detail, final: true }, wantedRegion(d, { ...close, cx: 0.5 })!, d)).toBe(false); // a close-up is not the whole canvas
+    expect(keepWhole({ ...whole, final: false }, detail.region, d)).toBe(false); // a rough first pass is not worth keeping
+    expect(keepWhole(undefined, detail.region, d)).toBe(false);
+  });
+
+  it("is shown again when the view goes back out, so nothing has to be rendered", () => {
+    expect(showWhole(detail, whole, "k", d, fit)).toBe(true);
+    const layers = new Map([["a", whole]]); // what the compositor reports once it has swapped it in
+    expect(plan({ doc: d, renderKeys: { a: "k" }, maskKeys: { a: null }, layers, masks: new Map(), view: fit })).toEqual({ layers: [], masks: [] });
+  });
+
+  it("is left alone while the close-up covers what is on screen", () => {
+    expect(showWhole(detail, whole, "k", d, close)).toBe(false);
+    expect(showWhole(detail, whole, "k", d, { ...close, zoom: 4000 })).toBe(false); // zooming further in
+  });
+
+  it("is never shown once the layer has changed", () => {
+    expect(showWhole({ ...detail, key: "k2" }, whole, "k2", d, fit)).toBe(false);
+    expect(showWhole(detail, undefined, "k", d, fit)).toBe(false);
+  });
+
+  it("stands in, though too coarse, when the close-up covers little of what is on screen", () => {
+    const between: View = { ...fit, zoom: 400 }; // sees x in [-1, 1], y in [-0.75, 0.75]: far more than the close-up holds
+    expect(isFresh(whole, "k", d, between)).toBe(false); // a sharper one is still asked for
+    expect(showWhole(detail, whole, "k", d, between)).toBe(true);
+  });
+
+  it("does not replace a sharp close-up that still covers most of the screen", () => {
+    const nudged: View = { ...close, cx: 0.06 }; // a small pan past the close-up's edge
+    expect(showWhole(detail, whole, "k", d, nudged)).toBe(false);
   });
 });

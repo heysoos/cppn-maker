@@ -218,6 +218,7 @@ export function CanvasView() {
       const state = useApp.getState();
       if (!state.doc || state.viewSize.width === 0) return;
       const view = currentView();
+      compositor.settle(state.doc, view, state.renderKeys, state.maskKeys);
       const layer = selectedLayer(state);
       const brush = state.tool === "brush" && layer ? state.brush : null;
       const onMask = brush && layer && (layer.kind !== "image" || brush.on === "mask");
@@ -245,6 +246,7 @@ export function CanvasView() {
       if (!region) return;
       const regionKey = JSON.stringify(region);
       compositor.prune(state.doc);
+      if (compositor.settle(state.doc, view, state.renderKeys, state.maskKeys)) invalidate();
       ledger.keep(new Set(state.doc.layers.map((l) => l.id)));
       const needed = plan({ doc: soloDoc(state.doc, state.solo), renderKeys: state.renderKeys, maskKeys: state.maskKeys, view, ...compositor.cached() });
       const request = (id: string, kind: "layer" | "mask", key: string) => {
@@ -257,8 +259,9 @@ export function CanvasView() {
 
     const offLayer = onFrame("layer", (frame) => {
       if (!ledger.accepts(`layer:${frame.header.layer}`, frame.header.req, frame.header.final)) return; // superseded
-      if (!settles("layer", frame)) return;
-      compositor.setLayerFrame(frame);
+      const doc = useApp.getState().doc;
+      if (!doc || !settles("layer", frame)) return;
+      compositor.setLayerFrame(frame, doc);
       invalidate();
     });
     const offNone = onMessage((message) => {
@@ -266,8 +269,9 @@ export function CanvasView() {
     });
     const offMask = onFrame("mask", (frame) => {
       if (!ledger.accepts(`mask:${frame.header.layer}`, frame.header.req, frame.header.final)) return;
-      if (!settles("mask", frame)) return;
-      compositor.setMaskFrame(frame);
+      const doc = useApp.getState().doc;
+      if (!doc || !settles("mask", frame)) return;
+      compositor.setMaskFrame(frame, doc);
       invalidate();
     });
 

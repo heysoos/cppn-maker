@@ -3,7 +3,7 @@
 import { layerGroups } from "../targetView";
 import type { Affine, ColorAdjust, CurveChannel, Doc, Frame, Layer, Region } from "../protocol";
 import { adjustActive, curveLut, CURVE_LUT_SIZE, DEFAULT_POINTS } from "./curves";
-import type { Cached, View } from "../render/scheduler";
+import { keepWhole, showWhole, type Cached, type View } from "../render/scheduler";
 import { layerLookup, maskLookup, toMat3 } from "./affine";
 import type { PendingStrokes } from "../render/strokes";
 import { BLEND_INDEX, hueMatrix, LAYER_FRAGMENT, PRESENT_FRAGMENT, VERTEX } from "./shaders";
@@ -82,6 +82,10 @@ export class Compositor {
   private size = { width: 0, height: 0 };
   private readonly layers = new Map<string, Raster>();
   private readonly masks = new Map<string, Raster>();
+  /** Each layer's (and mask's) last finished picture of the whole canvas, kept when a close-up
+   *  took its place: zooming back out shows it again instead of rendering every layer anew. */
+  private readonly wholeLayers = new Map<string, Raster>();
+  private readonly wholeMasks = new Map<string, Raster>();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext("webgl2", { antialias: false, alpha: false, premultipliedAlpha: false });
@@ -118,22 +122,59 @@ export class Compositor {
     return tex;
   }
 
-  private store(map: Map<string, Raster>, frame: Frame, internal: number, format: number): void {
+  private store(map: Map<string, Raster>, whole: Map<string, Raster>, frame: Frame, doc: Doc, internal: number, format: number): void {
     const { header, pixels } = frame;
     if (!header.region || !header.toLocal || !header.key) return;
     const old = map.get(header.layer);
-    if (old) this.gl.deleteTexture(old.tex);
+    if (old && keepWhole(old, header.region, doc)) {
+      this.forget(whole, header.layer);
+      whole.set(header.layer, old);
+    } else if (old) {
+      this.gl.deleteTexture(old.tex);
+    }
     const tex = this.texture(header.width, header.height, internal, format, this.gl.UNSIGNED_BYTE, pixels);
     map.set(header.layer, { tex, key: header.key, region: header.region, toLocal: header.toLocal, final: header.final, asset: header.asset, invert: header.invert });
   }
 
   /** A layer raster from the engine: RGBA8, straight alpha, before mask, opacity and adjustments. */
-  setLayerFrame(frame: Frame): void {
-    this.store(this.layers, frame, this.gl.RGBA8, this.gl.RGBA);
+  setLayerFrame(frame: Frame, doc: Doc): void {
+    this.store(this.layers, this.wholeLayers, frame, doc, this.gl.RGBA8, this.gl.RGBA);
   }
 
-  setMaskFrame(frame: Frame): void {
-    this.store(this.masks, frame, this.gl.R8, this.gl.RED);
+  setMaskFrame(frame: Frame, doc: Doc): void {
+    this.store(this.masks, this.wholeMasks, frame, doc, this.gl.R8, this.gl.RED);
+  }
+
+  private forget(map: Map<string, Raster>, id: string): void {
+    const raster = map.get(id);
+    if (raster) this.gl.deleteTexture(raster.tex);
+    map.delete(id);
+  }
+
+  /**
+   * Put back the kept picture of the whole canvas wherever it now serves better than the one on
+   * show (see `showWhole`). Returns whether anything changed. Kept pictures of a layer that has
+   * changed since are thrown away.
+   */
+  settle(doc: Doc, view: View, renderKeys: Record<string, string>, maskKeys: Record<string, string | null>): boolean {
+    let changed = false;
+    const pass = (shown: Map<string, Raster>, whole: Map<string, Raster>, keys: Record<string, string | null>) => {
+      for (const [id, kept] of whole) {
+        const key = keys[id];
+        if (!key || kept.key !== key) {
+          this.forget(whole, id);
+          continue;
+        }
+        if (!showWhole(shown.get(id), kept, key, doc, view)) continue;
+        this.forget(shown, id);
+        shown.set(id, kept);
+        whole.delete(id);
+        changed = true;
+      }
+    };
+    pass(this.layers, this.wholeLayers, renderKeys);
+    pass(this.masks, this.wholeMasks, maskKeys);
+    return changed;
   }
 
   /** Forget rasters of layers that no longer exist (or masks that were removed). */
@@ -145,6 +186,8 @@ export class Compositor {
         this.layers.delete(id);
       }
     }
+    for (const id of [...this.wholeLayers.keys()]) if (!live.has(id)) this.forget(this.wholeLayers, id);
+    for (const id of [...this.wholeMasks.keys()]) if (!live.get(id)?.mask) this.forget(this.wholeMasks, id);
     for (const [id, curves] of this.curveTex) {
       if (!live.has(id)) {
         this.gl.deleteTexture(curves.tex);

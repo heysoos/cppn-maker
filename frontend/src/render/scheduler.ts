@@ -58,6 +58,40 @@ export function isFresh(cached: Cached | undefined, key: string, doc: Doc, view:
   return contains && have >= need * MIN_DENSITY_RATIO;
 }
 
+function contains(outer: Rect, inner: Rect): boolean {
+  const eps = 1e-9;
+  return outer.x0 <= inner.x0 + eps && outer.y0 <= inner.y0 + eps && outer.x1 >= inner.x1 - eps && outer.y1 >= inner.y1 - eps;
+}
+
+/** A close-up that holds less than this share of what is on screen gives way to the whole picture. */
+export const STAND_IN_BELOW = 0.5;
+
+/**
+ * Whether the raster about to be replaced should be kept aside: it is a finished picture of the
+ * whole canvas and the new one is a close-up. Zooming back out then needs no render at all.
+ */
+export function keepWhole(old: { region: Region; final: boolean } | undefined, incoming: Region, doc: Doc): boolean {
+  const canvas = canvasRect(doc);
+  return !!old && old.final && contains(old.region, canvas) && !contains(incoming, canvas);
+}
+
+/**
+ * Whether to show the kept picture of the whole canvas in place of the one on show: the layer
+ * has not changed since it was made, the one on show no longer holds everything on screen, and
+ * the whole one is either sharp enough for this view or covers far more of it.
+ */
+export function showWhole(shown: Cached | undefined, whole: Cached | undefined, key: string, doc: Doc, view: View): boolean {
+  if (!whole || whole.key !== key) return false;
+  const vis = visibleCanvas(doc, view);
+  if (!vis) return false;
+  const current = shown && shown.key === key ? shown : undefined;
+  if (current && contains(current.region, vis)) return false;
+  if (isFresh(whole, key, doc, view)) return true;
+  const held = current ? intersect(current.region, vis) : null;
+  const share = held ? ((held.x1 - held.x0) * (held.y1 - held.y0)) / ((vis.x1 - vis.x0) * (vis.y1 - vis.y0)) : 0;
+  return share < STAND_IN_BELOW;
+}
+
 export type PlanInput = {
   doc: Doc;
   renderKeys: Record<string, string>;
