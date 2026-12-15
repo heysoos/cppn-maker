@@ -122,6 +122,25 @@ def test_slow_networks_get_a_quick_small_pass_first(device, tmp_path):
     assert second["final"] and (second["width"], second["height"]) == (60, 40) and len(pixels) == 60 * 40 * 4
 
 
+def test_every_layer_gets_its_quick_pass_before_any_is_drawn_in_full(device, tmp_path):
+    session = _session(device, tmp_path)
+    second = session.apply({"op": "add_cppn"})
+    first = session.doc.layers[0].id
+    # slow enough that each layer is drawn in two passes
+    app = create_app(session, None, picker=lambda purpose, hint=None: "picked", mads_per_sec=1.0)
+    gate = threading.Event()
+    with _client(app) as client, client.websocket_connect("/ws") as ws:
+        app.state.worker.submit(gate.wait)  # hold the worker so both requests are queued
+        ws.send_json({"type": "render", "layer": first, "kind": "layer", "region": REGION, "req": 1})
+        ws.send_json({"type": "render", "layer": second, "kind": "layer", "region": REGION, "req": 2})
+        ws.send_json({"type": "pick", "purpose": "open", "req": 1})  # answered off the worker
+        recv_json(ws, "picked")  # both requests have been read
+        gate.set()
+        frames = [recv(ws)[1] for _ in range(4)]
+    assert [(f["layer"], f["final"]) for f in frames] == [(first, False), (second, False), (first, True), (second, True)]
+    assert app.state.engine.last_render_ms > 0
+
+
 def test_a_newer_render_request_supersedes_an_older_one(served):
     client, session, app = served
     gate = threading.Event()

@@ -355,7 +355,10 @@ class Engine:
 
         s = self.session
 
-        def job():
+        def job(passes=None):
+            """`passes` is the rest of a render whose quick first pass has been sent: the full
+            pass waits its turn behind the other layers' quick ones, so that a view of many
+            layers is whole, if rough, before any of it is sharp."""
             if superseded():
                 return
             layer = self._layer(layer_id)
@@ -365,7 +368,10 @@ class Engine:
                 if layer is None or (kind == "mask" and layer.mask is None):
                     conn.send({"type": "render_none", "layer": layer_id, "kind": kind, "req": req})
                     return
-                key = started["key"] = picture_key(layer)
+                key = picture_key(layer)
+                if passes is not None and key != started.get("key"):
+                    passes = None  # an edit changed this picture while the full pass waited: start again
+                started["key"] = key
                 if kind == "mask":
                     mask = render_mask(layer, s.doc.canvas, region, s.ctx, apply_invert=False)
                     to_local = local_affine(layer.mask.transform)
@@ -379,18 +385,24 @@ class Engine:
                 header["toLocal"] = local_affine(layer.transform)  # lets the UI re-project this raster while the layer is dragged
                 if isinstance(layer, ImageLayer):
                     header["asset"] = layer.asset
-                if kind == "thumb":
+                if passes is None and kind == "thumb":
                     passes = iter([render_layer(layer, s.doc.canvas, region, s.ctx, should_cancel)])
-                else:
+                elif passes is None:
                     speed = px_per_sec(layer.net, self.mads_per_sec) if isinstance(layer, CPPNLayer) else float("inf")
                     passes = render_progressive(layer, s.doc.canvas, region, s.ctx, speed, should_cancel)
+                    started["spent"] = 0.0  # seconds drawing, not counting the wait between passes
                 start = time.perf_counter()
                 for rgba in passes:
                     h, w = rgba.shape[:2]
                     final = (w, h) == (region.width, region.height)
                     conn.send(encode_frame({**header, "key": key, "width": w, "height": h, "final": final}, _to_bytes(rgba)))
+                    if not final and kind == "layer":
+                        started["spent"] += time.perf_counter() - start
+                        rest = passes
+                        self.worker.submit(lambda: job(rest), priority=priority)
+                        return
                 if kind == "layer":
-                    self.last_render_ms = (time.perf_counter() - start) * 1000.0
+                    self.last_render_ms = (started["spent"] + time.perf_counter() - start) * 1000.0
             except RenderCancelled:
                 if not superseded():
                     self.worker.submit(job, priority=priority)  # an edit changed this picture: draw the new one
