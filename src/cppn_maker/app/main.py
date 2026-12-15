@@ -64,6 +64,12 @@ class Autosaver(threading.Thread):
         self.join(30)
 
 
+def _relaunch_command() -> str:
+    """What a pinned taskbar button starts: the windowless launcher beside this Python."""
+    launcher = Path(sys.executable).parent / "cppn-maker-app.exe"
+    return f'"{launcher}"' if launcher.is_file() else f'"{sys.executable}" -m cppn_maker.cli app'
+
+
 def _show_window(url: str, session: Session) -> None:
     import webview
 
@@ -80,13 +86,23 @@ def _show_window(url: str, session: Session) -> None:
             from System import Action
             from System.Drawing import Icon
 
+            from . import taskbar
+
             form = window.native
-            form.Invoke(Action(lambda: setattr(form, "Icon", Icon(str(ICON)))))
+
+            def give_icon():
+                form.Icon = Icon(str(ICON))
+                taskbar.set_window_identity(form.Handle.ToInt64(), ICON, _relaunch_command(), "CPPN Maker")
+
+            form.Invoke(Action(give_icon))
         except Exception as e:  # cosmetic only; other platforms have no WinForms form
             print(f"window icon not set: {e}", flush=True)
 
     window.events.closing += closing
     if ICON.is_file() and sys.platform == "win32":
+        from . import taskbar
+
+        taskbar.set_process_app_id()  # before the window opens, so it gets a taskbar button of its own
         window.events.shown += shown
     webview.start()
 
