@@ -72,11 +72,19 @@ def test_a_run_that_fits_says_nothing_about_memory(tmp_path):
 
 
 def test_the_engine_keeps_to_the_cards_own_memory(monkeypatch):
+    from torch.cuda._utils import _get_device_index
     asked = []
+
+    def fraction(f, device=None):
+        _get_device_index(device)  # as PyTorch does: a bare "cuda", with no index, is refused
+        asked.append(f)
+
     monkeypatch.setattr(torch.cuda, "mem_get_info", lambda device=None: (6 << 30, 8 << 30))
-    monkeypatch.setattr(torch.cuda, "set_per_process_memory_fraction", lambda f, device=None: asked.append(f))
-    D.limit_memory(torch.device("cuda"))
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    monkeypatch.setattr(torch.cuda, "set_per_process_memory_fraction", fraction)
+    D.limit_memory(torch.device("cuda"))  # what the app passes
     assert len(asked) == 1 and 0.8 <= asked[0] < 1.0  # room left for the screen and other programs
+    assert D.memory_limit(torch.device("cuda")) is not None
     D.limit_memory(torch.device("cpu"))
     assert len(asked) == 1  # nothing to limit on the processor
 

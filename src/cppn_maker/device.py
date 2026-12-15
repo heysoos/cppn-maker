@@ -19,18 +19,28 @@ def limit_memory(device) -> None:
     report a full card: it lends the computer's own memory instead, which is many times slower,
     and a step that needs more than there is crawls rather than fails. With a limit PyTorch
     reports it, and training stops and says so."""
-    if torch.device(device).type == "cuda":
+    device = _indexed(device)
+    if device.type == "cuda":
         _, total = torch.cuda.mem_get_info(device)
         torch.cuda.set_per_process_memory_fraction(memory_fraction(total), device)
-        _LIMITS[str(torch.device(device))] = int(memory_fraction(total) * total)
+        _LIMITS[str(device)] = int(memory_fraction(total) * total)
 
 
 _LIMITS: dict[str, int] = {}  # device -> the most the engine may hold there, once limited
 
 
+def _indexed(device) -> torch.device:
+    """`device` with its card number: a bare "cuda" means the current card."""
+    device = torch.device(device)
+    if device.type == "cuda" and device.index is None:
+        device = torch.device("cuda", torch.cuda.current_device())
+    return device
+
+
 def memory_limit(device) -> int | None:
     """The most the engine may hold on `device`, or None when it was not limited."""
-    return _LIMITS.get(str(torch.device(device)))
+    device = torch.device(device)
+    return _LIMITS.get(str(_indexed(device))) if device.type == "cuda" else None
 
 
 def release(device) -> None:
