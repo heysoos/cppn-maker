@@ -19,6 +19,7 @@ from pathlib import Path
 
 import torch
 
+from . import __version__
 from .assets.store import AssetStore
 from .composite.compositor import thumbnail
 from .device import get_device
@@ -124,6 +125,7 @@ def _cmd_mcp(args) -> None:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cppn-maker", description="Layered CPPN art from the command line.")
+    parser.add_argument("--version", action="version", version=f"cppn-maker {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     new = sub.add_parser("new", help="create a project of random CPPN layers")

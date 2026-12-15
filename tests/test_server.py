@@ -4,6 +4,7 @@ import threading
 import time
 
 import numpy as np
+import cppn_maker
 import pytest
 import tifffile
 from fastapi.testclient import TestClient
@@ -357,7 +358,8 @@ def test_debug_composite_matches_the_engine(served):
 def test_status_and_missing_ui(served):
     client, _, _ = served
     status = client.get("/api/status").json()
-    assert set(status) >= {"device", "gpuName", "vramUsed", "vramTotal", "lastRenderMs"}
+    assert set(status) >= {"device", "gpuName", "vramUsed", "vramTotal", "lastRenderMs", "version"}
+    assert status["version"] == cppn_maker.__version__
     assert "not been built" in client.get("/").text
 
 

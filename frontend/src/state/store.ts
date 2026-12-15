@@ -11,7 +11,7 @@ export type Tool = "move" | "rotate" | "scale" | "hand" | "brush";
 export type Brush = { size: number; feather: number; opacity: number; erase: boolean; on: "mask" | "layer"; colour: string };
 export type Viewport = { cx: number; cy: number; zoom: number };
 export type ExportState = { stage: "image" | "layers"; done: number; total: number } | null;
-export type EngineStatus = { device: string; gpuName: string; vramUsed: number; vramTotal: number; lastRenderMs: number };
+export type EngineStatus = { device: string; gpuName: string; vramUsed: number; vramTotal: number; lastRenderMs: number; version: string };
 
 export const SETTLE_MS = 120;
 

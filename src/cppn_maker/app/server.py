@@ -26,6 +26,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from .. import __version__
 from ..composite.compositor import composite_region
 from ..document.model import BLEND_MODE_NAMES, CPPNLayer, ImageLayer
 from ..document.serialize import DocumentError, validate_net
@@ -721,6 +722,7 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
             "vramUsed": total - free,
             "vramTotal": total,
             "lastRenderMs": engine.last_render_ms,
+            "version": __version__,
         }
 
     @app.get("/api/debug/composite")

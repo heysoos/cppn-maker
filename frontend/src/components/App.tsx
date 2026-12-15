@@ -182,6 +182,7 @@ function StatusBar() {
             </span>
           )}
           <span>Last render {Math.round(status.lastRenderMs)} ms</span>
+          <span title="CPPN Maker version">v{status.version}</span>
         </>
       )}
     </footer>
