@@ -10,24 +10,68 @@ layers with blend modes, masks and paint, trains them toward images, and exports
 
 ## Install
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), download
-`cppn-maker-<version>.zip` from [Releases](https://github.com/heysoos/cppn-maker/releases),
-unzip it, and in that folder run:
+The app is set up by [uv](https://docs.astral.sh/uv/), which also fetches Python 3.12 and
+PyTorch. On Windows and Linux that is the NVIDIA build, which falls back to the CPU without an
+NVIDIA card. Tested on Windows and Ubuntu 22.04 with an NVIDIA GPU; macOS is not tested yet.
+
+### Windows
+
+In PowerShell:
 
 ```powershell
+winget install astral-sh.uv
+# open a new PowerShell window so uv is found, then:
+curl.exe -LO https://github.com/heysoos/cppn-maker/releases/download/v0.1.1/cppn-maker-0.1.1.zip
+Expand-Archive cppn-maker-0.1.1.zip .
+cd cppn-maker-0.1.1
 uv sync
 uv run cppn-maker app
 ```
 
-uv fetches Python 3.12 and PyTorch. On Windows and Linux that is the NVIDIA build, which falls
-back to the CPU without an NVIDIA card. Tested on Windows with an NVIDIA GPU.
+### macOS
 
-**From source** also needs Node.js, to build the interface:
+In Terminal:
 
-```powershell
-git clone https://github.com/heysoos/cppn-maker.git; cd cppn-maker
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source $HOME/.local/bin/env
+curl -LO https://github.com/heysoos/cppn-maker/releases/download/v0.1.1/cppn-maker-0.1.1.zip
+unzip cppn-maker-0.1.1.zip
+cd cppn-maker-0.1.1
+uv sync
+uv run cppn-maker app
+```
+
+Macs run on the CPU for now.
+
+### Linux (Ubuntu)
+
+```bash
+sudo apt install curl unzip
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source $HOME/.local/bin/env
+curl -LO https://github.com/heysoos/cppn-maker/releases/download/v0.1.1/cppn-maker-0.1.1.zip
+unzip cppn-maker-0.1.1.zip
+cd cppn-maker-0.1.1
+uv sync
+uv run cppn-maker app --browser
+```
+
+`--browser` opens the app in your web browser. The app's own window needs extra system
+packages on Linux. For NVIDIA cards, install the proprietary driver (`sudo ubuntu-drivers install`).
+
+### From source
+
+For working on the app. This also needs [Node.js](https://nodejs.org) to build the interface.
+
+```bash
+git clone https://github.com/heysoos/cppn-maker.git
+cd cppn-maker
 uv sync --extra dev
-cd frontend; npm install; npm run build; cd ..
+cd frontend
+npm install
+npm run build
+cd ..
 ```
 
 ## Use
@@ -35,8 +79,14 @@ cd frontend; npm install; npm run build; cd ..
 ### The app
 
 ```powershell
-uv run cppn-maker app        # add a .cppn path to open a project
-powershell -ExecutionPolicy Bypass -File scripts\make-shortcut.ps1 -Desktop   # a shortcut to double-click (Windows)
+uv run cppn-maker app                # add a .cppn path to open a project
+uv run cppn-maker app --browser      # in your web browser instead of a window
+```
+
+On Windows, this makes a desktop shortcut to double-click:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\make-shortcut.ps1 -Desktop
 ```
 
 - **Layers**: CPPN, image, paint and fill (colour or gradient) layers with blend modes, opacity, masks and clipping.
@@ -48,11 +98,11 @@ Controls and shortcuts are in the [guide](docs/guide.md).
 
 ### Command line
 
-```powershell
-uv run cppn-maker new out\print.cppn --width 7200 --height 10800 --layers 3 --seed 11
-uv run cppn-maker info out\print.cppn
-uv run cppn-maker export out\print.cppn out\print.tif --supersample 2
-uv run cppn-maker export out\print.cppn out\small.png --width 1200 --format png8
+```bash
+uv run cppn-maker new out/print.cppn --width 7200 --height 10800 --layers 3 --seed 11
+uv run cppn-maker info out/print.cppn
+uv run cppn-maker export out/print.cppn out/print.tif --supersample 2
+uv run cppn-maker export out/print.cppn out/small.png --width 1200 --format png8
 ```
 
 `cppn-maker <command> --help` lists every option.
@@ -71,9 +121,11 @@ Twenty-one networks from the web version, plus shape presets and any you save yo
 
 ## Development
 
-```powershell
+```bash
 uv run pytest
-cd frontend; npm test; npm run check:theme
+cd frontend
+npm test
+npm run check:theme
 ```
 
 The design is described in [docs/superpowers/specs](docs/superpowers/specs/2026-12-13-cppn-maker-design.md).
