@@ -53,7 +53,9 @@ cd frontend; npm run build                         type-check and build the UI i
 
 ## Rules
 
-- Work on branch `app`. Commit locally. Never push; nothing goes to `main`.
+- Work on branch `app`. The remote is the public repo github.com/heysoos/cppn-maker: push only
+  when the user asks (`app` to both `origin/app` and `origin/main`). Commit as the noreply
+  address set in the local git config, never a personal email.
 - Never commit or modify `target_images/` or `saves/` (the user's own files).
 - The user runs the native app; it only picks up changes after a UI rebuild and a restart.
 - Write a failing test before a fix or feature. Keep the UI plain: visual controls over text
