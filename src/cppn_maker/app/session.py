@@ -29,10 +29,11 @@ from ..assets.store import AssetStore, decode_image
 from ..color import parse_hex, parse_hex_alpha
 from ..device import limit_memory, release
 from ..composite.adjust import apply_adjust
-from ..composite.compositor import effected, thumbnail
+from ..composite.compositor import effected, layer_rgba, thumbnail
 from ..effects.base import Space
 from ..document.model import (
     Canvas,
+    ColorAdjust,
     CPPNLayer,
     Document,
     Effect,
@@ -64,7 +65,7 @@ from ..render.layer import MAX_MASK_DEPTH, RenderContext, build_inputs, render_l
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
 _TRAIN_FIELDS = {f.name for f in dataclasses.fields(TrainSpec)}
-_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "remove_layer", "rasterize_layer"}
+_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "remove_layer", "rasterize_layer", "apply_effects"}
 _LAYER_LABELS = {
     "name": "Rename layer",
     "visible": "Show or hide layer",
@@ -1141,13 +1142,31 @@ class Session:
         layer = _find(doc, cmd["id"])
         if isinstance(layer, ImageLayer) and layer.paint:
             raise CommandError(f"layer {layer.name!r} is already a layer of pixels")
-        doc.layers[doc.layers.index(layer)] = self._rasterized(doc, layer)
+        doc.layers[doc.layers.index(layer)] = self._rasterized(doc, layer, self._drawn(doc, layer))
         return "Rasterize layer", None, {}
 
-    def _rasterized(self, doc: Document, layer: Layer) -> ImageLayer:
+    def _op_apply_effects(self, doc, cmd):
+        """Bake the layer's colour settings and effects into pixels covering the canvas, as Rasterize
+        does. The mask, opacity, blend and clip stay as they are, so the picture does not change."""
+        layer = _find(doc, cmd["id"])
+        if not effect_registry.active_effects(layer):
+            raise CommandError("no effects to apply")
         canvas = doc.canvas
         region = canvas_region(canvas, canvas.width_px, canvas.height_px)
-        rgba = render_layer(layer, canvas, region, self.ctx)
+        unmasked = dataclasses.replace(layer, mask=None)  # the mask is applied again on top of the pixels
+        rgba = layer_rgba(unmasked, canvas, region, self.ctx, bake_opacity=False)
+        pixels = self._rasterized(doc, layer, rgba)
+        pixels.adjust, pixels.effects, pixels.effects_on = ColorAdjust(), [], True
+        doc.layers[doc.layers.index(layer)] = pixels
+        return "Apply effects", None, {}
+
+    def _drawn(self, doc: Document, layer: Layer) -> torch.Tensor:
+        """The layer's own pixels over the whole canvas at full resolution, before colour settings, effects and mask."""
+        canvas = doc.canvas
+        return render_layer(layer, canvas, canvas_region(canvas, canvas.width_px, canvas.height_px), self.ctx)
+
+    def _rasterized(self, doc: Document, layer: Layer, rgba: torch.Tensor) -> ImageLayer:
+        """The image layer that holds `rgba` (the layer drawn over the canvas) in the layer's place."""
         asset = self.ctx.assets.add_array((rgba.clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy())
         mask = layer.mask
         if mask is not None and mask.linked:
@@ -1155,6 +1174,7 @@ class Session:
         pixels = ImageLayer(
             id=layer.id, name=layer.name, asset=asset, visible=layer.visible, opacity=layer.opacity, blend=layer.blend,
             transform=Transform(), mask=mask, adjust=layer.adjust, target=layer.target, paint=True, clip=layer.clip,
+            effects=layer.effects, effects_on=layer.effects_on,
         )
         return pixels
 
@@ -1330,7 +1350,7 @@ class Session:
         self._read_events()
         self._adopt_painted(doc)
         # fill layers are no longer a kind: an older project's become layers of pixels
-        doc.layers = [self._rasterized(doc, l) if isinstance(l, FillLayer) else l for l in doc.layers]
+        doc.layers = [self._rasterized(doc, l, self._drawn(doc, l)) if isinstance(l, FillLayer) else l for l in doc.layers]
         self.path = Path(path)
         # keep versions moving forward so keys never repeat an earlier document's
         self._weights_version = {l.id: self._weights_version.get(l.id, 0) + 1 for l in doc.layers}

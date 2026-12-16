@@ -511,3 +511,21 @@
 .fx-point .field {
   grid-template-columns: 16px minmax(0, 1fr);
 }
+
+/* the layer's effects switched off: the chain stays in view, dimmed */
+.fx-chain-wrap[data-off] {
+  opacity: 0.5;
+}
+
+.fx-head .fx-apply:disabled {
+  opacity: 0.45;
+}
+
+/* the fx mark on a Layers-panel row */
+.fx-button[data-off] {
+  opacity: 0.4;
+}
+
+.fx-head .fx-add {
+  margin-left: 0;
+}

@@ -76,6 +76,7 @@ Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight
 | `add_paint` | `above?` |
 | `duplicate_layer`, `remove_layer` | `id` |
 | `rasterize_layer` | `id`: a CPPN layer or imported image becomes pixels at the canvas's full resolution, looking the same, ready to paint. Keeps name, blend, opacity, colour settings, mask and target. Stops training on it |
+| `apply_effects` | `id`: bake the layer's colour settings and active effects into pixels at the canvas's full resolution (like `rasterize_layer`), then clear them. Keeps name, blend, opacity, clip, mask and target. Fails when there are no effects switched on. Stops training on it |
 | `move_layer` | `id`, `index` (0 is the bottom) |
 | `add_effect` | `id` (the layer), `kind` (an effect folder name, e.g. `blur`), `at?` (position in the stack, 0 first; default the end), `params?`. Returns the new effect's id (`fx-` and six hex digits) |
 | `set_effect` | `id`, `effect`, `props`: `enabled`, `params` (merged into the effect's current ones; each is clamped to its range when drawn) |

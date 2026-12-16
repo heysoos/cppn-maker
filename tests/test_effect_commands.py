@@ -302,3 +302,66 @@ def test_examples_never_open_target_images(session, monkeypatch, kind):
     monkeypatch.setattr(builtins, "open", checked_open)
     monkeypatch.setattr(pathlib.Path, "open", checked_path_open)
     session.place_example(kind)
+
+
+# ------------------------------------------------------------------ apply effects
+
+from cppn_maker.composite.compositor import layer_rgba
+from cppn_maker.document.model import ColorAdjust
+from cppn_maker.net.coords import canvas_region
+
+
+def _look(s, layer):
+    canvas = s.doc.canvas
+    region = canvas_region(canvas, canvas.width_px, canvas.height_px)
+    return layer_rgba(layer, canvas, region, s.ctx, bake_opacity=False)
+
+
+def test_apply_effects_bakes_a_blurred_layer(session):
+    session.apply({"op": "set_layer", "id": _layer(session).id, "props": {"adjust": {"contrast": 0.3}, "opacity": 0.5}})
+    _add(session, params={"radius": 0.03})
+    before = _look(session, _layer(session))
+    session.apply({"op": "apply_effects", "id": _layer(session).id})
+    layer = _layer(session)
+    assert isinstance(layer, ImageLayer) and layer.paint
+    assert layer.adjust == ColorAdjust() and layer.effects == []
+    assert layer.opacity == 0.5
+    assert (_look(session, layer) - before).abs().max() <= 1 / 255 + 1e-6
+    assert session.state()["undo"]["undoLabel"] == "Apply effects"
+
+
+def test_apply_effects_undo_restores_the_cppn_layer(session):
+    _add(session)
+    session.apply({"op": "apply_effects", "id": _layer(session).id})
+    assert session.undo()
+    layer = _layer(session)
+    assert isinstance(layer, CPPNLayer) and len(layer.effects) == 1
+
+
+def test_apply_effects_drops_disabled_effects_too(session):
+    on, off = _add(session), _add(session)
+    session.apply({"op": "set_effect", "id": _layer(session).id, "effect": off, "props": {"enabled": False}})
+    session.apply({"op": "apply_effects", "id": _layer(session).id})
+    assert _layer(session).effects == []
+
+
+def test_apply_effects_works_on_an_image_layer_with_effects(session):
+    _add(session)
+    session.apply({"op": "apply_effects", "id": _layer(session).id})
+    _add(session)
+    before = _look(session, _layer(session))
+    session.apply({"op": "apply_effects", "id": _layer(session).id})
+    assert _layer(session).effects == []
+    assert (_look(session, _layer(session)) - before).abs().max() <= 1 / 255 + 1e-6
+
+
+@pytest.mark.parametrize("setup", ["none", "switched_off", "all_disabled"])
+def test_apply_effects_needs_active_effects(session, setup):
+    if setup != "none":
+        fx = _add(session)
+        if setup == "switched_off":
+            session.apply({"op": "set_layer", "id": _layer(session).id, "props": {"effects_on": False}})
+        else:
+            session.apply({"op": "set_effect", "id": _layer(session).id, "effect": fx, "props": {"enabled": False}})
+    with pytest.raises(CommandError, match="no effects to apply"):
+        session.apply({"op": "apply_effects", "id": _layer(session).id})

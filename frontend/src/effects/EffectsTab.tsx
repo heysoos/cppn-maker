@@ -134,17 +134,38 @@ export function EffectsTab({ layer }: { layer: Layer }) {
     <div className="fx-tab">
       <div className="fx-head">
         {layer.kind === "cppn" && <ThroughSwitch layer={layer} />}
-        {/* Apply (bake the effects into pixels) comes with Task 15. */}
+        <ApplyButton layer={layer} />
         <button type="button" className="button button-primary fx-add" aria-expanded={picking} onClick={() => setPicking(!picking)} {...helpAttrs("+ Effect", "Adds an effect after the last step.")}>
           <Icon name="plus" />
           Effect
         </button>
       </div>
       {picking && <Picker layer={layer} raw={raw} onClose={() => setPicking(false)} />}
-      <Chain layer={layer} raw={raw} sel={sel} onAdd={() => setPicking(true)} />
+      {!layer.effects_on && effects.length > 0 && <p className="caption fx-off-note">This layer's effects are switched off (the fx mark in the Layers list). They are kept, but the canvas does not show them.</p>}
+      <div className="fx-chain-wrap" data-off={(!layer.effects_on && effects.length > 0) || undefined}>
+        <Chain layer={layer} raw={raw} sel={sel} onAdd={() => setPicking(true)} />
+      </div>
       {effect && spec && <EffectSettings layer={layer} raw={raw} effect={effect} index={sel} spec={spec} />}
       {effect && !spec && <p className="caption">This copy of CPPN Maker does not know the effect “{effect.kind}”; it is kept but not drawn.</p>}
     </div>
+  );
+}
+
+/** Bake the colour settings and the switched-on steps into pixels; the picture stays the same. */
+function ApplyButton({ layer }: { layer: Layer }) {
+  const sendCmd = useApp((s) => s.sendCmd);
+  const active = layer.effects_on && layer.effects.some((e) => e.enabled);
+  return (
+    <button
+      type="button"
+      className="button fx-apply"
+      disabled={!active}
+      onClick={() => sendCmd({ op: "apply_effects", id: layer.id })}
+      {...helpAttrs("Apply", active ? "Bakes the colour settings and the effects into the layer's pixels, like Rasterize. It looks the same, but the effects are gone and the layer becomes an image you can paint." : "There are no switched-on effects to apply.")}
+    >
+      <Icon name="apply" />
+      Apply
+    </button>
   );
 }
 

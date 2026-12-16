@@ -9,6 +9,7 @@ import { drawOwnLook, lookKey, rawPicture, type RawPicture } from "../render/own
 import { thumbAsk } from "../render/thumbs";
 import { isSoloing, toggleSolo } from "../solo";
 import { newGestureId, paints, useApp } from "../state/store";
+import { Icon } from "../effects/icons";
 import { hasPixels } from "../layers/kinds";
 import { rasterize } from "../actions";
 import { liveRun, trainingMark } from "../training";
@@ -286,6 +287,23 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
           {layer.clip ? " ↳ clipped ·" : ""} {pretty(layer.blend)}, {Math.round(layer.opacity * 100)}%
         </span>
       </div>
+      {layer.effects.length > 0 && (
+        <button
+          type="button"
+          className="icon-button fx-button"
+          data-off={!layer.effects_on || undefined}
+          aria-pressed={layer.effects_on}
+          title={layer.effects_on ? "Effects on: click to turn them all off." : "Effects off: click to turn them on."}
+          aria-label="Layer effects"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            sendCmd({ op: "set_layer", id: layer.id, props: { effects_on: !layer.effects_on } });
+          }}
+        >
+          <Icon name="fx" />
+        </button>
+      )}
       {layer.mask && (
         <button
           type="button"
