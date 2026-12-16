@@ -330,6 +330,10 @@ export type Command =
   | { op: "rasterize_layer"; id: string }
   | { op: "paste_layers"; above?: string | null }
   | { op: "move_layer"; id: string; index: number }
+  | { op: "add_effect"; id: string; kind: string; at?: number; params?: Effect["params"] }
+  | { op: "set_effect"; id: string; effect: string; props: { enabled?: boolean; params?: Effect["params"] } }
+  | { op: "move_effect"; id: string; effect: string; to: number }
+  | { op: "remove_effect"; id: string; effect: string }
   | { op: "set_canvas"; props: Partial<Canvas>; layers?: "fit" | "keep" };
 
 /** A network recipe: everything but the seed. What it leaves out is at its default (see presets.ts).

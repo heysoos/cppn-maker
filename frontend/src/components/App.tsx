@@ -16,6 +16,8 @@ import { LayerTab } from "./LayerTab";
 import { NetworkTab } from "./NetworkTab";
 import { TopBar } from "./TopBar";
 import { TrainTab } from "./TrainTab";
+import { EffectsTab, tabLabel } from "../effects/EffectsTab";
+import { Icon } from "../effects/icons";
 
 const TOOLS: { tool: Tool; title: string; icon: JSX.Element }[] = [
   { tool: "move", title: "Move (V)", icon: <MoveIcon /> },
@@ -108,23 +110,33 @@ function Properties() {
   const training = useApp((s) => s.training?.status === "running" && s.training.layer === s.selectedId);
   const count = useApp((s) => s.selectedIds.length);
   if (!layer) return <p className="empty">Select a layer to change it.</p>;
-  const shown = layer.kind === "cppn" ? tab : "layer";
+  // Network and Train are for CPPN layers only; every layer has Layer and Effects
+  const shown = layer.kind === "cppn" || tab === "effects" ? tab : "layer";
+  const effects = layer.effects.length;
   return (
     <div className="properties">
       <div className="tabs" role="tablist">
         {layer.kind === "cppn" && (
           <button type="button" role="tab" aria-selected={shown === "network"} onClick={() => setTab("network")}>
+            <Icon name="network" />
             Network
           </button>
         )}
         {layer.kind === "cppn" && (
           <button type="button" role="tab" aria-selected={shown === "train"} onClick={() => setTab("train")}>
+            <Icon name="train" />
             Train
             {training && <span className="dirty" title="Training" />}
           </button>
         )}
         <button type="button" role="tab" aria-selected={shown === "layer"} onClick={() => setTab("layer")}>
+          <Icon name="layer" />
           Layer
+        </button>
+        <button type="button" role="tab" aria-selected={shown === "effects"} aria-label={tabLabel(layer)} onClick={() => setTab("effects")}>
+          <Icon name="fx" />
+          Effects
+          {effects > 0 && <span className="tab-count">{effects}</span>}
         </button>
       </div>
       {count > 1 && (
@@ -133,7 +145,15 @@ function Properties() {
         </p>
       )}
       <HoverScope key={layer.id} bodyClass="tab-body">
-        {layer.kind === "cppn" && shown === "network" ? <NetworkTab layer={layer} /> : layer.kind === "cppn" && shown === "train" ? <TrainTab layer={layer} /> : <LayerTab layer={layer} />}
+        {shown === "effects" ? (
+          <EffectsTab layer={layer} />
+        ) : layer.kind === "cppn" && shown === "network" ? (
+          <NetworkTab layer={layer} />
+        ) : layer.kind === "cppn" && shown === "train" ? (
+          <TrainTab layer={layer} />
+        ) : (
+          <LayerTab layer={layer} />
+        )}
       </HoverScope>
     </div>
   );

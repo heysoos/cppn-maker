@@ -1,17 +1,25 @@
 // An effect's settings, as the engine describes them, turned into the UI's setting specs.
 import type { EffectParam, EffectSpec } from "../protocol";
-import { amount, choice, flag, type SettingSpec } from "../settings/spec";
+import { amount, choice, flag, type AmountSpec, type SettingSpec } from "../settings/spec";
 
-function settingFor(p: EffectParam): SettingSpec | null {
+/** How a number reads: a size as a percentage of the canvas's short side, an angle in degrees. */
+function shownAs(p: EffectParam): Partial<AmountSpec> {
+  if (p.unit === "size") return { displayScale: 100, suffix: "%", digits: 2 };
+  if (p.unit === "angle") return { displayScale: 180 / Math.PI, suffix: "°", digits: 0 };
+  return {};
+}
+
+/** One setting's spec; null for colours and points, which the Effects tab draws with controls of their own. */
+export function settingFor(p: EffectParam): SettingSpec | null {
   switch (p.kind) {
     case "amount":
-      return amount({ label: p.label, help: p.help, min: p.min ?? 0, max: p.max ?? 1, default: p.default as number });
+      return amount({ label: p.label, help: p.help, min: p.min ?? 0, max: p.max ?? 1, default: p.default as number, ...shownAs(p) });
     case "choice":
       return choice({ label: p.label, help: p.help, default: p.default as string, options: p.choices.map((c) => ({ value: c, label: c })) });
     case "flag":
       return flag({ label: p.label, help: p.help, default: p.default as boolean });
     default:
-      return null; // colour and point settings get their own controls
+      return null;
   }
 }
 

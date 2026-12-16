@@ -8,6 +8,10 @@ export function useWidth<T extends Element>(fallback = 240): [React.RefObject<T>
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    // measured at once too: the observer reports only with the next frame, which a hidden window may not draw
+    const style = getComputedStyle(el);
+    const now = el.clientWidth - parseFloat(style.paddingLeft || "0") - parseFloat(style.paddingRight || "0");
+    if (now > 0) setWidth(Math.max(40, Math.round(now)));
     const ro = new ResizeObserver(([e]) => setWidth(Math.max(40, Math.round(e.contentRect.width))));
     ro.observe(el);
     return () => ro.disconnect();

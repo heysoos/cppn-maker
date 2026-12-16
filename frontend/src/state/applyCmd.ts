@@ -49,6 +49,23 @@ export function applyLocal(doc: Doc, cmd: Command): Doc {
       layers.splice(cmd.index, 0, moved);
       return { ...doc, layers };
     }
+    case "set_effect":
+      return mapLayer(doc, cmd.id, (layer) => ({
+        ...layer,
+        effects: layer.effects.map((e) =>
+          e.id !== cmd.effect ? e : { ...e, enabled: cmd.props.enabled ?? e.enabled, params: cmd.props.params ? { ...e.params, ...cmd.props.params } : e.params },
+        ),
+      }));
+    case "move_effect":
+      return mapLayer(doc, cmd.id, (layer) => {
+        const effect = layer.effects.find((e) => e.id === cmd.effect);
+        if (!effect || cmd.to < 0 || cmd.to >= layer.effects.length) return layer;
+        const effects = layer.effects.filter((e) => e !== effect);
+        effects.splice(cmd.to, 0, effect);
+        return { ...layer, effects };
+      });
+    case "remove_effect":
+      return mapLayer(doc, cmd.id, (layer) => ({ ...layer, effects: layer.effects.filter((e) => e.id !== cmd.effect) }));
     case "set_canvas":
       return { ...doc, canvas: { ...doc.canvas, ...cmd.props } };
     default:

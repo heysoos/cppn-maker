@@ -9,8 +9,8 @@ import { brushOnPick } from "../layers/kinds";
 import { DEFAULT_BRUSH, type Brush } from "./brush";
 import { DEFAULT_FILL, type FillSettings, type Selection, type SelectionShape } from "./selection";
 
-/** The properties panel's tabs for a CPPN layer. */
-export type PanelTab = "network" | "train" | "layer";
+/** The properties panel's tabs: all four for a CPPN layer, Layer and Effects for the others. */
+export type PanelTab = "network" | "train" | "layer" | "effects";
 
 export type Tool = "move" | "rotate" | "scale" | "hand" | "brush" | "eraser" | "marquee" | "fill";
 export type { Brush };
@@ -107,6 +107,9 @@ export type AppState = {
   /** The tab the properties panel shows for a CPPN layer. */
   panelTab: PanelTab;
   setPanelTab: (tab: PanelTab) => void;
+  /** The effect whose settings the Effects tab shows, per layer. */
+  selectedEffect: Record<string, string>;
+  selectEffect: (layerId: string, effectId: string) => void;
   /** Select the layer that is training, alone, and show its Train tab. Nothing while none trains. */
   showTraining: () => void;
   setMaskView: (layerId: string | null) => void;
@@ -152,7 +155,14 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
     // a deleted layer leaves the solo; a new one joins it, so what was just made can be seen
     solo: soloAfter(state.solo, ids, msg.created),
     needsFit: state.needsFit || replaced,
+    selectedEffect: effectAfter(state.selectedEffect, msg),
   };
+}
+
+/** A newly added effect (one the engine reports it created) becomes its layer's selected one. */
+function effectAfter(selected: Record<string, string>, msg: StateMessage): Record<string, string> {
+  const owner = msg.created ? msg.doc.layers.find((l) => (l.effects ?? []).some((e) => e.id === msg.created)) : undefined;
+  return owner ? { ...selected, [owner.id]: msg.created! } : selected;
 }
 
 function soloAfter(solo: string[], ids: Set<string>, created: string | undefined): string[] {
@@ -304,6 +314,8 @@ export const useApp = create<AppState>()((set, get) => ({
   maskView: null,
   panelTab: "network",
   setPanelTab: (panelTab) => set({ panelTab }),
+  selectedEffect: {},
+  selectEffect: (layerId, effectId) => set((state) => ({ selectedEffect: { ...state.selectedEffect, [layerId]: effectId } })),
   showTraining: () =>
     set((state) => {
       const id = state.training?.layer;

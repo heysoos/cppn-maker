@@ -29,6 +29,16 @@ describe("settingsFor", () => {
     expect(s[0]).toMatchObject({ kind: "amount", label: "Radius", min: 0, max: 0.1, default: 0.01 });
     expect(problems(s[0])).toEqual([]);
   });
+
+  it("shows sizes as a percentage of the canvas's short side and angles in degrees", () => {
+    const [size] = settingsFor(blur);
+    expect(size).toMatchObject({ displayScale: 100, suffix: "%" });
+    const turn = settingsFor({ ...blur, params: [{ ...blur.params[0], name: "angle", label: "Angle", min: -Math.PI, max: Math.PI, default: 0, unit: "angle" }] })[0];
+    expect(turn).toMatchObject({ suffix: "°", digits: 0 });
+    expect((turn as { displayScale: number }).displayScale).toBeCloseTo(180 / Math.PI, 9);
+    const plain = settingsFor({ ...blur, params: [{ ...blur.params[0], unit: null }] })[0];
+    expect(plain).not.toHaveProperty("suffix");
+  });
 });
 
 const fx = (kind: string, enabled = true, params: Effect["params"] = {}): Effect => ({ id: `fx-${kind}`, kind, enabled, params });

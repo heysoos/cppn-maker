@@ -1,0 +1,435 @@
+// The Effects tab: the layer's effects as a chain of numbered steps, read like text, then the
+// selected step's settings. Follows out/ui-mockups/effects/chain.html.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Block, helpAttrs, NumberField, Setting } from "../kit";
+import { useWidth } from "../kit/useWidth";
+import { DEFAULT_TRAIN, type Command, type Effect, type EffectParam, type EffectSpec, type Layer } from "../protocol";
+import type { AmountSpec, ChoiceSpec, FlagSpec } from "../settings/spec";
+import { newGestureId, useApp } from "../state/store";
+import { settingFor } from "./catalogue";
+import { EffectIcon, Icon } from "./icons";
+
+const STEP_PX = 70; // a step tile and the arrow after it
+const MIN_PER_ROW = 3;
+
+/** The chain's cells (indices 0..n-1) in rows of `perRow`, read left to right. */
+export function chainRows(n: number, perRow: number): number[][] {
+  const rows: number[][] = [];
+  for (let i = 0; i < n; i += perRow) rows.push(Array.from({ length: Math.min(perRow, n - i) }, (_, k) => i + k));
+  return rows;
+}
+
+/** The tab's name: "Effects", with the size of the stack when there is one. */
+export function tabLabel(layer: Layer): string {
+  return layer.effects.length ? `Effects ${layer.effects.length}` : "Effects";
+}
+
+/** A copy of one effect, with its settings, placed just after it. */
+export function duplicateCommand(layer: Layer, effectId: string): Command {
+  const at = layer.effects.findIndex((e) => e.id === effectId);
+  const effect = layer.effects[at];
+  return { op: "add_effect", id: layer.id, kind: effect.kind, at: at + 1, params: structuredClone(effect.params) };
+}
+
+/** How training treats the effect, when it is not exactly: the mark on its tile, and why. */
+export function trainingBadge(spec: EffectSpec): { label: string; help: string } | null {
+  if (spec.training === "soft") return { label: "≈ surrogate", help: spec.training_note };
+  if (spec.training === "skip") return { label: "not trained", help: spec.training_note };
+  return null;
+}
+
+/** Where a step dragged from `from` ends up when dropped in `slot` (0 = before the first step,
+ *  n = after the last); null when that leaves it where it was. */
+export function dropTo(from: number, slot: number): number | null {
+  const to = slot > from ? slot - 1 : slot;
+  return to === from ? null : to;
+}
+
+/** The dumbbell mark of an effect training does not see exactly. `full` adds its words. */
+function TrainingMark({ spec, full }: { spec: EffectSpec; full?: boolean }) {
+  const badge = trainingBadge(spec);
+  if (!badge) return null;
+  const soft = spec.training === "soft";
+  return (
+    <span className="fx-train-mark" data-soft={soft || undefined} {...helpAttrs(badge.label, badge.help || (soft ? "Training sees a smooth stand-in for this effect." : "Training does not see this effect."))}>
+      <Icon name={soft ? "train" : "untrained"} size={12} />
+      {full ? badge.label : soft ? "≈" : null}
+    </span>
+  );
+}
+
+export function EffectsTab({ layer }: { layer: Layer }) {
+  const catalogue = useApp((s) => s.effectCatalogue);
+  const chosen = useApp((s) => s.selectedEffect[layer.id]);
+  const [picking, setPicking] = useState(false);
+  const effects = layer.effects;
+  const found = effects.findIndex((e) => e.id === chosen);
+  const sel = found >= 0 ? found : effects.length - 1;
+  const effect = effects[sel];
+  const spec = effect ? catalogue[effect.kind] : undefined;
+
+  return (
+    <div className="fx-tab">
+      <div className="fx-head">
+        {layer.kind === "cppn" && <ThroughSwitch layer={layer} />}
+        {/* Apply (bake the effects into pixels) comes with Task 15. */}
+        <button type="button" className="button button-primary fx-add" aria-expanded={picking} onClick={() => setPicking(!picking)} {...helpAttrs("+ Effect", "Adds an effect after the last step.")}>
+          <Icon name="plus" />
+          Effect
+        </button>
+      </div>
+      {picking && <Picker layer={layer} onClose={() => setPicking(false)} />}
+      <Chain layer={layer} sel={sel} onAdd={() => setPicking(true)} />
+      {effect && spec && <EffectSettings layer={layer} effect={effect} index={sel} spec={spec} />}
+      {effect && !spec && <p className="caption">This copy of CPPN Maker does not know the effect “{effect.kind}”; it is kept but not drawn.</p>}
+    </div>
+  );
+}
+
+function ThroughSwitch({ layer }: { layer: Extract<Layer, { kind: "cppn" }> }) {
+  const sendCmd = useApp((s) => s.sendCmd);
+  const on = (layer.train ?? DEFAULT_TRAIN).through_effects;
+  const set = (through_effects: boolean) => sendCmd({ op: "set_train", id: layer.id, props: { through_effects } });
+  return (
+    <button
+      type="button"
+      className="fx-through"
+      aria-pressed={on}
+      onClick={() => set(!on)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (on !== DEFAULT_TRAIN.through_effects) set(DEFAULT_TRAIN.through_effects);
+      }}
+      {...helpAttrs("Train through", on ? "Training compares the layer after its effects with the goals." : "Training compares the layer without its effects with the goals.", "Click switches it · right-click resets")}
+    >
+      <Icon name="through" />
+      Train through
+    </button>
+  );
+}
+
+/** + Effect: every kind of effect, grouped. Pictures of each come later (Task 9). */
+function Picker({ layer, onClose }: { layer: Layer; onClose: () => void }) {
+  const catalogue = useApp((s) => s.effectCatalogue);
+  const sendCmd = useApp((s) => s.sendCmd);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const groups = new Map<string, EffectSpec[]>();
+  for (const spec of Object.values(catalogue)) groups.set(spec.group, [...(groups.get(spec.group) ?? []), spec]);
+  return (
+    <div className="fx-picker" role="menu" aria-label="Effects">
+      {[...groups].map(([group, specs]) => (
+        <div key={group} className="fx-picker-group">
+          <div className="kit-label">{group}</div>
+          <div className="fx-picker-tiles">
+            {specs.map((spec) => (
+              <button
+                key={spec.kind}
+                type="button"
+                role="menuitem"
+                className="fx-picker-tile"
+                onClick={() => {
+                  sendCmd({ op: "add_effect", id: layer.id, kind: spec.kind });
+                  onClose();
+                }}
+                {...helpAttrs(spec.label, spec.help, "Click adds it after the last step")}
+              >
+                <EffectIcon svg={spec.icon} />
+                <span>{spec.label}</span>
+                <TrainingMark spec={spec} />
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      {!groups.size && <p className="caption">The engine has not sent its effects yet.</p>}
+    </div>
+  );
+}
+
+type Drag = { from: number; slot: number | null };
+
+function Chain({ layer, sel, onAdd }: { layer: Layer; sel: number; onAdd: () => void }) {
+  const catalogue = useApp((s) => s.effectCatalogue);
+  const sendCmd = useApp((s) => s.sendCmd);
+  const selectEffect = useApp((s) => s.selectEffect);
+  const [ref, width] = useWidth<HTMLDivElement>(376);
+  const selected = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const effects = layer.effects;
+  const n = effects.length;
+  // measured outside the strip, so its scroll bar does not take a step off each row
+  const perRow = Math.max(MIN_PER_ROW, Math.floor(width / STEP_PX));
+  const cells = n + 2; // the plain layer, each step, the + tile
+  const selId = effects[sel]?.id;
+  useEffect(() => {
+    selected.current?.scrollIntoView({ block: "nearest" }); // newer browsers return a promise: not a cleanup
+  }, [selId, n, perRow]);
+
+  // the slot a drop over cell `c` lands in: before the step under the pointer, or after it past its middle
+  const over = (c: number) => (e: React.DragEvent) => {
+    if (!drag) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const box = e.currentTarget.getBoundingClientRect();
+    const slot = c === 0 ? 0 : c === cells - 1 ? n : e.clientX < box.left + box.width / 2 ? c - 1 : c;
+    if (slot !== drag.slot) setDrag({ ...drag, slot });
+  };
+  const drop = (e: React.DragEvent) => {
+    if (!drag) return;
+    e.preventDefault();
+    const to = drag.slot === null ? null : dropTo(drag.from, drag.slot);
+    if (to !== null) sendCmd({ op: "move_effect", id: layer.id, effect: effects[drag.from].id, to });
+    setDrag(null);
+  };
+
+  const cell = (c: number): ReactNode => {
+    const i = c - 1; // the step's index in the stack
+    const next = effects[c]; // the step this cell's arrow leads into
+    const classes = ["fx-cell", c % perRow === perRow - 1 && "endrow", c >= cells - 2 && "last", next && !next.enabled && "dashed"].filter(Boolean).join(" ");
+    const bar = drag?.slot !== null && drag?.slot !== undefined && dropTo(drag.from, drag.slot) !== null && (drag.slot === i || (c === cells - 1 && drag.slot === n));
+    return (
+      <div key={c} className={classes} onDragOver={over(c)} onDrop={drop}>
+        {c > 0 && c % perRow === 0 && (
+          <span className="fx-turn" aria-hidden="true">
+            <Icon name="turn" size={12} />
+          </span>
+        )}
+        {bar && <span className="fx-drop" />}
+        {c === 0 ? (
+          <div className="fx-step src" {...helpAttrs("Layer", "The layer as it is before any effect: step 1 starts from this.")}>
+            <span className="fx-pic" />
+            <span className="fx-name">
+              <Icon name="layerSrc" />
+              Layer
+            </span>
+            <span className="fx-eye" />
+          </div>
+        ) : c === cells - 1 ? (
+          <button type="button" className="fx-step add" onClick={onAdd} {...helpAttrs("+ Effect", "Adds an effect after the last step.")}>
+            <Icon name="plus" />
+            <span className="fx-name">Effect</span>
+          </button>
+        ) : (
+          <Step layer={layer} index={i} spec={catalogue[effects[i].kind]} selected={i === sel} result={i === n - 1} ghost={drag?.from === i} stepRef={i === sel ? selected : undefined} onPick={() => selectEffect(layer.id, effects[i].id)} onDragStart={() => setDrag({ from: i, slot: null })} onDragEnd={() => setDrag(null)} />
+        )}
+      </div>
+    );
+  };
+
+  const on = effects.filter((e) => e.enabled).length;
+  return (
+    <div ref={ref} className="fx-chain-box">
+      <div className="kit-label fx-label" {...helpAttrs("Order applied", "Steps apply in number order, left to right and row by row; the last is the result.")}>
+        <Icon name="fx" size={12} />
+        Order applied
+        <span>
+          {on} of {n} on
+        </span>
+      </div>
+      <div className="fx-chain" style={{ "--fx-cols": perRow } as React.CSSProperties} data-scrolls={chainRows(cells, perRow).length > 3 || undefined}>
+        {chainRows(cells, perRow).map((row) => (
+          <div key={row[0]} className="fx-row">
+            {row.map(cell)}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type StepProps = {
+  layer: Layer;
+  index: number;
+  spec: EffectSpec | undefined;
+  selected: boolean;
+  result: boolean;
+  ghost: boolean;
+  stepRef?: React.Ref<HTMLDivElement>;
+  onPick: () => void;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+};
+
+function Step({ layer, index, spec, selected, result, ghost, stepRef, onPick, onDragStart, onDragEnd }: StepProps) {
+  const sendCmd = useApp((s) => s.sendCmd);
+  const effect = layer.effects[index];
+  const label = spec?.label ?? effect.kind;
+  return (
+    <div
+      ref={stepRef}
+      className="fx-step"
+      role="button"
+      tabIndex={0}
+      aria-label={`Step ${index + 1}: ${label}`}
+      aria-pressed={selected}
+      data-sel={selected || undefined}
+      data-off={!effect.enabled || undefined}
+      data-result={result || undefined}
+      data-ghost={ghost || undefined}
+      draggable
+      onClick={onPick}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onPick()}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", effect.id);
+        onDragStart();
+      }}
+      onDragEnd={onDragEnd}
+      {...helpAttrs(label, `Step ${index + 1}. ${spec?.help ?? ""}`.trim(), "Click selects · drag to reorder")}
+    >
+      <span className="fx-no">{index + 1}</span>
+      <span className="fx-pic" />
+      <span className="fx-name">
+        {spec && <EffectIcon svg={spec.icon} />}
+        {label}
+        {spec && <TrainingMark spec={spec} />}
+      </span>
+      <button
+        type="button"
+        className="fx-eye"
+        aria-label={effect.enabled ? "Switch off" : "Switch on"}
+        aria-pressed={effect.enabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          sendCmd({ op: "set_effect", id: layer.id, effect: effect.id, props: { enabled: !effect.enabled } });
+        }}
+        {...helpAttrs(effect.enabled ? "Shown" : "Switched off", effect.enabled ? "Click switches this step off; it keeps its place." : "Click switches this step back on.")}
+      >
+        <Icon name={effect.enabled ? "eye" : "eyeoff"} />
+      </button>
+      <span className="fx-hov">
+        <button
+          type="button"
+          aria-label="Duplicate"
+          onClick={(e) => {
+            e.stopPropagation();
+            sendCmd(duplicateCommand(layer, effect.id));
+          }}
+          {...helpAttrs("Duplicate", "Adds a copy of this step, with its settings, just after it.")}
+        >
+          <Icon name="dup" size={12} />
+        </button>
+        <button
+          type="button"
+          aria-label="Remove"
+          className="del"
+          onClick={(e) => {
+            e.stopPropagation();
+            sendCmd({ op: "remove_effect", id: layer.id, effect: effect.id });
+          }}
+          {...helpAttrs("Remove", "Takes this step out of the chain.")}
+        >
+          <Icon name="del" size={12} />
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** One drag of a slider inside is one gesture: the canvas asks the engine for nothing until it ends. */
+function Held({ children }: { children: ReactNode }) {
+  return (
+    <div
+      className="fx-held"
+      onPointerDownCapture={(e) => {
+        if (e.button !== 0) return;
+        const state = useApp.getState();
+        state.beginGesture();
+        const end = () => {
+          state.endGesture();
+          window.removeEventListener("pointerup", end, true);
+          window.removeEventListener("pointercancel", end, true);
+        };
+        window.addEventListener("pointerup", end, true);
+        window.addEventListener("pointercancel", end, true);
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function EffectSettings({ layer, effect, index, spec }: { layer: Layer; effect: Effect; index: number; spec: EffectSpec }) {
+  const sendCmd = useApp((s) => s.sendCmd);
+  const send = useApp((s) => s.send);
+  const aspect = useApp((s) => (s.doc ? s.doc.canvas.width_px / s.doc.canvas.height_px : 1));
+  const setParam = (name: string, value: Effect["params"][string], gesture?: string) => sendCmd({ op: "set_effect", id: layer.id, effect: effect.id, props: { params: { [name]: value } } }, gesture);
+  const value = (p: EffectParam) => effect.params[p.name] ?? p.default;
+  const n = index + 1;
+  return (
+    <div className="fx-settings">
+      <div className="fx-title">
+        <span className="fx-no">{n}</span>
+        <EffectIcon svg={spec.icon} />
+        <span {...helpAttrs(spec.label, spec.help)}>{spec.label}</span>
+        <TrainingMark spec={spec} full />
+        <span className="grow" />
+        {spec.example && (
+          <button type="button" className="button" onClick={() => send({ type: "place_example", kind: spec.kind })} {...helpAttrs("Example", "Adds a small example that shows what this effect is for.")}>
+            <Icon name="flask" />
+            Example
+          </button>
+        )}
+      </div>
+      <div className="fx-ba" style={{ "--fx-aspect": aspect } as React.CSSProperties}>
+        <div {...helpAttrs("Into this step", "The layer as this step receives it.")}>
+          <span className="fx-pic" />
+          <small>into step {n}</small>
+        </div>
+        <div {...helpAttrs("Out of this step", "The layer after this step.")}>
+          <span className="fx-pic" />
+          <small>out of step {n}</small>
+        </div>
+      </div>
+      {spec.params.map((p) => {
+        const setting = settingFor(p);
+        if (setting?.kind === "amount")
+          return (
+            <Held key={p.name}>
+              <Setting spec={setting as AmountSpec} value={value(p) as number} onChange={(v, g) => setParam(p.name, v, g)} />
+            </Held>
+          );
+        if (setting?.kind === "choice") return <Setting key={p.name} spec={setting as ChoiceSpec<string>} value={value(p) as string} onChange={(v) => setParam(p.name, v)} />;
+        if (setting?.kind === "flag") return <Setting key={p.name} spec={setting as FlagSpec} value={value(p) as boolean} onChange={(v) => setParam(p.name, v)} />;
+        if (p.kind === "colour") return <ColourParam key={p.name} param={p} value={value(p) as string} onChange={(v, g) => setParam(p.name, v, g)} />;
+        if (p.kind === "point") return <PointParam key={p.name} param={p} value={value(p) as number[]} onChange={(v) => setParam(p.name, v)} />;
+        return null;
+      })}
+    </div>
+  );
+}
+
+function ColourParam({ param, value, onChange }: { param: EffectParam; value: string; onChange: (v: string, gesture: string) => void }) {
+  const gesture = useRef(newGestureId());
+  return (
+    <label
+      className="fx-colour"
+      {...helpAttrs(param.label, param.help, "Click picks a colour · right-click resets")}
+      onPointerDown={() => (gesture.current = newGestureId())} // one visit to the picker is one undo step
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (value !== param.default) onChange(param.default as string, newGestureId());
+      }}
+    >
+      <span>{param.label}</span>
+      <input type="color" className="swatch" aria-label={param.label} value={value} onChange={(e) => onChange(e.target.value, gesture.current)} />
+    </label>
+  );
+}
+
+/** A point in layer coordinates, typed for now; handles on the canvas come later. */
+function PointParam({ param, value, onChange }: { param: EffectParam; value: number[]; onChange: (v: number[]) => void }) {
+  const fallback = param.default as number[];
+  return (
+    <Block label={param.label} help={param.help}>
+      <div className="fx-point">
+        <NumberField label="x" value={value[0]} resetTo={fallback[0]} onCommit={(x) => onChange([x, value[1]])} />
+        <NumberField label="y" value={value[1]} resetTo={fallback[1]} onCommit={(y) => onChange([value[0], y])} />
+      </div>
+    </Block>
+  );
+}
