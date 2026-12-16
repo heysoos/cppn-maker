@@ -275,3 +275,21 @@ def test_a_painted_mask_is_scaled_down_quickly():
 
     yardstick = best(lambda: mask.astype(np.float32))  # one pass over the raster, on this machine, right now
     assert best(lambda: _halve(mask)) < 10 * yardstick
+
+
+def test_content_box_is_the_part_of_the_image_that_is_not_transparent(tmp_path):
+    arr = np.zeros((40, 100, 4), np.uint8)
+    arr[10:20, 25:50] = 255  # an opaque block in a transparent image
+    p = tmp_path / "cut.png"
+    Image.fromarray(arr).save(p)
+    store = AssetStore(tmp_path / "store")
+    asset = store.add_file(p)
+    assert store.content_box(asset) == pytest.approx((0.25, 0.25, 0.5, 0.5))
+
+    opaque = tmp_path / "opaque.png"
+    Image.new("RGB", (8, 4), (9, 9, 9)).save(opaque)
+    assert store.content_box(store.add_file(opaque)) == (0.0, 0.0, 1.0, 1.0)
+
+    empty = tmp_path / "empty.png"
+    Image.fromarray(np.zeros((4, 4, 4), np.uint8)).save(empty)
+    assert store.content_box(store.add_file(empty)) is None

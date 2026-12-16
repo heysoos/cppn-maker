@@ -707,10 +707,14 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
     @app.get("/api/assets/{asset_id}/info")
     async def asset_info(asset_id: str):
         try:
-            width, height = await asyncio.wrap_future(worker.submit(lambda: session.ctx.assets.size(asset_id), priority=FAST))
+            assets = session.ctx.assets
+            width, height, content = await asyncio.wrap_future(
+                worker.submit(lambda: (*assets.size(asset_id), assets.content_box(asset_id)), priority=FAST)
+            )
         except Exception:
             return JSONResponse({"message": "no such image"}, status_code=404)
-        return {"id": asset_id, "width": width, "height": height}
+        # content: the box around what is not transparent, 0 to 1 across and down (the Ctrl+T frame)
+        return {"id": asset_id, "width": width, "height": height, "content": list(content) if content else None}
 
     @app.get("/api/status")
     async def status():

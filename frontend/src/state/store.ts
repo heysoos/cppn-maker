@@ -3,7 +3,7 @@
 import { fanOut, pickLayers, type PickMode } from "../multi";
 import type { TargetView } from "../targetView";
 import { create } from "zustand";
-import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, ServerMessage, StateMessage, TrainEvent, TrainStatus, UndoInfo } from "../protocol";
+import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, ServerMessage, StateMessage, TrainEvent, TrainStatus, Transform, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
 
 export type Tool = "move" | "rotate" | "scale" | "hand" | "brush";
@@ -57,7 +57,11 @@ export type AppState = {
   tool: Tool;
   /** Transform mode (Ctrl+T): a box around the selected layer to move, scale and turn it by. */
   transforming: boolean;
+  /** Turning transform mode off keeps the changes (Enter); `cancelTransform` (Esc) undoes them. */
   setTransforming: (on: boolean) => void;
+  /** While transforming: the one gesture every change goes under, and where each layer started. */
+  transformEdit: { gesture: string; starts: { id: string; transform: Transform }[] } | null;
+  cancelTransform: () => void;
   theme: string;
   status: EngineStatus | null;
   message: { text: string; kind: "error" | "info" } | null;
@@ -172,7 +176,18 @@ export const useApp = create<AppState>()((set, get) => ({
   needsFit: true,
   tool: "move",
   transforming: false,
-  setTransforming: (transforming) => set({ transforming }),
+  transformEdit: null,
+  setTransforming: (on) =>
+    set((state) => ({
+      transforming: on,
+      transformEdit: on ? { gesture: newGestureId(), starts: selectedLayers(state).map((l) => ({ id: l.id, transform: { ...l.transform } })) } : null,
+    })),
+  cancelTransform: () => {
+    const edit = get().transformEdit;
+    // the same gesture, back where it began: the engine keeps no undo step for it
+    for (const start of edit?.starts ?? []) get().sendCmd({ op: "set_layer", id: start.id, props: { transform: start.transform } }, edit!.gesture);
+    set({ transforming: false, transformEdit: null });
+  },
   theme: "darkroom",
   status: null,
   message: null,
@@ -246,7 +261,7 @@ export const useApp = create<AppState>()((set, get) => ({
   setViewport: (viewport) => set({ viewport, settleAt: Date.now() + SETTLE_MS, needsFit: false }),
   setViewSize: (width, height) => set({ viewSize: { width, height }, settleAt: Date.now() + SETTLE_MS }),
   requestFit: () => set({ needsFit: true }),
-  setTool: (tool) => set({ tool, transforming: false }), // choosing a tool leaves transform mode
+  setTool: (tool) => set({ tool, transforming: false, transformEdit: null }), // choosing a tool leaves transform mode
   brush: { size: 0.3, feather: 0.5, opacity: 1, erase: true, on: "mask", colour: "#ffffff" }, // theme-ok: paint, not a UI colour
   setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
   maskView: null,

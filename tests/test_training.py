@@ -163,7 +163,7 @@ def test_training_over_the_socket_reports_progress_and_stays_responsive(session)
     with TestClient(app, base_url="http://127.0.0.1", headers={"host": "127.0.0.1"}) as client:
         asset = session.doc.layers[0].train.objectives[0].asset
         assert client.get(f"/api/assets/{asset}/thumb").headers["content-type"] == "image/png"
-        assert client.get(f"/api/assets/{asset}/info").json() == {"id": asset, "width": 64, "height": 64}
+        assert client.get(f"/api/assets/{asset}/info").json() == {"id": asset, "width": 64, "height": 64, "content": [0.0, 0.0, 1.0, 1.0]}
         assert client.get("/api/assets/nope/info").status_code == 404
         with client.websocket_connect("/ws") as ws:
 

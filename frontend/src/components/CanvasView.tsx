@@ -10,7 +10,7 @@ import type { Doc, Frame, Layer, Region } from "../protocol";
 import { fitView, plan, RequestLedger, wantedRegion, type View } from "../render/scheduler";
 import { PendingStrokes } from "../render/strokes";
 import { placeGroup, type GroupMove } from "../multi";
-import { grabAt, layerBox, scalePivot, type Box } from "../transformBox";
+import { contentExtent, cursorFor, grabAt, handles, layerBox, scalePivot, type Box } from "../transformBox";
 import { newGestureId, selectedLayer, selectedLayers, useApp, type Brush } from "../state/store";
 
 
@@ -21,6 +21,26 @@ function cssColour(name: string): [number, number, number] {
   const rgb = getComputedStyle(probe).color.match(/[\d.]+/g)!.slice(0, 3).map((v) => Number(v) / 255);
   probe.remove();
   return rgb as [number, number, number];
+}
+
+// Each image's size and the part of it that is not transparent, for the transform box. A painted
+// layer gets a new image with every stroke, so an image's entry never goes stale.
+const imageInfo = new Map<string, { width: number; height: number; content: [number, number, number, number] | null } | "asking">();
+
+/** The transform box of a layer: around what it shows. `ready` is called when a missing size arrives. */
+function boxFor(layer: Layer, aspect: number, ready: () => void): Box {
+  if (layer.kind !== "image") return layerBox(layer.transform, aspect);
+  const info = imageInfo.get(layer.asset);
+  if (info === undefined) {
+    imageInfo.set(layer.asset, "asking");
+    fetch(`/api/assets/${layer.asset}/info`)
+      .then((r) => r.json())
+      .then((i) => imageInfo.set(layer.asset, { width: i.width, height: i.height, content: i.content ?? null }))
+      .catch(() => imageInfo.delete(layer.asset))
+      .finally(ready);
+  }
+  if (!info || info === "asking") return layerBox(layer.transform, aspect);
+  return layerBox(layer.transform, aspect, contentExtent(info.width, info.height, aspect, info.content));
 }
 
 function cssVar(name: string): string {
@@ -101,7 +121,7 @@ function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: 
   }
 
   if (show.box) {
-    // transform mode: the layer's frame, with a handle at each corner
+    // transform mode: a frame around what the layer shows, with a handle at each corner and edge
     const corners = show.box.corners.map(([x, y]) => toScreen(x, y));
     ctx.strokeStyle = cssVar("--c-accent");
     ctx.lineWidth = 1;
@@ -110,7 +130,7 @@ function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: 
     ctx.closePath();
     ctx.stroke();
     ctx.fillStyle = cssVar("--c-well");
-    for (const [x, y] of corners) {
+    for (const [x, y] of handles(show.box).map(([hx, hy]) => toScreen(hx, hy))) {
       ctx.fillRect(x - 4, y - 4, 8, 8);
       ctx.strokeRect(x - 4, y - 4, 8, 8);
     }
@@ -219,8 +239,9 @@ export function CanvasView() {
       compositor.draw(compositor.maskOnly ? state.doc : isSoloing(state.doc, state.solo) ? soloDoc(state.doc, state.solo) : shownDoc(state.doc, state.targetView), view, chrome);
       // the origin marker is in the way most of the time: it shows only when it is what you turn or scale about
       const transforming = state.transforming && !!layer && !brush;
-      const box = transforming ? layerBox(layer!.transform, state.doc.canvas.width_px / state.doc.canvas.height_px) : null;
-      drawOverlay(overlay, state.doc, view, layer, { hover, brush }, { origin: transforming || state.tool === "rotate" || state.tool === "scale", box });
+      const box = transforming ? boxFor(layer!, state.doc.canvas.width_px / state.doc.canvas.height_px, invalidate) : null;
+      // in transform mode the box turns about its own centre, so the origin is not shown
+      drawOverlay(overlay, state.doc, view, layer, { hover, brush }, { origin: !transforming && (state.tool === "rotate" || state.tool === "scale"), box });
     };
 
     // Ask the engine for whatever is missing, but only once drags and zooms have gone quiet.
@@ -285,7 +306,7 @@ export function CanvasView() {
     resize();
 
     const unsubscribe = useApp.subscribe((state, previous) => {
-      if (state.tool !== previous.tool || state.brush !== previous.brush || state.maskView !== previous.maskView || state.maskOverlay !== previous.maskOverlay || state.selectedId !== previous.selectedId || state.solo !== previous.solo) {
+      if (state.tool !== previous.tool || state.brush !== previous.brush || state.maskView !== previous.maskView || state.maskOverlay !== previous.maskOverlay || state.selectedId !== previous.selectedId || state.solo !== previous.solo || state.transforming !== previous.transforming) {
         wrap.style.cursor = state.tool === "brush" ? "crosshair" : "";
         invalidate();
       }
@@ -317,7 +338,7 @@ export function CanvasView() {
       return [viewport.cx + (event.clientX - rect.left - rect.width / 2) / viewport.zoom, viewport.cy + (event.clientY - rect.top - rect.height / 2) / viewport.zoom];
     };
 
-    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush"; startX: number; startY: number; start: any; gesture: string; id?: string; starts?: { id: string; transform: Layer["transform"] }[]; middle?: boolean; moved?: boolean; box?: Box; corner?: number } = null;
+    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush"; startX: number; startY: number; start: any; gesture: string; id?: string; starts?: { id: string; transform: Layer["transform"] }[]; middle?: boolean; moved?: boolean; box?: Box; handle?: number } = null;
     let spaceHeld = false;
 
     const onPointerDown = (event: PointerEvent) => {
@@ -363,10 +384,10 @@ export function CanvasView() {
         // every selected layer goes along; turning and scaling are about the main layer's origin
         const starts = selectedLayers(state).map((l) => ({ id: l.id, transform: { ...l.transform } }));
         if (state.transforming) {
-          // the box decides: a corner scales, the inside moves, the outside turns
-          const box = layerBox(layer.transform, state.doc.canvas.width_px / state.doc.canvas.height_px);
+          // the box decides: a handle scales, the inside moves, the outside turns; Esc takes all of it back
+          const box = boxFor(layer, state.doc.canvas.width_px / state.doc.canvas.height_px, invalidate);
           const grab = grabAt(box, x, y, 10 / state.viewport.zoom);
-          drag = { kind: grab.kind, startX: x, startY: y, start: { ...layer.transform }, gesture: newGestureId(), id: layer.id, starts, box, corner: grab.kind === "scale" ? grab.corner : undefined };
+          drag = { kind: grab.kind, startX: x, startY: y, start: { ...layer.transform }, gesture: state.transformEdit?.gesture ?? newGestureId(), id: layer.id, starts, box, handle: grab.kind === "scale" ? grab.handle : undefined };
         } else {
           drag = { kind: state.tool as "move" | "rotate" | "scale", startX: x, startY: y, start: { ...layer.transform }, gesture: newGestureId(), id: layer.id, starts };
         }
@@ -379,6 +400,15 @@ export function CanvasView() {
       if (state.tool === "brush") {
         hover = toDoc(event);
         invalidate();
+      }
+      if (!drag && state.transforming && state.tool !== "brush" && !spaceHeld) {
+        // show what a press here would do
+        const layer = selectedLayer(state);
+        if (layer && state.doc) {
+          const box = boxFor(layer, state.doc.canvas.width_px / state.doc.canvas.height_px, invalidate);
+          const [x, y] = toDoc(event);
+          wrap.style.cursor = cursorFor(grabAt(box, x, y, 10 / state.viewport.zoom), box);
+        }
       }
       if (!drag) return;
       if (drag.kind === "brush") {
@@ -396,21 +426,24 @@ export function CanvasView() {
       }
       const [x, y] = toDoc(event);
       const t = drag.start;
-      const pivot: [number, number] = [t.tx, t.ty];
+      // the transform box turns about its centre; the rotate and scale tools about the layer's origin
+      const pivot: [number, number] = drag.box ? drag.box.centre : [t.tx, t.ty];
       let how: GroupMove;
       if (drag.kind === "move") {
         how = { kind: "move", dx: x - drag.startX, dy: y - drag.startY };
       } else if (drag.kind === "rotate") {
-        const from = Math.atan2(drag.startY - t.ty, drag.startX - t.tx);
-        let rotation = t.rotation + Math.atan2(y - t.ty, x - t.tx) - from;
+        const from = Math.atan2(drag.startY - pivot[1], drag.startX - pivot[0]);
+        let rotation = t.rotation + Math.atan2(y - pivot[1], x - pivot[0]) - from;
         if (event.shiftKey) rotation = Math.round(rotation / (Math.PI / 12)) * (Math.PI / 12);
         how = { kind: "rotate", pivot, angle: rotation - t.rotation };
-      } else if (drag.box && drag.corner !== undefined) {
-        // a corner of the transform box: the opposite corner stays put, or the centre with Alt
-        const about = scalePivot(drag.box, drag.corner, event.altKey);
-        const [cx, cy] = drag.box.corners[drag.corner];
-        const from = Math.hypot(cx - about[0], cy - about[1]) || 1e-6;
-        how = { kind: "scale", pivot: about, factor: Math.max(0.01 / t.scale, Math.hypot(x - about[0], y - about[1]) / from) };
+      } else if (drag.box && drag.handle !== undefined) {
+        // a handle of the transform box: the opposite one stays put, or the centre with Alt
+        const about = scalePivot(drag.box, drag.handle, event.altKey);
+        const [cx, cy] = handles(drag.box)[drag.handle];
+        // how far the pointer has gone along the line from the pivot through the handle
+        const [ux, uy] = [cx - about[0], cy - about[1]];
+        const along = ((x - about[0]) * ux + (y - about[1]) * uy) / (ux * ux + uy * uy || 1e-12);
+        how = { kind: "scale", pivot: about, factor: Math.max(0.01 / t.scale, along) };
       } else {
         const from = Math.hypot(drag.startX - t.tx, drag.startY - t.ty) || 1e-6;
         how = { kind: "scale", pivot, factor: Math.max(0.01 / t.scale, Math.hypot(x - t.tx, y - t.ty) / from) };

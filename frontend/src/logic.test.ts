@@ -9,7 +9,7 @@ import { fitView, isFresh, keepWhole, plan, RequestLedger, showWhole, visibleCan
 import { PendingStrokes } from "./render/strokes";
 import { copySelected, pasteLayers } from "./actions";
 import { toggleChannel, trainedChannels } from "./channels";
-import { grabAt, layerBox, scalePivot } from "./transformBox";
+import { contentExtent, cursorFor, grabAt, layerBox, scalePivot } from "./transformBox";
 import { applyLocal } from "./state/applyCmd";
 import { setSender, useApp } from "./state/store";
 
@@ -243,6 +243,19 @@ describe("store reconciliation", () => {
     setSender((m) => sent.push(m));
     useApp.setState({ doc: null, lastSeq: 0, selectedId: null, gestures: 0, message: null, needsFit: true });
     useApp.getState().receive(stateMsg(doc(cppn("a"), cppn("b"))));
+  });
+
+  it("Esc puts a transform back as it was, under the transform's own gesture", () => {
+    const state = useApp.getState();
+    state.setTransforming(true);
+    const gesture = useApp.getState().transformEdit!.gesture;
+    state.sendCmd({ op: "set_layer", id: "b", props: { transform: { tx: 0.4, scale: 2 } } }, gesture);
+    useApp.getState().cancelTransform();
+    expect(useApp.getState().transforming).toBe(false);
+    expect(useApp.getState().transformEdit).toBeNull();
+    const last = sent[sent.length - 1];
+    expect(last).toMatchObject({ gesture, cmd: { op: "set_layer", id: "b", props: { transform: T0 } } });
+    expect(useApp.getState().doc!.layers[1].transform).toEqual(T0);
   });
 
   it("selects the top layer when a document arrives", () => {
@@ -634,7 +647,7 @@ describe("the transform box", () => {
 
   it("grabs a corner to scale, the inside to move and the outside to turn", () => {
     const box = layerBox(T0, aspect);
-    expect(grabAt(box, 1.48, 0.97, 0.05)).toEqual({ kind: "scale", corner: 2 });
+    expect(grabAt(box, 1.48, 0.97, 0.05)).toEqual({ kind: "scale", handle: 2 });
     expect(grabAt(box, 0.2, -0.3, 0.05)).toEqual({ kind: "move" });
     expect(grabAt(box, 1.9, 0, 0.05)).toEqual({ kind: "rotate" });
     const turned = layerBox({ ...T0, rotation: Math.PI / 4 }, aspect);
@@ -646,6 +659,37 @@ describe("the transform box", () => {
     near(scalePivot(box, 2, false), box.corners[0]);
     near(scalePivot(box, 1, false), box.corners[3]);
     near(scalePivot(box, 2, true), [0.2, 0]);
+  });
+
+  it("frames only what an image layer shows", () => {
+    // a 100 x 50 image contain-fits a 1.5 canvas at half extents (1.5, 0.75); its opaque part is the middle half
+    const extent = contentExtent(100, 50, aspect, [0.25, 0.25, 0.75, 0.75]);
+    near(extent, [-0.75, -0.375, 0.75, 0.375]);
+    const box = layerBox({ ...T0, tx: 1 }, aspect, extent);
+    near(box.corners.flat(), [0.25, -0.375, 1.75, -0.375, 1.75, 0.375, 0.25, 0.375]);
+    near(box.centre, [1, 0]);
+    near(contentExtent(100, 50, aspect, null), [-1.5, -0.75, 1.5, 0.75]); // nothing opaque: the whole image
+  });
+
+  it("has a handle in the middle of each edge that scales from the opposite edge", () => {
+    const box = layerBox(T0, aspect);
+    expect(grabAt(box, 0.02, -0.98, 0.05)).toEqual({ kind: "scale", handle: 4 }); // top
+    expect(grabAt(box, 1.49, 0.01, 0.05)).toEqual({ kind: "scale", handle: 5 }); // right
+    near(scalePivot(box, 4, false), [0, 1]);
+    near(scalePivot(box, 5, false), [-1.5, 0]);
+  });
+
+  it("shows a cursor for what a press would do", () => {
+    const box = layerBox(T0, aspect);
+    expect(cursorFor({ kind: "move" }, box)).toBe("move");
+    expect(cursorFor({ kind: "rotate" }, box)).toBe("var(--cursor-rotate)");
+    expect(cursorFor({ kind: "scale", handle: 5 }, box)).toBe("ew-resize");
+    expect(cursorFor({ kind: "scale", handle: 4 }, box)).toBe("ns-resize");
+    const square = layerBox(T0, 1);
+    expect(cursorFor({ kind: "scale", handle: 0 }, square)).toBe("nwse-resize");
+    expect(cursorFor({ kind: "scale", handle: 1 }, square)).toBe("nesw-resize");
+    const turned = layerBox({ ...T0, rotation: Math.PI / 2 }, aspect);
+    expect(cursorFor({ kind: "scale", handle: 5 }, turned)).toBe("ns-resize"); // the right edge, turned a quarter, faces down
   });
 
   it("is left by choosing a tool", () => {

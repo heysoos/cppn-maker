@@ -377,6 +377,8 @@ class Session:
             for i, state in before_training.items():
                 last.before_training.setdefault(i, state)
                 last.after_training[i] = None
+            if json.loads(last.after) == json.loads(last.before) and not last.before_weights and not last.before_training:
+                self._undo.pop()  # the gesture ended where it began (a cancelled transform): nothing to undo
         else:
             self._undo.append(_Entry(label, before, doc_to_json(new_doc), before_weights, after_weights, gesture, before_training, dict.fromkeys(before_training)))
             del self._undo[:-UNDO_DEPTH]

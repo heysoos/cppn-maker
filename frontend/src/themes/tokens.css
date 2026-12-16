@@ -18,6 +18,8 @@
   --tile-pic: 28px; /* the picture in a tile: the same small height however wide the panel */
   --panel-width: 400px;
   --toolbar-width: 44px;
+  /* Ctrl+T outside the box: a curved double arrow, outlined to show on any picture */
+  --cursor-rotate: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'><g fill='none' stroke-linecap='round' stroke-linejoin='round'><path d='M5 14a7 7 0 0 1 14 0M5 14l-2-3M5 14l3-2M19 14l2-3M19 14l-3-2' stroke='white' stroke-width='4'/><path d='M5 14a7 7 0 0 1 14 0M5 14l-2-3M5 14l3-2M19 14l2-3M19 14l-3-2' stroke='black' stroke-width='1.6'/></g></svg>") 12 12, alias;
 
   /* What each kind of training goal compares; the colour of its line, dot and card. */
   --c-cat-pixels: var(--c-series-2);

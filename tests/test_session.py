@@ -190,6 +190,24 @@ def test_gesture_merges_into_one_undo_step(session):
     assert session.state()["undo"]["canRedo"] and session.state()["undo"]["undoLabel"]
 
 
+def test_a_gesture_that_ends_where_it_started_leaves_no_undo_step(session):
+    # a transform cancelled with Esc puts every layer back under the same gesture
+    layer_id = _first(session).id
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"opacity": 0.5}}, gesture="before")
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 0.4}}}, gesture="t")
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 0.0}}}, gesture="t")
+    assert session.undo() and _first(session).opacity == 1.0
+    assert not session.undo()
+
+
+def test_a_gesture_put_back_with_whole_numbers_still_leaves_no_undo_step(session):
+    # the UI sends 0 where the engine wrote 0.0: the same value, so still nothing to undo
+    layer_id = _first(session).id
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 0.4, "rotation": 0.5}}}, gesture="t")
+    session.apply({"op": "set_layer", "id": layer_id, "props": {"transform": {"tx": 0, "ty": 0, "rotation": 0, "scale": 1}}}, gesture="t")
+    assert not session.undo()
+
+
 def test_a_new_command_clears_redo(session):
     layer_id = _first(session).id
     session.apply({"op": "set_layer", "id": layer_id, "props": {"opacity": 0.5}})

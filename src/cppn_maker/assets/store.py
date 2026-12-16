@@ -159,6 +159,7 @@ class AssetStore:
         self._images: dict[tuple[str, int], np.ndarray] = {}
         self._alpha: dict[str, bool] = {}
         self._mean_grey: dict[str, float] = {}
+        self._content: dict[str, tuple | None] = {}
 
     def add_bytes(self, data: bytes, ext: str) -> str:
         asset_id = hashlib.sha256(data).hexdigest()[:16]
@@ -194,6 +195,7 @@ class AssetStore:
             path.unlink(missing_ok=True)
         self._alpha.pop(asset_id, None)
         self._mean_grey.pop(asset_id, None)
+        self._content.pop(asset_id, None)
         for key in [k for k in self._images if k[0] == asset_id]:
             del self._images[key]
 
@@ -219,6 +221,19 @@ class AssetStore:
     def has_alpha(self, asset_id: str) -> bool:
         self.image(asset_id)
         return self._alpha[asset_id]
+
+    def content_box(self, asset_id: str) -> tuple[float, float, float, float] | None:
+        """(u0, v0, u1, v1), 0 to 1 across and down: the box around the pixels that are not fully
+        transparent. The whole image when it has no transparency; None when nothing shows."""
+        if asset_id not in self._content:
+            alpha = self.image(asset_id)[..., 3]
+            h, w = alpha.shape
+            rows, cols = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
+            self._content[asset_id] = (
+                None if not len(rows) else (cols[0] / w, rows[0] / h, (cols[-1] + 1) / w, (rows[-1] + 1) / h)
+            )
+        box = self._content[asset_id]
+        return None if box is None else tuple(float(v) for v in box)
 
     def mean_grey(self, asset_id: str) -> float:
         if asset_id not in self._mean_grey:

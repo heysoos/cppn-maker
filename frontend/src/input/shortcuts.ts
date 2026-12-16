@@ -27,7 +27,8 @@ export function onShortcut(event: KeyboardEvent): void {
   else if (mod && key === "e") ui.open("export");
   else if (mod && key === "d") duplicateSelected();
   else if (mod && key === "t") state.setTransforming(!state.transforming);
-  else if (!mod && state.transforming && (key === "Escape" || key === "Enter")) state.setTransforming(false);
+  else if (!mod && state.transforming && key === "Escape") state.cancelTransform();
+  else if (!mod && state.transforming && key === "Enter") state.setTransforming(false);
   else if (!mod && key === "Escape" && state.solo.length) state.setSolo([]);
   else if (mod && key === "c") copySelected();
   else if (mod && key === "v") pasteLayers();
@@ -41,7 +42,8 @@ export function onShortcut(event: KeyboardEvent): void {
     if (now - nudge.at > NUDGE_GROUP_MS) nudge.gesture = newGestureId();
     nudge.at = now;
     const step = event.shiftKey ? 10 : 1;
-    nudgeSelected(ARROWS[key][0] * step, ARROWS[key][1] * step, nudge.gesture);
+    // in transform mode a nudge is part of the transform, which Esc takes back whole
+    nudgeSelected(ARROWS[key][0] * step, ARROWS[key][1] * step, state.transformEdit?.gesture ?? nudge.gesture);
   } else handled = false;
 
   if (handled) event.preventDefault();
