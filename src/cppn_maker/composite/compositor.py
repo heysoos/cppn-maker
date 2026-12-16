@@ -26,7 +26,7 @@ from ..color import parse_hex
 from ..document.model import Canvas, Document, Layer
 from ..effects.base import Space
 from ..effects.registry import active_effects, apply_stack, stack_reach
-from ..net.coords import Region, canvas_region, pixel_size
+from ..net.coords import Region, canvas_region
 from ..render.layer import RenderContext, render_layer, render_mask
 from .adjust import adjust_alpha, apply_adjust
 from .blend import BLEND_FUNCS
@@ -56,24 +56,30 @@ def _over(cb: torch.Tensor, ab: torch.Tensor, src: torch.Tensor, blend: str) -> 
 def padded(region: Region, reach: float, canvas: Canvas) -> tuple[Region, tuple[int, int, int, int]]:
     """The region grown by `reach` (canvas units) on each side, and the crop back: (left, top, right, bottom) pixels.
 
-    The pixel size stays the region's, and a side stops at the canvas edge (a side already at or past
-    the edge grows by nothing). An infinite reach grows each side out to the canvas edge.
+    The pixel size stays the region's (per axis), and a side stops at the canvas edge (a side already
+    at or past the edge grows by nothing). An infinite reach grows each side out to the canvas edge.
     """
-    px = pixel_size(region)
+    dx = (region.x1 - region.x0) / region.width
+    dy = (region.y1 - region.y0) / region.height
     c = canvas_region(canvas)
     eps = 1e-6
 
-    def room(inside: float) -> int:  # whole pixels between the region's edge and the canvas edge
-        return max(0, math.floor(inside / px + eps))
+    def room(inside: float, step: float) -> int:  # whole pixels between the region's edge and the canvas edge
+        return max(0, math.floor(inside / step + eps))
 
-    avail = (room(region.x0 - c.x0), room(region.y0 - c.y0), room(c.x1 - region.x1), room(c.y1 - region.y1))
-    want = avail if math.isinf(reach) else (math.ceil(reach * 2.0 / px - eps),) * 4
-    left, top, right, bottom = (max(0, min(w, a)) for w, a in zip(want, avail))
+    avail = (
+        room(region.x0 - c.x0, dx),
+        room(region.y0 - c.y0, dy),
+        room(c.x1 - region.x1, dx),
+        room(c.y1 - region.y1, dy),
+    )
+    n = None if math.isinf(reach) else math.ceil(reach * 2.0 / min(dx, dy) - eps)
+    left, top, right, bottom = (a if n is None else max(0, min(n, a)) for a in avail)
     big = Region(
-        region.x0 - left * px,
-        region.y0 - top * px,
-        region.x1 + right * px,
-        region.y1 + bottom * px,
+        region.x0 - left * dx,
+        region.y0 - top * dy,
+        region.x1 + right * dx,
+        region.y1 + bottom * dy,
         region.width + left + right,
         region.height + top + bottom,
     )
@@ -94,12 +100,13 @@ def _with_effects(
     should_cancel: Callable[[], bool] | None,
 ) -> torch.Tensor:
     """(H, W, 4) straight-alpha content after colour adjustments and effects, on `region`, before mask and opacity."""
-    reach = stack_reach(fx)
+    # Pixel sizes are in canvas units, so a scaled layer reaches `scale` times as far.
+    reach = stack_reach(fx) * layer.transform.scale
     big, crop = padded(region, reach, canvas)
     cache = ctx.effect_cache if math.isinf(reach) else None
-    key = (layer.id, pixel_size(region))
+    key = (layer.id, big.width, big.height, *(round(v, 9) for v in (big.x0, big.y0, big.x1, big.y1)))
     if cache is not None and key in cache:
-        return _crop(cache[key], crop)
+        return _crop(cache[key], crop).to(ctx.device)
     rgba = render_layer(layer, canvas, big, ctx, should_cancel)
     rgb = apply_adjust(rgba[..., :3], layer.adjust)
     alpha = adjust_alpha(rgba[..., 3], layer.adjust).unsqueeze(-1)
@@ -107,7 +114,7 @@ def _with_effects(
     a = out[..., 3:4]
     out = torch.cat([torch.where(a > 1e-8, out[..., :3] / a.clamp_min(1e-8), torch.zeros_like(out[..., :3])), a], dim=-1)
     if cache is not None:
-        cache[key] = out
+        cache[key] = out.cpu()  # a whole canvas can be large: keep it off the device, send each tile's crop back
     return _crop(out, crop)
 
 

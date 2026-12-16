@@ -1,12 +1,16 @@
+import dataclasses
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
 from PIL import Image
 
-from cppn_maker.composite.compositor import composite_region, flatten, layer_rgba, parse_hex
-from cppn_maker.document.model import Canvas, ColorAdjust, Document, Mask, Transform
+from cppn_maker.composite.compositor import composite_region, flatten, layer_rgba, padded, parse_hex
+from cppn_maker.document.model import Canvas, ColorAdjust, Document, Effect, Mask, Transform
+from cppn_maker.effects import registry
+from cppn_maker.effects.base import EffectSpec
 from cppn_maker.factory import new_cppn_layer, new_image_layer, random_document
 from cppn_maker.net.coords import Region, canvas_region, iter_tiles
 from cppn_maker.render.layer import RenderCancelled, render_layer
@@ -154,13 +158,6 @@ def test_layer_rgba_without_opacity_keeps_full_alpha(ctx, tmp_path):
 
 # --- layer effects ---
 
-from types import SimpleNamespace
-
-from cppn_maker.composite.compositor import padded
-from cppn_maker.document.model import Effect
-from cppn_maker.effects import registry
-from cppn_maker.effects.base import EffectSpec
-
 
 def _stub(monkeypatch, kind, reach, apply):
     spec = EffectSpec(kind=kind, label=kind, group="Stylise", help="", params=(), training="exact", local=False, picture="split")
@@ -243,3 +240,26 @@ def test_order_colour_settings_before_effects(ctx, tmp_path, monkeypatch):
     assert layer_rgba(layer, CANVAS, REGION, ctx)[20, 20, :3].tolist() == [0.0, 0.0, 0.0]
     layer.adjust = ColorAdjust(exposure=1.0)  # 0.4 -> 0.8, so the threshold sees white
     assert layer_rgba(layer, CANVAS, REGION, ctx)[20, 20, :3].tolist() == [1.0, 1.0, 1.0]
+
+
+def test_tiles_match_whole_on_a_scaled_layer(ctx, tmp_path):
+    canvas = Canvas(80, 80)
+    region = canvas_region(canvas)
+    layer = _half(ctx, tmp_path)
+    layer.transform = Transform(scale=3.0)
+    layer.effects = [Effect(id="b", kind="blur", params={"radius": 0.05})]
+    whole = layer_rgba(layer, canvas, region, ctx)
+    for px0, py0, sub in iter_tiles(region, 16):
+        tile = layer_rgba(layer, canvas, sub, ctx)
+        assert (tile - whole[py0 : py0 + sub.height, px0 : px0 + sub.width]).abs().max() <= 1e-4
+
+
+def test_unbounded_cache_lives_on_the_cpu(ctx, tmp_path, monkeypatch):
+    _stub(monkeypatch, "mirror", "inf", lambda rgba, p, soft=False: rgba.flip(1))
+    layer = _half(ctx, tmp_path)
+    layer.effects = [Effect(id="m", kind="mirror")]
+    cached = dataclasses.replace(ctx, effect_cache={})
+    out = layer_rgba(layer, CANVAS, REGION, cached)
+    assert len(cached.effect_cache) == 1
+    assert all(v.device.type == "cpu" for v in cached.effect_cache.values())
+    assert out.device == ctx.device

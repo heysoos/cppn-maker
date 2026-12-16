@@ -296,3 +296,24 @@ def test_unbounded_reach_rendered_once(ctx, tmp_path, monkeypatch):
     b = np.asarray(Image.open(tmp_path / "tiled.png")).astype(int)
     assert np.abs(a - b).max() <= 1
     assert a[50, 99, 3] == 255 and a[50, 0, 3] == 0  # flipped: opaque side now on the right
+
+
+def test_unbounded_reach_with_non_square_pixels(ctx, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from cppn_maker.document.model import Effect
+    from cppn_maker.effects import registry
+    from cppn_maker.effects.base import EffectSpec
+
+    spec = EffectSpec(kind="mirror2", label="m", group="Distort", help="", params=(), training="exact", local=False, picture="split")
+    stubs = {**registry.effects(), "mirror2": SimpleNamespace(SPEC=spec, REACH="inf", apply=lambda rgba, p, soft=False: rgba.flip(0, 1))}
+    monkeypatch.setattr(registry, "effects", lambda: stubs)
+    doc = _blurred_doc(ctx, tmp_path)
+    doc.canvas = Canvas(300, 200)
+    doc.layers[0].effects = [Effect(id="m", kind="mirror2")]
+    opts = lambda tile: ExportOptions(301, 200, format="png8", tile=tile, alpha=True)  # noqa: E731
+    export_document(doc, ctx, tmp_path / "tiled.png", opts(16))
+    export_document(doc, ctx, tmp_path / "whole.png", opts(512))
+    a = np.asarray(Image.open(tmp_path / "whole.png")).astype(int)
+    b = np.asarray(Image.open(tmp_path / "tiled.png")).astype(int)
+    assert np.abs(a - b).max() <= 1
