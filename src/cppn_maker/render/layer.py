@@ -92,11 +92,24 @@ def _image_columns(image_input, lxy: torch.Tensor, ctx: RenderContext, canvas_as
     return rgb + ([alpha - 0.5] if channels == "rgba" else [])
 
 
+def _looks(source: Layer, canvas: Canvas, region: Region, ctx: RenderContext) -> tuple[torch.Tensor, torch.Tensor]:
+    """A layer's colour (H, W, 3) and alpha (H, W) as the canvas shows them before its mask and
+    opacity: colour settings, then its effects (padded by their reach, as `layer_rgba` does)."""
+    from ..composite.adjust import adjust_alpha, apply_adjust
+    from ..composite.compositor import _with_effects
+    from ..effects.registry import active_effects
+
+    fx = active_effects(source)
+    if fx:
+        content = _with_effects(source, fx, canvas, region, ctx, None)
+        return content[..., :3], content[..., 3]
+    rgba = render_layer(source, canvas, region, ctx)
+    return apply_adjust(rgba[..., :3], source.adjust), adjust_alpha(rgba[..., 3], source.adjust)
+
+
 def _layer_picture(layer_id: str, aspect: float, ctx: RenderContext) -> torch.Tensor | None:
     """A layer's picture as it looks over the whole canvas, (H, W, 4), straight alpha: colour
-    settings applied, alpha times its mask. None when there is no such layer."""
-    from ..composite.adjust import adjust_alpha, apply_adjust
-
+    settings and effects applied, alpha times its mask. None when there is no such layer."""
     source = ctx.find_layer(layer_id) if ctx.find_layer is not None else None
     if source is None:
         return None
@@ -107,12 +120,11 @@ def _layer_picture(layer_id: str, aspect: float, ctx: RenderContext) -> torch.Te
     w, h = (PICTURE_PX, max(1, round(PICTURE_PX / aspect))) if aspect >= 1 else (max(1, round(PICTURE_PX * aspect)), PICTURE_PX)
     canvas = Canvas(w, h)
     region = canvas_region(canvas)
-    rgba = render_layer(source, canvas, region, ctx)
-    alpha = adjust_alpha(rgba[..., 3], source.adjust)
+    rgb, alpha = _looks(source, canvas, region, ctx)
     mask = render_mask(source, canvas, region, ctx)
     if mask is not None:
         alpha = alpha * mask
-    picture = torch.cat([apply_adjust(rgba[..., :3], source.adjust), alpha.unsqueeze(-1)], dim=-1)
+    picture = torch.cat([rgb, alpha.unsqueeze(-1)], dim=-1)
     ctx.pictures[layer_id] = (key, picture)
     return picture
 
@@ -248,18 +260,14 @@ def render_mask(
 
 
 def _layer_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext, depth: int) -> torch.Tensor:
-    """A mask read from a layer's picture as it looks: colour settings applied, alpha times its own
-    mask (unless it is the layer being masked). A layer that is gone shows everything."""
-    from ..composite.adjust import adjust_alpha, apply_adjust
-
+    """A mask read from a layer's picture as it looks: colour settings and effects applied, alpha
+    times its own mask (unless it is the layer being masked). A layer that is gone shows everything."""
     mask = layer.mask
     own = mask.layer == layer.id
     source = layer if own else (ctx.find_layer(mask.layer) if ctx.find_layer is not None else None)
     if source is None or depth >= MAX_MASK_DEPTH:
         return torch.ones(region.height, region.width, dtype=torch.float32, device=ctx.device)
-    rgba = render_layer(source, canvas, region, ctx)
-    rgb = apply_adjust(rgba[..., :3], source.adjust)
-    alpha = adjust_alpha(rgba[..., 3], source.adjust)
+    rgb, alpha = _looks(source, canvas, region, ctx)
     if not own:
         below = render_mask(source, canvas, region, ctx, depth=depth + 1)
         if below is not None:

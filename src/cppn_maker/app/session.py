@@ -107,6 +107,11 @@ def mask_key(layer: Layer, canvas: Canvas | None = None) -> str | None:
     return _digest([mask, dataclasses.asdict(layer.transform) if layer.mask.linked else None, _shape(canvas)])
 
 
+def _effects_key(layer: Layer) -> list:
+    """The effects that act on the layer, as they would change its picture."""
+    return [[e.kind, e.params] for e in effect_registry.active_effects(layer)]
+
+
 def _own_mask(copy_: Layer, original_id: str) -> None:
     """A copy of a layer that masks itself masks itself too, not the original."""
     if copy_.mask is not None and copy_.mask.layer == original_id:
@@ -249,7 +254,7 @@ class Session:
         parts: list = [mask.layer, mask.channel, _shape(self.doc.canvas)]
         if source is not None and depth < MAX_MASK_DEPTH:
             below = None if source is layer else self.mask_key(source, depth + 1)
-            parts += [self.state_key(source), dataclasses.asdict(source.adjust), below]
+            parts += [self.state_key(source), dataclasses.asdict(source.adjust), _effects_key(source), below]
         return _digest(parts)
 
     def state_key(self, layer: Layer, depth: int = 0) -> str:
@@ -267,7 +272,7 @@ class Session:
         """Changes exactly when the layer's picture as it looks (colour settings and mask) would."""
         if layer is None:
             return None
-        return _digest([self.state_key(layer, depth), dataclasses.asdict(layer.adjust), self.mask_key(layer, depth)])
+        return _digest([self.state_key(layer, depth), dataclasses.asdict(layer.adjust), _effects_key(layer), self.mask_key(layer, depth)])
 
     def new_history(self) -> None:
         """Forget undo/redo and mark the document clean."""

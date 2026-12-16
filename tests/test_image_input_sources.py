@@ -135,3 +135,37 @@ def test_layer_sources_save_and_reference_no_image(session):
     doc = doc_from_json(doc_to_json(session.doc))
     assert doc.layers[0].net.image_inputs == [ImageInputSpec(asset="", gain=0.5, layer=red, channels="rgba")]
     assert "" not in referenced_assets(doc)
+
+
+# --- the source layer's effects ---
+
+
+def _edge(s):
+    layer = s.apply({"op": "add_paint"})
+    stops = [[0, "#000000"], [0.5, "#000000"], [0.5001, "#ffffff"], [1, "#ffffff"]]
+    s.apply({"op": "fill", "id": layer, "on": "layer", "gradient": {"kind": "linear", "from": [-4 / 3, 0], "to": [4 / 3, 0], "stops": stops}})
+    return layer
+
+
+def test_an_input_made_from_a_layer_reads_its_effects(session):
+    edge = _edge(session)
+    _set_inputs(session, [{"asset": "", "layer": edge, "channels": "grey"}])
+    plain = _columns(session)[-1].item()  # at the centre: right at the edge
+    fx = session.apply({"op": "add_effect", "id": edge, "kind": "blur", "params": {"radius": 0.4}})
+    blurred = _columns(session)[-1].item()
+    assert plain != pytest.approx(blurred, abs=0.05)
+    session.apply({"op": "set_effect", "id": edge, "effect": fx, "props": {"enabled": False}})
+    assert _columns(session)[-1].item() == pytest.approx(plain, abs=1e-6)
+
+
+def test_the_picture_key_changes_with_the_sources_effects(session):
+    edge = _edge(session)
+    src = lambda: next(l for l in session.doc.layers if l.id == edge)
+    plain = session.picture_key(src())
+    fx = session.apply({"op": "add_effect", "id": edge, "kind": "blur", "params": {"radius": 0.1}})
+    a = session.picture_key(src())
+    session.apply({"op": "set_effect", "id": edge, "effect": fx, "props": {"params": {"radius": 0.2}}})
+    b = session.picture_key(src())
+    session.apply({"op": "set_layer", "id": edge, "props": {"effects_on": False}})
+    c = session.picture_key(src())
+    assert len({plain, a, b}) == 3 and c == plain

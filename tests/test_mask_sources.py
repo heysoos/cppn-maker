@@ -136,3 +136,59 @@ def test_a_copy_of_a_layer_that_masks_itself_masks_itself(session):
     dup = session.apply({"op": "duplicate_layer", "id": cppn})
     copy_ = next(l for l in session.doc.layers if l.id == dup)
     assert copy_.mask.layer == dup
+
+
+# --- the source layer's effects ---
+
+
+def _edge(s):
+    """A layer that is black on the left half and white on the right, with a hard edge."""
+    layer = s.apply({"op": "add_paint"})
+    stops = [[0, "#000000"], [0.5, "#000000"], [0.5001, "#ffffff"], [1, "#ffffff"]]
+    s.apply({"op": "fill", "id": layer, "on": "layer", "gradient": {"kind": "linear", "from": [-4 / 3, 0], "to": [4 / 3, 0], "stops": stops}})
+    return layer
+
+
+def _blurred(s, layer, radius=0.3):
+    return s.apply({"op": "add_effect", "id": layer, "kind": "blur", "params": {"radius": radius}})
+
+
+def test_a_mask_made_from_a_blurred_layer_is_soft(session):
+    cppn = session.doc.layers[0].id
+    edge = _edge(session)
+    session.apply({"op": "set_mask", "id": cppn, "mask": {"layer": edge, "channel": "luma"}})
+    hard = _mask_of(session, cppn)
+    _blurred(session, edge)
+    soft = _mask_of(session, cppn)
+    src = next(l for l in session.doc.layers if l.id == edge)
+    want = layer_rgba(src, session.doc.canvas, _region(session), session.ctx).clone()
+    assert soft == pytest.approx(want[..., :3].mean(-1) * want[..., 3], abs=1e-4)
+    assert (hard - soft).abs().max() > 0.1 and ((soft > 0.1) & (soft < 0.9)).sum() > ((hard > 0.1) & (hard < 0.9)).sum()
+
+
+def test_the_mask_key_changes_with_the_sources_effects(session):
+    cppn = session.doc.layers[0].id
+    edge = _edge(session)
+    session.apply({"op": "set_mask", "id": cppn, "mask": {"layer": edge, "channel": "luma"}})
+    plain = session.mask_key(session.doc.layers[0])
+    fx = _blurred(session, edge, 0.1)
+    keys = [session.mask_key(session.doc.layers[0])]
+    session.apply({"op": "set_effect", "id": edge, "effect": fx, "props": {"params": {"radius": 0.2}}})
+    keys.append(session.mask_key(session.doc.layers[0]))
+    session.apply({"op": "set_layer", "id": edge, "props": {"effects_on": False}})
+    keys.append(session.mask_key(session.doc.layers[0]))
+    assert len({plain, keys[0], keys[1]}) == 3 and keys[2] == plain
+
+
+def test_tiles_of_a_layer_masked_by_a_blurred_layer_match_the_whole(session):
+    from cppn_maker.net.coords import iter_tiles
+
+    cppn = session.doc.layers[0]
+    edge = _edge(session)
+    _blurred(session, edge)
+    session.apply({"op": "set_mask", "id": cppn.id, "mask": {"layer": edge, "channel": "luma"}})
+    region = _region(session)
+    whole = layer_rgba(cppn, session.doc.canvas, region, session.ctx)
+    for px0, py0, sub in iter_tiles(region, 16):
+        tile = layer_rgba(cppn, session.doc.canvas, sub, session.ctx)
+        assert (tile - whole[py0 : py0 + sub.height, px0 : px0 + sub.width]).abs().max() <= 1e-4
