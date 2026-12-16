@@ -33,6 +33,7 @@ class RenderContext:
     # that picture until it does. None: kept while the layer object stays the same.
     picture_key: Callable[[Layer], str | None] | None = None
     pictures: dict = field(default_factory=dict)  # layer id -> (key, (H, W, 4) picture)
+    effect_cache: dict | None = None  # export only: (layer id, pixel size) -> whole-canvas result of unbounded effects
 
 
 def layer_finder(layers: list[Layer]) -> Callable[[str], Layer | None]:

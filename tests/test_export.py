@@ -246,3 +246,53 @@ def test_cancelled_layer_export_leaves_no_files(ctx, tmp_path):
     with pytest.raises(ExportCancelled):
         export_layers(DOC(), ctx, tmp_path / "layers", ExportOptions(300, 200, tile=64), should_cancel=lambda: next(calls, True))
     assert not list((tmp_path / "layers").iterdir())
+
+
+# --- layer effects ---
+
+
+def _blurred_doc(ctx, tmp_path):
+    from cppn_maker.document.model import Effect
+
+    px = np.zeros((4, 4, 4), np.uint8)
+    px[:, :2] = (255, 0, 0, 255)
+    path = tmp_path / "half.png"
+    Image.fromarray(px).save(path)
+    layer = new_image_layer("half", ctx.assets.add_file(path))
+    layer.effects = [Effect(id="b", kind="blur", params={"radius": 0.05})]
+    return Document(Canvas(100, 100), [layer])
+
+
+def test_tiles_match_whole(ctx, tmp_path):
+    doc = _blurred_doc(ctx, tmp_path)
+    export_document(doc, ctx, tmp_path / "whole.png", ExportOptions(100, 100, format="png8", tile=128, alpha=True))
+    export_document(doc, ctx, tmp_path / "tiled.png", ExportOptions(100, 100, format="png8", tile=64, alpha=True))
+    a = np.asarray(Image.open(tmp_path / "whole.png")).astype(int)
+    b = np.asarray(Image.open(tmp_path / "tiled.png")).astype(int)
+    assert np.abs(a - b).max() <= 1
+
+
+def test_unbounded_reach_rendered_once(ctx, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import cppn_maker.composite.compositor as compositor_module
+    from cppn_maker.document.model import Effect
+    from cppn_maker.effects import registry
+    from cppn_maker.effects.base import EffectSpec
+
+    spec = EffectSpec(kind="mirror", label="m", group="Distort", help="", params=(), training="exact", local=False, picture="split")
+    stubs = {**registry.effects(), "mirror": SimpleNamespace(SPEC=spec, REACH="inf", apply=lambda rgba, p, soft=False: rgba.flip(1))}
+    monkeypatch.setattr(registry, "effects", lambda: stubs)
+    doc = _blurred_doc(ctx, tmp_path)
+    doc.layers[0].effects = [Effect(id="m", kind="mirror")]
+    calls = []
+    real = compositor_module.render_layer
+    monkeypatch.setattr(compositor_module, "render_layer", lambda *a, **k: calls.append(1) or real(*a, **k))
+    opts = lambda tile: ExportOptions(100, 100, format="png8", tile=tile, alpha=True)  # noqa: E731
+    export_document(doc, ctx, tmp_path / "tiled.png", opts(64))
+    assert len(calls) == 1
+    export_document(doc, ctx, tmp_path / "whole.png", opts(128))
+    a = np.asarray(Image.open(tmp_path / "whole.png")).astype(int)
+    b = np.asarray(Image.open(tmp_path / "tiled.png")).astype(int)
+    assert np.abs(a - b).max() <= 1
+    assert a[50, 99, 3] == 255 and a[50, 0, 3] == 0  # flipped: opaque side now on the right

@@ -18,16 +18,20 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import math
+
 import torch
 
 from ..color import parse_hex
 from ..document.model import Canvas, Document, Layer
-from ..net.coords import Region
+from ..effects.base import Space
+from ..effects.registry import active_effects, apply_stack, stack_reach
+from ..net.coords import Region, canvas_region, pixel_size
 from ..render.layer import RenderContext, render_layer, render_mask
 from .adjust import adjust_alpha, apply_adjust
 from .blend import BLEND_FUNCS
 
-__all__ = ["composite_region", "flatten", "groups", "layer_rgba", "parse_hex"]
+__all__ = ["composite_region", "flatten", "groups", "layer_rgba", "padded", "parse_hex"]
 
 
 def groups(layers: list[Layer]):
@@ -49,6 +53,64 @@ def _over(cb: torch.Tensor, ab: torch.Tensor, src: torch.Tensor, blend: str) -> 
     return torch.where(ao > 0, co, torch.zeros_like(co)), ao
 
 
+def padded(region: Region, reach: float, canvas: Canvas) -> tuple[Region, tuple[int, int, int, int]]:
+    """The region grown by `reach` (canvas units) on each side, and the crop back: (left, top, right, bottom) pixels.
+
+    The pixel size stays the region's, and a side stops at the canvas edge (a side already at or past
+    the edge grows by nothing). An infinite reach grows each side out to the canvas edge.
+    """
+    px = pixel_size(region)
+    c = canvas_region(canvas)
+    eps = 1e-6
+
+    def room(inside: float) -> int:  # whole pixels between the region's edge and the canvas edge
+        return max(0, math.floor(inside / px + eps))
+
+    avail = (room(region.x0 - c.x0), room(region.y0 - c.y0), room(c.x1 - region.x1), room(c.y1 - region.y1))
+    want = avail if math.isinf(reach) else (math.ceil(reach * 2.0 / px - eps),) * 4
+    left, top, right, bottom = (max(0, min(w, a)) for w, a in zip(want, avail))
+    big = Region(
+        region.x0 - left * px,
+        region.y0 - top * px,
+        region.x1 + right * px,
+        region.y1 + bottom * px,
+        region.width + left + right,
+        region.height + top + bottom,
+    )
+    return big, (left, top, right, bottom)
+
+
+def _crop(t: torch.Tensor, crop: tuple[int, int, int, int]) -> torch.Tensor:
+    left, top, right, bottom = crop
+    return t[top : t.shape[0] - bottom, left : t.shape[1] - right]
+
+
+def _with_effects(
+    layer: Layer,
+    fx: list,
+    canvas: Canvas,
+    region: Region,
+    ctx: RenderContext,
+    should_cancel: Callable[[], bool] | None,
+) -> torch.Tensor:
+    """(H, W, 4) straight-alpha content after colour adjustments and effects, on `region`, before mask and opacity."""
+    reach = stack_reach(fx)
+    big, crop = padded(region, reach, canvas)
+    cache = ctx.effect_cache if math.isinf(reach) else None
+    key = (layer.id, pixel_size(region))
+    if cache is not None and key in cache:
+        return _crop(cache[key], crop)
+    rgba = render_layer(layer, canvas, big, ctx, should_cancel)
+    rgb = apply_adjust(rgba[..., :3], layer.adjust)
+    alpha = adjust_alpha(rgba[..., 3], layer.adjust).unsqueeze(-1)
+    out = apply_stack(torch.cat([rgb * alpha, alpha], dim=-1), fx, Space(big, layer.transform))
+    a = out[..., 3:4]
+    out = torch.cat([torch.where(a > 1e-8, out[..., :3] / a.clamp_min(1e-8), torch.zeros_like(out[..., :3])), a], dim=-1)
+    if cache is not None:
+        cache[key] = out
+    return _crop(out, crop)
+
+
 def layer_rgba(
     layer: Layer,
     canvas: Canvas,
@@ -57,10 +119,19 @@ def layer_rgba(
     bake_opacity: bool = True,
     should_cancel: Callable[[], bool] | None = None,
 ) -> torch.Tensor:
-    """(H, W, 4): colour after adjustments; alpha = layer alpha * mask (* opacity when bake_opacity)."""
-    rgba = render_layer(layer, canvas, region, ctx, should_cancel)
-    rgb = apply_adjust(rgba[..., :3], layer.adjust)
-    alpha = adjust_alpha(rgba[..., 3], layer.adjust)
+    """(H, W, 4) straight alpha: colour after adjustments and effects; alpha = layer alpha * mask (* opacity when bake_opacity).
+
+    Effects run on a region padded by their reach so tiles and viewports show no seams; the mask and
+    opacity come after them.
+    """
+    fx = active_effects(layer)
+    if fx:
+        content = _with_effects(layer, fx, canvas, region, ctx, should_cancel)
+        rgb, alpha = content[..., :3], content[..., 3]
+    else:
+        rgba = render_layer(layer, canvas, region, ctx, should_cancel)
+        rgb = apply_adjust(rgba[..., :3], layer.adjust)
+        alpha = adjust_alpha(rgba[..., 3], layer.adjust)
     mask = render_mask(layer, canvas, region, ctx)
     if mask is not None:
         alpha = alpha * mask

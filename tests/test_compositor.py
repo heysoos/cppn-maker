@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 import torch
@@ -6,7 +8,7 @@ from PIL import Image
 from cppn_maker.composite.compositor import composite_region, flatten, layer_rgba, parse_hex
 from cppn_maker.document.model import Canvas, ColorAdjust, Document, Mask, Transform
 from cppn_maker.factory import new_cppn_layer, new_image_layer, random_document
-from cppn_maker.net.coords import canvas_region, iter_tiles
+from cppn_maker.net.coords import Region, canvas_region, iter_tiles
 from cppn_maker.render.layer import RenderCancelled, render_layer
 
 CANVAS = Canvas(40, 40)
@@ -148,3 +150,96 @@ def test_layer_rgba_without_opacity_keeps_full_alpha(ctx, tmp_path):
     layer.opacity = 0.3
     assert layer_rgba(layer, CANVAS, REGION, ctx)[20, 20, 3].item() == pytest.approx(0.3, abs=0.01)
     assert layer_rgba(layer, CANVAS, REGION, ctx, bake_opacity=False)[20, 20, 3].item() == pytest.approx(1.0, abs=0.01)
+
+
+# --- layer effects ---
+
+from types import SimpleNamespace
+
+from cppn_maker.composite.compositor import padded
+from cppn_maker.document.model import Effect
+from cppn_maker.effects import registry
+from cppn_maker.effects.base import EffectSpec
+
+
+def _stub(monkeypatch, kind, reach, apply):
+    spec = EffectSpec(kind=kind, label=kind, group="Stylise", help="", params=(), training="exact", local=False, picture="split")
+    stubs = {**registry.effects(), kind: SimpleNamespace(SPEC=spec, REACH=reach, apply=apply)}
+    monkeypatch.setattr(registry, "effects", lambda: stubs)
+
+
+def _half(ctx, tmp_path):
+    """An image layer, opaque red on its left half, transparent on the right."""
+    px = np.zeros((4, 4, 4), np.uint8)
+    px[:, :2] = (255, 0, 0, 255)
+    path = tmp_path / f"half{next(_counter)}.png"
+    Image.fromarray(px).save(path)
+    return new_image_layer("half", ctx.assets.add_file(path))
+
+
+def test_padded_grows_but_stops_at_the_canvas():
+    whole = canvas_region(CANVAS)
+    assert padded(whole, 0.1, CANVAS) == (whole, (0, 0, 0, 0))
+    inner = Region(-0.5, -0.5, 0.5, 0.5, 20, 20)  # 0.05 per pixel
+    big, crop = padded(inner, 0.1, CANVAS)  # 0.1 * 2 / 0.05 = 4 pixels
+    assert crop == (4, 4, 4, 4) and (big.width, big.height) == (28, 28)
+    assert big.x0 == pytest.approx(-0.7) and big.y1 == pytest.approx(0.7)
+    edge = Region(-1.0, -0.5, 0.0, 0.5, 20, 20)
+    big, crop = padded(edge, 0.1, CANVAS)
+    assert crop == (0, 4, 4, 4) and big.x0 == -1.0
+    big, crop = padded(inner, math.inf, CANVAS)
+    assert (big.x0, big.y0, big.x1, big.y1) == pytest.approx((-1, -1, 1, 1)) and (big.width, big.height) == (40, 40)
+    assert crop == (10, 10, 10, 10)
+
+
+def test_layer_rgba_blurs(ctx, tmp_path):
+    layer = _half(ctx, tmp_path)
+    plain = layer_rgba(layer, CANVAS, REGION, ctx)
+    layer.effects = [Effect(id="b", kind="blur", params={"radius": 0.05})]
+    blurred = layer_rgba(layer, CANVAS, REGION, ctx)
+    assert (blurred - plain).abs().max() > 0.05
+    assert blurred[..., 3].sum().item() == pytest.approx(plain[..., 3].sum().item(), rel=0.01)
+
+
+def test_effects_off(ctx, tmp_path):
+    layer = _half(ctx, tmp_path)
+    plain = layer_rgba(layer, CANVAS, REGION, ctx)
+    layer.effects = [Effect(id="b", kind="blur", params={"radius": 0.05})]
+    layer.effects_on = False
+    assert torch.equal(layer_rgba(layer, CANVAS, REGION, ctx), plain)
+
+
+def test_tiles_of_a_blurred_layer_match_the_whole(ctx, tmp_path):
+    layer = _half(ctx, tmp_path)
+    layer.effects = [Effect(id="b", kind="blur", params={"radius": 0.05})]
+    whole = layer_rgba(layer, CANVAS, REGION, ctx)
+    for px0, py0, sub in iter_tiles(REGION, 16):
+        tile = layer_rgba(layer, CANVAS, sub, ctx)
+        assert (tile - whole[py0 : py0 + sub.height, px0 : px0 + sub.width]).abs().max() <= 1e-4
+
+
+def test_clip_uses_base_after_effects(ctx, tmp_path, monkeypatch):
+    def choke(rgba, p, soft=False):
+        out = rgba.clone()
+        out[:, :20] = 0.0  # the base loses its left half
+        return out
+
+    _stub(monkeypatch, "choke", 0, choke)
+    base, top = _flat(ctx, tmp_path, (0, 255, 0)), _flat(ctx, tmp_path, (255, 0, 0))
+    base.effects = [Effect(id="c", kind="choke")]
+    top.clip = True
+    out = composite_region(Document(CANVAS, [base, top]), REGION, ctx)
+    assert out[20, 5, 3].item() == 0.0 and out[20, 30, 3].item() == pytest.approx(1.0, abs=0.01)
+    assert out[20, 30, :3].tolist() == pytest.approx([1.0, 0.0, 0.0], abs=0.01)
+
+
+def test_order_colour_settings_before_effects(ctx, tmp_path, monkeypatch):
+    def threshold(rgba, p, soft=False):
+        return torch.cat([(rgba[..., :3] > 0.5).float() * rgba[..., 3:], rgba[..., 3:]], dim=-1)
+
+    _stub(monkeypatch, "threshold", 0, threshold)
+    layer = _flat(ctx, tmp_path, (102, 102, 102))  # 0.4 grey
+    layer.effects = [Effect(id="t", kind="threshold")]
+    assert layer_rgba(layer, CANVAS, REGION, ctx)[20, 20, :3].tolist() == [0.0, 0.0, 0.0]
+    layer.adjust = ColorAdjust(exposure=1.0)  # 0.4 -> 0.8, so the threshold sees white
+    assert layer_rgba(layer, CANVAS, REGION, ctx)[20, 20, :3].tolist() == [1.0, 1.0, 1.0]
