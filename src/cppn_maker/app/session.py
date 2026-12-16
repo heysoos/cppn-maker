@@ -587,14 +587,15 @@ class Session:
 
     def training_patches(self, layer_id: str) -> dict:
         """The patches a layer's training looks at, for showing: how many, their size in pixels,
-        their boxes as fractions of the canvas from its top-left, and a picture of them side by
+        their boxes as fractions of the canvas from its top-left (the drawn ones first: `drawn` says
+        how many), and a picture of them side by
         side as a PNG data URL. While the layer trains they are the ones its last step used, with
         what the layer made of each in a second row; otherwise an example of its targets, asked
         of a trainer of its own. Nothing to show unless the layer trains on patches."""
         layer = self._layer_by_id(layer_id)
         if not isinstance(layer, CPPNLayer):
             raise CommandError("this layer does not train")
-        nothing = {"count": 0, "size": 0, "rows": 0, "step": None, "zoom": None, "boxes": [], "sheet": None}
+        nothing = {"count": 0, "drawn": 0, "size": 0, "rows": 0, "step": None, "zoom": None, "boxes": [], "sheet": None}
         if layer.train is None or layer.train.sampling != "patches":
             return nothing
         trainer = self.trainer
@@ -621,7 +622,7 @@ class Session:
         buf = io.BytesIO()
         Image.fromarray((torch.cat(rows, dim=0).clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()).save(buf, format="PNG")
         sheet = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
-        return {"count": len(boxes), "size": look["size"], "rows": len(rows), "step": look["step"], "zoom": [round(look["zoom"][0], 3), round(look["zoom"][1], 3)], "boxes": boxes, "sheet": sheet}
+        return {"count": len(boxes), "drawn": look.get("drawn", 0), "size": look["size"], "rows": len(rows), "step": look["step"], "zoom": [round(look["zoom"][0], 3), round(look["zoom"][1], 3)], "boxes": boxes, "sheet": sheet}
 
     def _open_segment(self) -> None:
         layer = self._layer_by_id(self.trainer.layer_id)

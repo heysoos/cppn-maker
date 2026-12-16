@@ -48,6 +48,8 @@ TRAIN_SAMPLING = ("grid", "area", "scatter", "patches")
 TRAIN_PATCHES = (1, 64)  # how many
 TRAIN_PATCH_SIZE = (16, 256)  # pixels along a side
 TRAIN_PATCH_SHARE = (0.02, 1.0)  # of the canvas's short side
+MAX_DRAWN_PATCHES = 32
+MAX_DRAWN_POINTS = 512  # points along the outline of one drawn patch
 MAX_TRAIN_POINTS = 1 << 22
 
 
@@ -290,6 +292,20 @@ def _whole(value, at_least: int) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= at_least
 
 
+def _validate_drawn(shapes, bad) -> None:
+    """Drawn patches: a list of closed outlines, each of 3 or more [x, y] points."""
+    if not isinstance(shapes, list) or len(shapes) > MAX_DRAWN_PATCHES:
+        bad(f"drawn patches must be a list of at most {MAX_DRAWN_PATCHES} shapes")
+    for shape in shapes:
+        if not isinstance(shape, list) or not 3 <= len(shape) <= MAX_DRAWN_POINTS:
+            bad(f"a drawn patch is an outline of 3 to {MAX_DRAWN_POINTS} points")
+        if not all(isinstance(p, list) and len(p) == 2 and _finite(*p) and abs(p[0]) <= 100 and abs(p[1]) <= 100 for p in shape):
+            bad("each point of a drawn patch is [x, y], two numbers")
+        xs, ys = [p[0] for p in shape], [p[1] for p in shape]
+        if max(xs) - min(xs) <= 0 or max(ys) - min(ys) <= 0:
+            bad("a drawn patch must cover some of the canvas")
+
+
 def _validate_train(spec: TrainSpec, fail) -> None:
     def bad(message: str) -> None:
         fail(f"training: {message}")
@@ -324,6 +340,9 @@ def _validate_train(spec: TrainSpec, fail) -> None:
         bad(f"a patch must be {TRAIN_PATCH_SIZE[0]} to {TRAIN_PATCH_SIZE[1]} pixels along a side")
     if not _finite(spec.patch_min, spec.patch_max) or not TRAIN_PATCH_SHARE[0] <= spec.patch_min <= spec.patch_max <= TRAIN_PATCH_SHARE[1]:
         bad(f"patches cover between {TRAIN_PATCH_SHARE[0]:.0%} and {TRAIN_PATCH_SHARE[1]:.0%} of the canvas's short side, the smallest no larger than the largest")
+    _validate_drawn(spec.drawn_patches, bad)
+    if not isinstance(spec.whole_canvas, bool):
+        bad("whole_canvas must be true or false")
     if spec.scope not in ("layer", "composite"):
         bad(f"scope must be layer or composite, got {spec.scope!r}")
     if len(spec.objectives) > MAX_OBJECTIVES:

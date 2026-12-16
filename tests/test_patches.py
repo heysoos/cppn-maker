@@ -291,7 +291,7 @@ def test_the_patches_of_a_layer_in_training_are_the_ones_its_last_step_used(sess
 
 def test_there_are_no_patches_to_show_in_the_other_ways_of_looking(session):
     layer, _ = _setup(session, _place_png(), sampling="scatter")
-    assert session.training_patches(layer) == {"count": 0, "size": 0, "rows": 0, "step": None, "zoom": None, "boxes": [], "sheet": None}
+    assert session.training_patches(layer) == {"count": 0, "drawn": 0, "size": 0, "rows": 0, "step": None, "zoom": None, "boxes": [], "sheet": None}
     with pytest.raises(CommandError):
         session.training_patches("nope")
 
@@ -303,3 +303,108 @@ def test_the_patches_are_served_to_the_ui(session):
         assert got.status_code == 200 and got.json()["count"] >= 3 and got.json()["sheet"].startswith("data:image/png;base64,")
         assert client.get("/api/layers/nope/patches").status_code == 404
     assert all(math.isfinite(v) for v in got.json()["zoom"])
+
+
+# ------------------------------------------------------------------ drawn patches, and the whole canvas
+
+# document coordinates on the 300 x 200 canvas run from -1.5 to 1.5 across and -1 to 1 down
+TALL = [[-0.2, -0.5], [0.2, -0.5], [0.2, 0.5], [-0.2, 0.5]]  # a tall rectangle
+TRIANGLE = [[0.5, 0.0], [1.3, 0.0], [0.5, 0.8]]
+
+
+def test_a_point_is_inside_a_shape_by_the_even_odd_rule(device):
+    points = torch.tensor([[0.6, 0.1], [1.2, 0.7], [0.0, 0.0], [0.9, 0.3]])
+    inside = S.inside(points, torch.tensor(TRIANGLE))
+    assert inside.tolist() == [1.0, 0.0, 0.0, 1.0]
+
+
+def test_a_drawn_patch_is_in_every_steps_batch_as_a_square_around_its_shape(session):
+    trainer, _ = _train(session, _place_png(), steps=3, drawn_patches=[TALL])
+    look = trainer.look
+    assert look["drawn"] == 1
+    assert look["boxes"][0].tolist() == pytest.approx([-0.5, -0.5, 0.5, 0.5], abs=1e-5)  # first, as wide as it is tall
+    assert look["boxes"].shape[0] >= 2  # the random ones are still there
+
+
+def test_pixels_outside_a_drawn_shape_do_not_count(session, monkeypatch):
+    from cppn_maker.train.trainer import Trainer
+
+    weights = []
+    real = Trainer._loss
+
+    def spy(self, o, rgba, weight, net, target=None):
+        if target is not None and rgba.dim() == 3:
+            weights.append(weight)
+        return real(self, o, rgba, weight, net, target=target)
+
+    monkeypatch.setattr(Trainer, "_loss", spy)
+    trainer, _ = _train(session, _place_png(), steps=1, drawn_patches=[TRIANGLE])
+    first, points = weights[0], S.patch_points(trainer.look["boxes"][:1], 32)[0]
+    expected = S.inside(points.reshape(-1, 2), torch.tensor(TRIANGLE)).reshape(32, 32)
+    assert first is not None and torch.equal((first > 0).float().cpu(), expected.cpu())
+    assert 0.2 < float(expected.mean()) < 0.8
+    assert all(w is None or bool((w > 0).all()) for w in weights[1:])  # the random patches count whole
+
+
+@pytest.mark.parametrize("whole", [True, False])
+def test_with_whole_canvas_off_only_the_patches_are_compared(session, monkeypatch, whole):
+    from cppn_maker.train.trainer import Trainer
+
+    on_grid = []
+    real = Trainer._loss
+
+    def spy(self, o, rgba, weight, net, target=None):
+        if target is None and o.kind == "image":
+            on_grid.append(o.id)
+        return real(self, o, rgba, weight, net, target=target)
+
+    monkeypatch.setattr(Trainer, "_loss", spy)
+    trainer, _ = _train(session, _place_png(), steps=2, whole_canvas=whole)
+    assert len(on_grid) == (2 if whole else 0)
+    assert math.isfinite(trainer.last["total"])
+
+
+def test_drawn_patches_are_kept_in_the_project_and_shown(session):
+    from cppn_maker.document.serialize import doc_from_json, doc_to_json
+
+    layer, _ = _setup(session, _place_png(), drawn_patches=[TALL, TRIANGLE], whole_canvas=False)
+    doc = doc_from_json(doc_to_json(session.doc))
+    assert doc.layers[0].train.drawn_patches == [TALL, TRIANGLE] and doc.layers[0].train.whole_canvas is False
+    data = session.training_patches(layer)
+    assert data["drawn"] == 2 and data["boxes"][0] == pytest.approx([(1.5 - 0.5) / 3, 0.25, (1.5 + 0.5) / 3, 0.75], abs=1e-3)
+
+
+def test_drawing_a_patch_is_one_undo_step(session):
+    layer, _ = _setup(session, _place_png())
+    session.apply({"op": "set_train", "id": layer, "props": {"drawn_patches": [TALL]}})
+    session.undo()
+    assert session.doc.layers[0].train.drawn_patches == []
+
+
+def test_a_project_from_before_drawn_patches_opens_with_none(session):
+    from cppn_maker.document.serialize import doc_from_json, doc_to_json
+    import json
+
+    layer, _ = _setup(session, _place_png())
+    data = json.loads(doc_to_json(session.doc))
+    del data["layers"][0]["train"]["drawn_patches"], data["layers"][0]["train"]["whole_canvas"]
+    train = doc_from_json(json.dumps(data)).layers[0].train
+    assert train.drawn_patches == [] and train.whole_canvas is True
+
+
+@pytest.mark.parametrize(
+    "props",
+    [
+        {"drawn_patches": [[[0, 0], [1, 0]]]},  # two points are no shape
+        {"drawn_patches": [[[0, 0], [1, 0], [float("nan"), 1]]]},
+        {"drawn_patches": [[[0, 0], [1, 0], [1]]]},
+        {"drawn_patches": [[[0, 0], [0, 0], [0, 0]]]},  # nothing inside
+        {"drawn_patches": [TALL] * 33},
+        {"drawn_patches": [[[0, 0]] * 2 + [[1, 1]] * 600]},
+        {"drawn_patches": "square"},
+        {"whole_canvas": "yes"},
+    ],
+)
+def test_drawn_patches_are_checked(session, props):
+    with pytest.raises(CommandError):
+        session.apply({"op": "set_train", "id": session.doc.layers[0].id, "props": props})

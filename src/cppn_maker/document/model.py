@@ -174,6 +174,10 @@ class TrainSpec:
     # between these, so a smaller one looks closer. A step's patches never overlap.
     patch_min: float = 0.1
     patch_max: float = 0.3
+    # shapes drawn on the canvas, each looked at every step besides the random patches: a closed
+    # outline of [x, y] points in document coordinates. Only the pixels inside it count.
+    drawn_patches: list = field(default_factory=list)
+    whole_canvas: bool = True  # patches: the even grid over the whole canvas counts too
     max_steps: int = 0  # 0 = until stopped
     preview_every: int = 20
     snapshot_every: int = 250

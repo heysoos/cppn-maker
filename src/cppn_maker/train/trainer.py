@@ -358,9 +358,11 @@ class Trainer:
     def _cut(self, cloud: dict, spec, whole: Region) -> tuple | None:
         """One step's patches: their pixel centres (K, P, P, 2) and boxes (K, 4) in document
         coordinates, how many times closer than the even grid the farthest and the closest look,
-        and the targets read at those very pixels (K, P, P, planes). The patches do not overlap,
-        each has a size of its own, and more of them land where the targets have detail. None
-        when there is nowhere to put one."""
+        the targets read at those very pixels (K, P, P, planes), which of each patch's pixels
+        count (K, P, P) and how many of the patches were drawn. The drawn ones come first, each
+        the square around its shape, of which only the pixels inside count. The random ones do
+        not overlap each other, each has a size of its own, and more of them land where the
+        targets have detail. None when there is nowhere to put one."""
         region, size = cloud["region"], spec.patch_size
         if "cells" not in cloud:  # the density on a coarse map, for placing; the targets at several scales, for reading
             f = PLACE_CELLS / max(region.width, region.height)
@@ -373,32 +375,42 @@ class Trainer:
         low, high = math.log(spec.patch_min), math.log(spec.patch_max)
         sides = [max(1, round(short * math.exp(random.uniform(low, high)) / cell_x)) for _ in range(spec.patches)]
         placed = S.place(cells, sides)
-        if not placed:
+        shapes = spec.drawn_patches
+        if not placed and not shapes:
             return None
         device = cloud["density"].device
-        boxes = torch.tensor([[region.x0 + x * cell_x, region.y0 + y * cell_y, region.x0 + (x + k) * cell_x, region.y0 + (y + k) * cell_y] for x, y, k in placed], dtype=torch.float32, device=device)
+        drawn = []
+        for shape in shapes:  # the square around it, as wide as the shape is wide or tall
+            xs, ys = [p[0] for p in shape], [p[1] for p in shape]
+            cx, cy, half = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, max(max(xs) - min(xs), max(ys) - min(ys)) / 2
+            drawn.append([cx - half, cy - half, cx + half, cy + half])
+        boxes = torch.tensor(drawn + [[region.x0 + x * cell_x, region.y0 + y * cell_y, region.x0 + (x + k) * cell_x, region.y0 + (y + k) * cell_y] for x, y, k in placed], dtype=torch.float32, device=device)
         points = S.patch_points(boxes, size)
+        counts = torch.ones(points.shape[:3], device=device)
+        for j, shape in enumerate(shapes):
+            counts[j] = S.inside(points[j].reshape(-1, 2), torch.tensor(shape, dtype=torch.float32, device=device)).reshape(size, size)
         there = []
-        for j in range(len(placed)):  # a patch that covers more reads a coarser copy of the targets
+        for j in range(boxes.shape[0]):  # a patch that covers more reads a coarser copy of the targets
             planes = levels[S.level(float(boxes[j, 2] - boxes[j, 0]) / size / pixel_size(region), len(levels))]
             scale = torch.tensor([planes.shape[1] / region.width, planes.shape[0] / region.height], device=device)
             there.append(S.read(planes, S.to_grid(region, points[j].reshape(-1, 2)) * scale).reshape(size, size, -1))
         closer = pixel_size(whole) * size / (boxes[:, 2] - boxes[:, 0])
-        return points, boxes, (float(closer.min()), float(closer.max())), torch.stack(there)
+        return points, boxes, (float(closer.min()), float(closer.max())), torch.stack(there), counts, len(shapes)
 
     def _close_up(self, cloud: dict, cut: tuple, made: torch.Tensor, objectives: list[Objective], net) -> dict:
         """Each picture objective's loss on this step's patches, averaged over them. `cut` is what
         _cut gave, `made` what the network made at those pixels, (K * P * P, 4)."""
-        points, boxes, zoom, there = cut
+        points, boxes, zoom, there, counts, drawn = cut
         k, size = points.shape[:2]
         made = made.reshape(k, size, size, 4)
-        shown = there[..., -1] if cloud["masked"] else None
+        shown = there[..., -1] * counts if cloud["masked"] else counts
+        weights = [None if j >= drawn and not cloud["masked"] else shown[j] for j in range(k)]  # a random patch counts whole
         values = {}
         for i, o in enumerate(objectives):
             target = there[..., 5 * i : 5 * i + 5]
-            each = [self._loss(o, made[j], None if shown is None else shown[j], net, target=target[j]) for j in range(k)]
+            each = [self._loss(o, made[j], weights[j], net, target=target[j]) for j in range(k)]
             values[o.id] = torch.stack(each).mean()
-        self.look = {"step": self.step + 1, "zoom": zoom, "size": size, "boxes": boxes, "target": there[..., :5].detach(), "made": made.detach()}
+        self.look = {"step": self.step + 1, "zoom": zoom, "size": size, "boxes": boxes, "drawn": drawn, "target": there[..., :5].detach(), "made": made.detach()}
         return values
 
     def patch_example(self, doc: Document, layer: CPPNLayer) -> dict | None:
@@ -420,8 +432,8 @@ class Trainer:
             cut = self._cut(cloud, spec, whole)
         if cut is None:
             return None
-        _, boxes, zoom, there = cut
-        return {"step": None, "zoom": zoom, "size": spec.patch_size, "boxes": boxes, "target": there[..., :5], "made": None}
+        _, boxes, zoom, there, _, drawn = cut
+        return {"step": None, "zoom": zoom, "size": spec.patch_size, "boxes": boxes, "drawn": drawn, "target": there[..., :5], "made": None}
 
     def _loss(self, o: Objective, rgba: torch.Tensor, weight, net, target=None) -> torch.Tensor:
         """`target` is given when the pixels are scattered points and not the slice's grid."""
@@ -563,11 +575,6 @@ class Trainer:
                     points = S.draw(cloud["density"], spec.points or width * height)
                     self.spots = (self.step + 1, cloud["region"], points[:SPOTS])
                     blocks["points"] = {"lxy": to_layer_space(S.to_document(cloud["region"], points), layer.transform), "inputs": None, "px": cloud["px"]}
-                if draws_a_picture:
-                    if spec.coord_noise > 0:
-                        blocks["grid"] = {"lxy": flat + spec.coord_noise * px * torch.randn_like(flat), "inputs": None, "px": px}
-                    else:
-                        blocks["grid"] = {"lxy": None, "inputs": fixed, "px": px}
                 if patched:
                     cut = self._cut(cloud, spec, whole)
                     if cut is None:
@@ -575,6 +582,14 @@ class Trainer:
                     else:
                         patch_px = float((cut[1][:, 2] - cut[1][:, 0]).mean()) / spec.patch_size / layer.transform.scale
                         blocks["patches"] = {"lxy": to_layer_space(cut[0].reshape(-1, 2), layer.transform), "inputs": None, "px": patch_px}
+                # without the whole canvas, the patched goals look only at the patches, if there are any
+                this_grid = on_grid if spec.whole_canvas or cut is None else [o for o in on_grid if o not in patched]
+                grid_picture = any(o.kind != "anchor" for o in this_grid)
+                if grid_picture:
+                    if spec.coord_noise > 0:
+                        blocks["grid"] = {"lxy": flat + spec.coord_noise * px * torch.randn_like(flat), "inputs": None, "px": px}
+                    else:
+                        blocks["grid"] = {"lxy": None, "inputs": fixed, "px": px}
                 sizes = {name: (b["inputs"] if b["inputs"] is not None else b["lxy"]).shape[0] for name, b in blocks.items()}
                 chunk = chunk_points(layer.net)
                 split = sum(sizes.values()) > chunk and MARGIN * sum(sizes.values()) * per_point + whole_picture > spare
@@ -596,13 +611,13 @@ class Trainer:
                     shown = there[..., -1] if cloud["masked"] else None
                     for i, o in enumerate(scattered):
                         values[o.id] = self._loss(o, out, shown, net, target=there[..., 5 * i : 5 * i + 5])
-                rgba = made["grid"].reshape(region.height, region.width, 4) if draws_a_picture else None
-                for o in on_grid:
+                rgba = made["grid"].reshape(region.height, region.width, 4) if grid_picture else None
+                for o in this_grid:
                     values[o.id] = self._loss(o, rgba, weight, net)
                 if cut is not None:  # the whole canvas and the close-ups count the same
                     close = self._close_up(cloud, cut, made["patches"], patched, net)
                     for o in patched:
-                        values[o.id] = 0.5 * (values[o.id] + close[o.id])
+                        values[o.id] = 0.5 * (values[o.id] + close[o.id]) if o.id in values else close[o.id]
                 total = sum(o.weight * values[o.id] for o in objectives)
                 if not math.isfinite(total.item()):
                     self._stop("The loss stopped being a number. Try a lower learning rate.")

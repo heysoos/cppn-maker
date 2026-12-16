@@ -138,6 +138,18 @@ def patch_points(boxes: torch.Tensor, size: int) -> torch.Tensor:
     return torch.stack([xs.expand(k, size, size), ys.expand(k, size, size)], dim=-1)
 
 
+def inside(points: torch.Tensor, shape: torch.Tensor) -> torch.Tensor:
+    """(n, 2) points and a closed outline (m, 2) -> (n,): 1 for a point inside it, else 0, by
+    the even-odd rule: inside when a ray from it crosses the outline an odd number of times."""
+    a, b = shape, torch.roll(shape, -1, dims=0)  # each edge, from a to b
+    px, py = points[:, None, 0], points[:, None, 1]
+    spans = (a[None, :, 1] > py) != (b[None, :, 1] > py)  # the edge reaches past the point's height
+    dy = torch.where(spans, b[None, :, 1] - a[None, :, 1], torch.ones_like(py))
+    at = a[None, :, 0] + (py - a[None, :, 1]) * (b[None, :, 0] - a[None, :, 0]) / dy
+    crossings = (spans & (px < at)).sum(dim=1)
+    return (crossings % 2).to(points.dtype)
+
+
 def to_grid(region: Region, xy: torch.Tensor) -> torch.Tensor:
     """Document coordinates -> positions on the region's grid: the reverse of to_document."""
     dx = (region.x1 - region.x0) / region.width
