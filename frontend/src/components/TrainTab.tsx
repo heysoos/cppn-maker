@@ -1012,44 +1012,44 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const ready = spec.objectives.some((o) => o.enabled && o.weight > 0);
   return (
     <>
-      <Section title="Run">
-        <div className="row run-row">
-          {state === "running" ? (
-            <Button kind="primary" onClick={() => run("pause")}>
-              Pause
-            </Button>
-          ) : state === "paused" ? (
-            <Button kind="primary" onClick={() => run("resume")}>
-              Resume
-            </Button>
+      <div className="row run-row run-bar">
+        {state === "running" ? (
+          <Button kind="primary" onClick={() => run("pause")}>
+            Pause
+          </Button>
+        ) : state === "paused" ? (
+          <Button kind="primary" onClick={() => run("resume")}>
+            Resume
+          </Button>
+        ) : (
+          <Button
+            kind="primary"
+            disabled={!ready}
+            onClick={() => run("start")}
+            title={!ready ? "Add an objective first" : leftOff ? "Carry on from where this layer's training stopped: same optimiser state, same place in the learning-rate schedule" : "Train this layer toward its objectives"}
+          >
+            {leftOff ? "Continue training" : "Start training"}
+          </Button>
+        )}
+        {state !== "running" && state !== "paused" && leftOff > 0 && (
+          <Button onClick={() => send({ type: "train", action: "reset", layer: layer.id })} title="Forget where training left off: the next run starts at the full learning rate with a new optimiser and an empty chart. The picture is not changed, but a fresh start on a trained layer shakes it up.">
+            Start fresh
+          </Button>
+        )}
+        {(state === "running" || state === "paused") && <Button onClick={() => run("stop")}>Stop</Button>}
+        <span className="run-stats">
+          {status ? (
+            <>
+              <b>{status.step}</b> steps{state === "running" && status.stepsPerSec ? `, ${Math.round(status.stepsPerSec)} a second` : ""}
+            </>
+          ) : layer.trained_steps > 0 ? (
+            `Trained for ${layer.trained_steps} steps`
           ) : (
-            <Button
-              kind="primary"
-              disabled={!ready}
-              onClick={() => run("start")}
-              title={!ready ? "Add an objective first" : leftOff ? "Carry on from where this layer's training stopped: same optimiser state, same place in the learning-rate schedule" : "Train this layer toward its objectives"}
-            >
-              {leftOff ? "Continue training" : "Start training"}
-            </Button>
+            "Not trained yet"
           )}
-          {state !== "running" && state !== "paused" && leftOff > 0 && (
-            <Button onClick={() => send({ type: "train", action: "reset", layer: layer.id })} title="Forget where training left off: the next run starts at the full learning rate with a new optimiser and an empty chart. The picture is not changed, but a fresh start on a trained layer shakes it up.">
-              Start fresh
-            </Button>
-          )}
-          {(state === "running" || state === "paused") && <Button onClick={() => run("stop")}>Stop</Button>}
-          <span className="run-stats">
-            {status ? (
-              <>
-                <b>{status.step}</b> steps{state === "running" && status.stepsPerSec ? `, ${Math.round(status.stepsPerSec)} a second` : ""}
-              </>
-            ) : layer.trained_steps > 0 ? (
-              `Trained for ${layer.trained_steps} steps`
-            ) : (
-              "Not trained yet"
-            )}
-          </span>
-        </div>
+        </span>
+      </div>
+      <Section title="Run">
         {status?.message && <p className="hint run-message">{status.message}</p>}
         {state === "stopped" && status?.fitsResolution && spec.resolution > status.fitsResolution && (
           <div className="run-row">

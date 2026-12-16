@@ -2016,3 +2016,13 @@ input[type="range"]::-moz-range-thumb {
   font-style: normal;
   color: var(--c-accent);
 }
+
+/* Train: Start, Pause and Stop stay at the top of the tab while the settings scroll under them. */
+.run-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: var(--s-2) var(--s-3);
+  background: var(--c-bench);
+  border-bottom: 1px solid var(--c-line-soft);
+}
