@@ -21,6 +21,8 @@ function cppn(id: string, extra: Partial<CPPNLayer> = {}): CPPNLayer {
     trained_steps: 0,
     target: false,
     clip: false,
+    effects: [],
+    effects_on: true,
     id,
     name: id,
     kind: "cppn",

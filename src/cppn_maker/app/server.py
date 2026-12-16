@@ -31,6 +31,7 @@ from .. import __version__
 from ..composite.compositor import composite_region
 from ..document.model import BLEND_MODE_NAMES, CPPNLayer, ImageLayer, Transform
 from ..document.serialize import DocumentError, validate_net
+from ..effects import registry
 from ..export.export import export_document, export_layers
 from ..export.options import ExportCancelled, ExportOptions
 from ..net.coords import Region, canvas_region, compose_affine, local_affine
@@ -131,7 +132,7 @@ class Engine:
 
     def _meta(self) -> dict:
         train = {"style": vgg_weights_present(), "text": False}
-        return {"type": "meta", "presets": self.presets.list(), "blendModes": list(BLEND_MODE_NAMES), "train": train, "recent": self._recent()}
+        return {"type": "meta", "presets": self.presets.list(), "blendModes": list(BLEND_MODE_NAMES), "train": train, "recent": self._recent(), "effects": registry.catalogue()}
 
     def _recent(self) -> list[dict]:
         """File > Open recent: each project with its picture (the mtime keeps a resaved one fresh)."""

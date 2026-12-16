@@ -71,7 +71,42 @@ type LayerBase = {
   target: boolean;
   /** Clipped to the layer below: it shows only where that layer does (a clipping mask). */
   clip: boolean;
+  /** Effects on the layer's pixels, applied in order, and the layer's fx switch for all of them. */
+  effects: Effect[];
+  effects_on: boolean;
 };
+
+/** One setting of an effect, as the engine describes it. */
+export type EffectParam = {
+  name: string;
+  kind: "amount" | "choice" | "flag" | "colour" | "point";
+  label: string;
+  help: string;
+  default: number | string | boolean | number[];
+  min: number | null;
+  max: number | null;
+  choices: string[];
+  unit: "size" | "angle" | "point" | null;
+};
+/** What the engine says about one kind of effect (the catalogue in its meta message). */
+export type EffectSpec = {
+  kind: string;
+  label: string;
+  group: "Blur" | "Edges" | "Tone" | "Alpha" | "Distort" | "Stylise";
+  help: string;
+  training: "exact" | "soft" | "skip";
+  training_note: string;
+  local: boolean;
+  picture: "split" | "curve" | "handle";
+  reach: { param: string; factor: number } | Record<string, unknown>;
+  params: EffectParam[];
+  /** The GLSL fragment shader of each pass, prelude included. */
+  passes: string[];
+  /** The icon's SVG text. */
+  icon: string;
+  example: boolean;
+};
+export type Effect = { id: string; kind: string; enabled: boolean; params: Record<string, number | string | boolean | number[]> };
 export type Objective = {
   id: string;
   /** "anchor" holds the weights near the layer's original ones. */
@@ -118,6 +153,8 @@ export type Objective = {
 };
 
 export type TrainSpec = {
+  /** The loss sees the layer after its effects. */
+  through_effects: boolean;
   objectives: Objective[];
   optimizer: "adam" | "sgd";
   lr: number;
@@ -168,6 +205,7 @@ export type TrainSpec = {
 
 /** The engine's defaults, for showing settings before the first edit creates them. */
 export const DEFAULT_TRAIN: TrainSpec = {
+  through_effects: true,
   objectives: [],
   optimizer: "adam",
   lr: 1e-3,
@@ -317,7 +355,7 @@ export type StateMessage = {
 
 export type ServerMessage =
   | StateMessage
-  | { type: "meta"; presets: Preset[]; blendModes: string[]; train?: { style: boolean; text: boolean }; recent?: RecentProject[] }
+  | { type: "meta"; presets: Preset[]; blendModes: string[]; train?: { style: boolean; text: boolean }; recent?: RecentProject[]; effects?: EffectSpec[] }
   | ({ type: "train_status"; history: HistoryRow[]; reset: boolean; events?: TrainEvent[] } & Partial<TrainStatus>)
   | { type: "keys"; renderKeys: Record<string, string>; maskKeys: Record<string, string | null> }
   | { type: "error"; message: string; ack?: number }

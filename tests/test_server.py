@@ -698,3 +698,12 @@ def test_the_page_is_always_checked_for_a_newer_build(device, tmp_path):
         assert client.get("/").headers["cache-control"] == "no-cache"
         assert client.get("/index.html").headers["cache-control"] == "no-cache"
         assert "no-cache" not in client.get("/assets/index-abc.js").headers.get("cache-control", "")  # named by its contents
+
+
+def test_meta_carries_the_effect_catalogue(served):
+    client, _, _ = served
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello"})
+        meta = recv_json(ws, "meta")
+    blur = next(e for e in meta["effects"] if e["kind"] == "blur")
+    assert len(blur["passes"]) == 2 and blur["icon"].lstrip().startswith("<svg")

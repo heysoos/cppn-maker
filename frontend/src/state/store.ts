@@ -3,7 +3,7 @@
 import { fanOut, pickLayers, type PickMode } from "../multi";
 import type { TargetView } from "../targetView";
 import { create } from "zustand";
-import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, RecentProject, ServerMessage, StateMessage, TrainEvent, TrainStatus, Transform, UndoInfo } from "../protocol";
+import type { Command, Doc, EffectSpec, HistoryRow, Layer, Preset, ProjectInfo, RecentProject, ServerMessage, StateMessage, TrainEvent, TrainStatus, Transform, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
 import { brushOnPick } from "../layers/kinds";
 import { DEFAULT_BRUSH, type Brush } from "./brush";
@@ -51,6 +51,7 @@ export type AppState = {
   trainHistory: HistoryRow[];
   trainEvents: TrainEvent[]; // settings changed during the current run
   trainCaps: { style: boolean; text: boolean };
+  effectCatalogue: Record<string, EffectSpec>;
   /** File > Open recent, newest first. */
   recent: RecentProject[];
   /** Values Randomise must leave alone, keyed "<layer id>/<setting>". Not part of the document. */
@@ -182,6 +183,7 @@ export const useApp = create<AppState>()((set, get) => ({
   trainHistory: [],
   trainEvents: [],
   trainCaps: { style: false, text: false },
+  effectCatalogue: {},
   recent: [],
   locks: {},
   clearLocks: (layerId) => set((state) => ({ locks: Object.fromEntries(Object.entries(state.locks).filter(([key]) => !key.startsWith(`${layerId}/`))) })),
@@ -228,7 +230,7 @@ export const useApp = create<AppState>()((set, get) => ({
         set((state) => applyState(state, msg));
         break;
       case "meta":
-        set({ presets: msg.presets, blendModes: msg.blendModes, trainCaps: msg.train ?? { style: false, text: false }, recent: msg.recent ?? [] });
+        set({ presets: msg.presets, blendModes: msg.blendModes, trainCaps: msg.train ?? { style: false, text: false }, recent: msg.recent ?? [], effectCatalogue: Object.fromEntries((msg.effects ?? []).map((e) => [e.kind, e])) });
         break;
       case "train_status": {
         const { type: _type, history, reset, events, ...status } = msg;
