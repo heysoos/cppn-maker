@@ -91,6 +91,18 @@ def _crop(t: torch.Tensor, crop: tuple[int, int, int, int]) -> torch.Tensor:
     return t[top : t.shape[0] - bottom, left : t.shape[1] - right]
 
 
+def effected(rgba: torch.Tensor, layer: Layer, fx: list, space: Space, training: bool = False) -> torch.Tensor:
+    """(H, W, 4) straight-alpha pixels after the layer's colour adjustments and the effects `fx`.
+
+    The one place the canvas and training share: adjust, premultiply, the stack, unpremultiply.
+    With `training` the soft effects use their smooth stand-in and the "skip" ones are left out."""
+    rgb = apply_adjust(rgba[..., :3], layer.adjust)
+    alpha = adjust_alpha(rgba[..., 3], layer.adjust).unsqueeze(-1)
+    out = apply_stack(torch.cat([rgb * alpha, alpha], dim=-1), fx, space, training=training)
+    a = out[..., 3:4]
+    return torch.cat([torch.where(a > 1e-8, out[..., :3] / a.clamp_min(1e-8), torch.zeros_like(out[..., :3])), a], dim=-1)
+
+
 def _with_effects(
     layer: Layer,
     fx: list,
@@ -108,11 +120,7 @@ def _with_effects(
     if cache is not None and key in cache:
         return _crop(cache[key], crop).to(ctx.device)
     rgba = render_layer(layer, canvas, big, ctx, should_cancel)
-    rgb = apply_adjust(rgba[..., :3], layer.adjust)
-    alpha = adjust_alpha(rgba[..., 3], layer.adjust).unsqueeze(-1)
-    out = apply_stack(torch.cat([rgb * alpha, alpha], dim=-1), fx, Space(big, layer.transform))
-    a = out[..., 3:4]
-    out = torch.cat([torch.where(a > 1e-8, out[..., :3] / a.clamp_min(1e-8), torch.zeros_like(out[..., :3])), a], dim=-1)
+    out = effected(rgba, layer, fx, Space(big, layer.transform))
     if cache is not None:
         cache[key] = out.cpu()  # a whole canvas can be large: keep it off the device, send each tile's crop back
     return _crop(out, crop)

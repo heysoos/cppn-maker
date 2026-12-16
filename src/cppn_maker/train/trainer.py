@@ -16,10 +16,9 @@ import torch.nn.functional as F
 
 from ..device import memory_limit
 from ..document.model import CPPNLayer, Document, Objective
-from ..composite.adjust import adjust_alpha, apply_adjust
-from ..composite.compositor import composite_region, groups
+from ..composite.compositor import composite_region, effected, groups, padded
 from ..effects.base import Space
-from ..effects.registry import active_effects, apply_stack, effects as effect_modules
+from ..effects.registry import active_effects, effects as effect_modules, stack_reach
 from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import CPPNNet, fourier_window
 from ..render.layer import RenderContext, build_inputs, render_mask, to_rgba
@@ -49,7 +48,7 @@ def _on_cpu(value):
     return copy.deepcopy(value)
 
 
-def _trained_effects(layer: CPPNLayer) -> list:
+def trained_effects(layer: CPPNLayer) -> list:
     """The layer's active effects that training sees: all but those whose kind leaves them out."""
     known = effect_modules()
     return [e for e in active_effects(layer) if e.kind in known and known[e.kind].SPEC.training != "skip"]
@@ -57,13 +56,13 @@ def _trained_effects(layer: CPPNLayer) -> list:
 
 def through(layer: CPPNLayer) -> bool:
     """Whether training compares the layer after its colour settings and effects."""
-    return bool(layer.train and layer.train.through_effects and _trained_effects(layer))
+    return bool(layer.train and layer.train.through_effects and trained_effects(layer))
 
 
 def needs_grid(layer: CPPNLayer) -> bool:
     """Whether some effect training goes through reads neighbouring pixels, so it needs a whole grid."""
     known = effect_modules()
-    return through(layer) and any(not known[e.kind].SPEC.local for e in _trained_effects(layer))
+    return through(layer) and any(not known[e.kind].SPEC.local for e in trained_effects(layer))
 
 
 def sampling_of(layer: CPPNLayer) -> str:
@@ -72,16 +71,23 @@ def sampling_of(layer: CPPNLayer) -> str:
     return "grid" if s in ("scatter", "patches") and needs_grid(layer) else s
 
 
-def through_effects(rgba: torch.Tensor, layer: CPPNLayer, region: Region) -> torch.Tensor:
-    """Straight-alpha (H, W, 4) pixels as the canvas shows the layer: its colour settings, then its effects
-    (the way layer_rgba does), in their training form. Straight alpha in and out, as the losses take it."""
+def through_effects(rgba: torch.Tensor, layer: CPPNLayer, region: Region, crop: tuple[int, int, int, int] = (0, 0, 0, 0)) -> torch.Tensor:
+    """Straight-alpha (H, W, 4) pixels on `region` as the canvas shows the layer: its colour settings, then its
+    effects (see compositor.effected), in their training form; then cut back by `crop` (left, top, right, bottom)
+    pixels, when `region` was padded for effects that read around them. Straight alpha in and out."""
     if not through(layer):
         return rgba
-    rgb = apply_adjust(rgba[..., :3], layer.adjust)
-    alpha = adjust_alpha(rgba[..., 3], layer.adjust).unsqueeze(-1)
-    out = apply_stack(torch.cat([rgb * alpha, alpha], dim=-1), _trained_effects(layer), Space(region, layer.transform), training=True)
-    a = out[..., 3:4]
-    return torch.cat([torch.where(a > 1e-8, out[..., :3] / a.clamp_min(1e-8), torch.zeros_like(out[..., :3])), a], dim=-1)
+    out = effected(rgba, layer, trained_effects(layer), Space(region, layer.transform), training=True)
+    left, top, right, bottom = crop
+    return out[top : out.shape[0] - bottom, left : out.shape[1] - right]
+
+
+def grid_for(layer: CPPNLayer, canvas, region: Region) -> tuple[Region, tuple[int, int, int, int]]:
+    """The grid to draw `region` on, and the crop back to it: grown by the effects' reach (as the canvas
+    does, see compositor.padded) when some effect reads neighbours, so they see what the canvas shows."""
+    if not needs_grid(layer):
+        return region, (0, 0, 0, 0)
+    return padded(region, stack_reach(trained_effects(layer)) * layer.transform.scale, canvas)
 
 
 def learning_rate(spec, step: int, start_step: int) -> float:
@@ -139,6 +145,7 @@ class Trainer:
         # positions on, (N, 2) positions). None without scattered points.
         self.spots: tuple | None = None
         self.start_step = 0  # the step this run began at: a step limit counts from here
+        self.notices: list[str] = []  # things to tell about the run, taken by the session into the train events
         self._told_grid = False  # whether this run has said that effects made it train on the grid
         self.fits: int | None = None  # when it stopped for want of video memory: a resolution that fits
         self._resume = resume
@@ -282,8 +289,10 @@ class Trainer:
             original.load_state_dict(ctx.nets.ensure_anchor(layer))
             original.to(ctx.device)
             z = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
-            kept = to_rgba(original(build_inputs(layer.net, self._flat(), ctx, s["aspect"], s["px"]), z), layer.net).reshape(height, width, 4)
-            return through_effects(kept, layer, s["region"])  # seen as the layer is, so it compares like with like
+            drawn, pad = grid_for(layer, s["doc"].canvas, s["region"])  # as wide as the effects need to read around
+            flat = self._flat() if drawn == s["region"] else to_layer_space(region_grid(drawn, ctx.device), layer.transform).reshape(-1, 2)
+            kept = to_rgba(original(build_inputs(layer.net, flat, ctx, s["aspect"], pixel_size(drawn) / layer.transform.scale), z), layer.net).reshape(drawn.height, drawn.width, 4)
+            return through_effects(kept, layer, drawn, pad)  # seen as the layer is, so it compares like with like
         return self._part(lambda w, h: L.fit_target(ctx.assets, o.asset, w, h, o.fit, ctx.device), width, height)
 
     def _part(self, make, width: int, height: int) -> torch.Tensor:
@@ -665,7 +674,7 @@ class Trainer:
         sampling = sampling_of(layer)
         if sampling != spec.sampling and not self._told_grid:  # effects that read neighbours need the whole grid
             self._told_grid = True
-            self.message = "Effects that read neighbours train on the full grid."
+            self.notices.append("Effects that read neighbours train on the full grid.")
         scattered = [o for o in pictures if sampling == "scatter" and pointwise(o)]
         patched = pictures if sampling == "patches" else []  # these are also compared on close-up patches
         on_grid = [o for o in objectives if o not in scattered]
@@ -699,12 +708,13 @@ class Trainer:
                     if self._cloud is None or self._cloud[0] != situation:
                         self._cloud = (situation, self._gather(doc, layer, spec, scattered or patched, whole, keys, side))
                     cloud = self._cloud[1]
-            px = pixel_size(region) / layer.transform.scale
+            canvas_grid, pad = grid_for(layer, canvas, region)  # the grid effects are applied on: wider than the area they read around
+            px = pixel_size(canvas_grid) / layer.transform.scale
             # The grid and the network's inputs depend only on the layer's placement, its inputs and
             # the grid itself, so they are built once and kept until one of those changes.
-            grid_key = (json.dumps([dataclasses.asdict(layer.net), dataclasses.asdict(layer.transform)], sort_keys=True, default=str), region, aspect)
+            grid_key = (json.dumps([dataclasses.asdict(layer.net), dataclasses.asdict(layer.transform)], sort_keys=True, default=str), canvas_grid, aspect)
             if self._grid is None or self._grid[0] != grid_key:
-                flat = to_layer_space(region_grid(region, ctx.device), layer.transform).reshape(-1, 2)
+                flat = to_layer_space(region_grid(canvas_grid, ctx.device), layer.transform).reshape(-1, 2)
                 with torch.no_grad():
                     fixed = build_inputs(layer.net, flat, ctx, aspect, px) if spec.coord_noise <= 0 else None
                 self._grid = (grid_key, flat, fixed)
@@ -713,7 +723,7 @@ class Trainer:
                 with torch.no_grad():
                     fixed = build_inputs(layer.net, flat, ctx, aspect, px)
                 self._grid = (grid_key, flat, fixed)
-            self._look(doc, layer, region, crop, keys, flat)
+            self._look(doc, layer, region, crop, keys, flat if canvas_grid == region else None)
             z0 = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
             with torch.no_grad():
                 weight = render_mask(layer, canvas, region, ctx) if spec.mask_aware else None
@@ -769,7 +779,7 @@ class Trainer:
                     shown = there[..., -1] if cloud["masked"] else None
                     for i, o in enumerate(scattered):
                         values[o.id] = self._loss(o, out, shown, net, target=there[..., 5 * i : 5 * i + 5])
-                rgba = through_effects(made["grid"].reshape(region.height, region.width, 4), layer, region) if grid_picture else None
+                rgba = through_effects(made["grid"].reshape(canvas_grid.height, canvas_grid.width, 4), layer, canvas_grid, pad) if grid_picture else None
                 for o in this_grid:
                     values[o.id] = self._loss(o, rgba, weight, net)
                 if cut is not None:  # the whole canvas and the close-ups count the same

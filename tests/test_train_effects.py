@@ -83,14 +83,14 @@ def test_scatter_falls_back(tmp_path, monkeypatch):
     seen = _spy(monkeypatch)
     s, layer = _session(tmp_path / "a", [("blur", {})], sampling="scatter", points=500)
     _run(s, layer, 2)
-    assert s.trainer.message == "Effects that read neighbours train on the full grid."
+    assert [e["text"] for e in s.train_events_of(layer)] == ["Effects that read neighbours train on the full grid."]
     assert seen[0].shape[:2] == (64, 64)  # the grid, not points
     assert T.needs_grid(s.doc.layers[0])
 
     seen.clear()
     t, tl = _session(tmp_path / "b", [("threshold", {})], sampling="scatter", points=500)
     _run(t, tl)
-    assert t.trainer.message is None
+    assert t.train_events_of(tl) == []
     assert seen[0].shape == (500, 1, 4)  # scatter kept
     assert not T.needs_grid(t.doc.layers[0])
 
@@ -127,3 +127,85 @@ def test_goal_chart_shows_the_layer_with_its_effects(tmp_path):
     assert sum(bars[1:-1]) < 0.05  # near all or nothing (training's stand-in for the step is a little soft)
     s.apply({"op": "set_train", "id": layer, "props": {"through_effects": False}})
     assert sum(s.objective_chart(layer, "g")["layer"][1:-1]) > 0.2
+
+
+NOTICE = "Effects that read neighbours train on the full grid."
+
+
+def test_the_grid_notice_is_an_event_and_the_run_is_not_stopped(tmp_path):
+    s, layer = _session(tmp_path, [("blur", {})], sampling="scatter", points=500)
+    s.train_start(layer)
+    s.train_run(60.0, until_step=2)
+    assert s.trainer.message is None  # what the MCP train tool reads as "stopped"
+    s.train_pause()
+    s.train_resume()
+    s.train_run(60.0, until_step=4)
+    assert s.trainer.message is None
+    assert [e["text"] for e in s.train_events_of(layer)].count(NOTICE) == 1
+
+
+def test_mcp_train_with_blur_on_scatter_reports_no_stop(device, tmp_path):
+    import json
+
+    from cppn_maker.mcp.studio import Studio
+
+    st = Studio(device, tmp_path / "work", presets_home=tmp_path / "home", seed=4)
+    st.call("new_project", {"width": 64, "height": 64})
+    lid = st.session.doc.layers[0].id
+    st.call("apply", {"commands": [
+        {"op": "set_net", "id": lid, "props": {"widths": [16], "z_dim": 2}},
+        {"op": "add_effect", "id": lid, "kind": "blur"},
+        {"op": "set_train", "id": lid, "props": {"resolution": 64, "sampling": "scatter", "objectives": [{"id": "v", "kind": "image", "source": "vignette"}]}},
+    ]})  # fmt: skip
+    content = st.call("train", {"layer": lid, "steps": 3})
+    report = json.loads("\n".join(c["text"] for c in content if c["type"] == "text"))
+    assert "stopped" not in report
+    assert NOTICE in [e["text"] for e in st.session.train_events_of(lid)]
+
+
+def test_original_picture_shows_effects(tmp_path):
+    s, layer = _session(tmp_path, [("threshold", {"level": 0.5, "softness": 0.0})])
+    s.train_anchor(layer)
+    shown = s.original_image(layer, 64)
+    assert set(shown.flatten().tolist()) <= {0, 255}  # a hard threshold: black and white only
+    s.apply({"op": "set_train", "id": layer, "props": {"through_effects": False}})
+    assert len(set(s.original_image(layer, 64).flatten().tolist())) > 2
+
+
+def test_original_picture_key_changes_with_effects():
+    from pathlib import Path
+
+    src = (Path(__file__).parent.parent / "frontend/src/components/TrainTab.tsx").read_text(encoding="utf-8")
+    body = src[src.index("function useOriginalVersion") :][:700]
+    assert "effects" in body and "through_effects" in body
+
+
+def test_area_sampling_with_mirror_matches_the_canvas(tmp_path, monkeypatch):
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from cppn_maker.composite.compositor import layer_rgba
+
+    s, layer = _session(tmp_path, [("mirror", {})])
+    a = np.zeros((64, 64, 4), np.uint8)
+    a[8:28, 36:60] = 255  # the goal covers a corner: the area is fitted to it
+    buf = io.BytesIO()
+    Image.fromarray(a).save(buf, format="PNG")
+    asset = s.import_asset(buf.getvalue(), "corner.png")["id"]
+    s.apply({"op": "set_train", "id": layer, "props": {"sampling": "area", "objectives": [{"id": "o", "kind": "image", "asset": asset, "metric": "mse"}]}})
+    pairs = []
+    real = T.Trainer._loss
+
+    def loss(self, o, rgba, *args, **kw):
+        L = self._slice["layer"]
+        canvas = layer_rgba(L, self._slice["doc"].canvas, self._slice["region"], self.ctx)
+        pairs.append((rgba.detach().clone(), canvas, self._slice["region"]))
+        return real(self, o, rgba, *args, **kw)
+
+    monkeypatch.setattr(T.Trainer, "_loss", loss)
+    _run(s, layer)
+    got, want, region = pairs[0]
+    assert region.width < 64 or region.height < 64  # it really is a part of the canvas
+    assert torch.allclose(got[..., :3], want[..., :3], atol=1e-3)

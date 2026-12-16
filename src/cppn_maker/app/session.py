@@ -28,7 +28,8 @@ from ..assets.store import AssetStore, decode_image
 from ..color import parse_hex, parse_hex_alpha
 from ..device import limit_memory, release
 from ..composite.adjust import apply_adjust
-from ..composite.compositor import thumbnail
+from ..composite.compositor import effected, thumbnail
+from ..effects.base import Space
 from ..document.model import (
     Canvas,
     CPPNLayer,
@@ -50,7 +51,7 @@ from ..document.serialize import DocumentError, doc_from_json, doc_to_json, refe
 from ..factory import new_cppn_layer, new_image_layer
 from ..net.cppn import CPPNNet, NetRegistry, load_matching, seeded_z, shape_signature
 from ..train.sampling import to_document
-from ..train.trainer import Trainer
+from ..train.trainer import Trainer, through, trained_effects
 from ..net.presets import PRESETS
 from . import events
 from .presets import PresetStore
@@ -563,7 +564,11 @@ class Session:
         with torch.no_grad():
             inputs = build_inputs(layer.net, flat, self.ctx, canvas.width_px / canvas.height_px, pixel_size(region) / layer.transform.scale)
             rgba = to_rgba(original(inputs, torch.tensor(layer.z, dtype=torch.float32, device=device)), layer.net)
-        rgb = apply_adjust(rgba[:, :3].clamp(0, 1), layer.adjust)
+        rgba = rgba.reshape(region.height, region.width, 4).clamp(0, 1)
+        if through(layer):  # what training compares the layer's original with: the layer as the canvas shows it
+            rgb = effected(rgba, layer, trained_effects(layer), Space(region, layer.transform))[..., :3].clamp(0, 1)
+        else:
+            rgb = apply_adjust(rgba[..., :3], layer.adjust)
         return (rgb * 255).round().to(torch.uint8).reshape(region.height, region.width, 3).cpu().numpy()
 
     def objective_aim(self, layer_id: str, objective_id: str, long_side: int = 160, outside: str | None = None) -> np.ndarray:
@@ -727,6 +732,12 @@ class Session:
         if trainer is None or trainer.status != "running":
             return None
         result = trainer.run(self.doc, budget_s, until_step, between)
+        if trainer.notices:  # what the run has to tell: a mark under the loss chart, not a reason for stopping
+            log = self.train_events.setdefault(trainer.layer_id, [])
+            for text in trainer.notices:
+                log.append({"step": trainer.step, "kind": "train", "key": "notice", "label": text, "text": text, "gesture": None})
+            trainer.notices.clear()
+            self.events_version += 1
         if result["preview"]:
             self._bump(trainer.layer_id)  # the layer's picture changed: its render key must too
         if trainer.status == "stopped":  # it stopped itself: a step limit, or trouble
