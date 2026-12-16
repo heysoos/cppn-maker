@@ -7,7 +7,7 @@ import type { CPPNLayer, NetworkSpec } from "../protocol";
 import { paramCount } from "../randomize";
 import { useApp } from "../state/store";
 import { helpAttrs } from "../kit/help";
-import { activationPath, layerGlyph } from "../kit/glyphs";
+import { activationHelp, activationPath, layerGlyph } from "../kit/glyphs";
 import { netGeometry, OUT_X_FROM_RIGHT, PILL_W, type Bar } from "../kit/netGeometry";
 import { addLayer, dragUnits, MOST_LAYERS, nextOutput } from "../kit/netEdit";
 import { NETWORK } from "../settings/network";
@@ -187,7 +187,7 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
                 {...helpAttrs(
                   "Activation",
                   glyph.cycles
-                    ? `Layer ${b.index + 1}'s activation, drawn as its curve: ${name}. The weights stay.`
+                    ? `Layer ${b.index + 1}'s activation, ${name}: ${activationHelp(glyph.name)}. The weights stay.`
                     : `A sine network (SIREN) is sine on every layer. Pick Tanh under Activation family to choose each layer's activation.`,
                   glyph.cycles ? "Click for the next one" : undefined,
                 )}

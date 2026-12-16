@@ -1,9 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVATIONS, activationPath, activationValue, layerGlyph } from "./glyphs";
+import { ACTIVATIONS, activationHelp, activationPath, activationValue, layerGlyph } from "./glyphs";
 import { netGeometry } from "./netGeometry";
 
 describe("activation glyphs", () => {
-  it("know every activation the engine has", () => expect([...ACTIVATIONS].sort()).toEqual(["abs", "cos", "none", "sigmoid", "sin", "tanh"]));
+  it("know every activation the engine has", () =>
+    expect([...ACTIVATIONS].sort()).toEqual(["abs", "cos", "finer", "gabor", "gauss", "none", "sigmoid", "sin", "tanh"]));
+  it("draw gauss as a bell", () => {
+    const v = [-2, -1, 0, 1, 2].map((t) => activationValue("gauss", t));
+    expect(v[2]).toBeCloseTo(1);
+    expect(v[0]).toBeLessThan(-0.9);
+    expect(v[1]).toBeCloseTo(v[3]);
+  });
+  it("draw gabor as a ripple that dies away", () => {
+    expect(activationValue("gabor", 0)).toBeCloseTo(1);
+    expect(Math.min(...[0.5, 0.75, 1].map((t) => activationValue("gabor", t)))).toBeLessThan(-0.2);
+    expect(Math.abs(activationValue("gabor", 2))).toBeLessThan(0.1);
+  });
+  it("draw finer as a wave that gets faster away from 0", () => {
+    const crossings = (from: number, to: number) => {
+      let n = 0;
+      for (let t = from; t < to; t += 0.01) if (Math.sign(activationValue("finer", t)) !== Math.sign(activationValue("finer", t + 0.01))) n++;
+      return n;
+    };
+    expect(crossings(1, 2)).toBeGreaterThan(crossings(0.01, 1));
+  });
+  it("say what each activation does, briefly", () =>
+    ACTIVATIONS.forEach((a) => {
+      expect(activationHelp(a).length).toBeGreaterThan(5);
+      expect(`Layer 12's activation, sigmoid: ${activationHelp(a)}. The weights stay.`.length).toBeLessThanOrEqual(120);
+    }));
   it("tanh rises and stays within -1..1", () => {
     const v = [-2, -1, 0, 1, 2].map((t) => activationValue("tanh", t));
     expect(v).toEqual([...v].sort((a, b) => a - b));
