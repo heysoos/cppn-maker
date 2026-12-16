@@ -52,7 +52,7 @@ describe("+ Goal: a source, then a method", () => {
     expect(OTHER_GOALS.map((g) => goalName(g.make()))).toEqual(OTHER_GOALS.map((g) => g.label));
   });
 
-  it("anchors are what the Original source and Hold net make", () => {
+  it("anchors are what the Original source and Weight anchor make", () => {
     for (const m of methods) expect(describeObjective(goalItem("original", m).make()).anchor).toBe(true);
     expect(describeObjective(newObjective("anchor", null)).anchor).toBe(true);
     expect(describeObjective(goalItem("image", "pixels").make({ asset: "a" })).anchor).toBe(false);

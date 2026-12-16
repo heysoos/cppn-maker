@@ -167,9 +167,9 @@ export const METHODS: Record<GoalMethod, { label: string; kind: "image" | "style
 
 /** A goal's name: its source, and its method unless that is pixels. */
 export function goalName(o: Pick<Objective, "kind" | "source" | "spectrum">): string {
-  if (o.kind === "anchor") return "Hold net";
+  if (o.kind === "anchor") return "Weight anchor";
   if (o.kind === "text") return "Text";
-  if (o.source === "vignette") return "Edge fade";
+  if (o.source === "vignette") return "Vignette";
   if (o.kind === "spectral" && o.source === "image" && o.spectrum !== "image") return "Falloff";
   const source = SOURCES[o.source as GoalSource];
   if (o.kind === "image") return source.label;
@@ -191,6 +191,6 @@ export function goalItem(source: GoalSource, method: GoalMethod): AddItem {
 
 /** Goals that match nothing: a shape for the transparency, and a brake on the network. */
 export const OTHER_GOALS: AddItem[] = [
-  { label: "Edge fade", needs: ["alpha"], help: "Train this layer's transparency to fade out toward the edges of the canvas.", make: () => ({ ...newObjective("image", null, "vignette"), channels: "a" }) },
-  { label: "Hold net", help: "Hold the network near its starting weights: the further they move, the more it costs.", make: () => ({ ...newObjective("anchor", null), weight: 10 }) },
+  { label: "Vignette", needs: ["alpha"], help: "Fade this layer out toward the edges of the canvas.", make: () => ({ ...newObjective("image", null, "vignette"), channels: "a" }) },
+  { label: "Weight anchor", help: "Hold the network near its starting weights: the further they move, the more it costs.", make: () => ({ ...newObjective("anchor", null), weight: 10 }) },
 ];

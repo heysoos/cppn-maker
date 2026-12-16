@@ -183,6 +183,11 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
     Item 16's init choices take the report's section 1 (a gain x bias-spread pad, a tails slider,
     sparsity, and "classic" as the default that keeps old seeds).
 
+21. **Vignette on any channel** (asked 16 December): the Vignette goal is not tied to alpha. It
+    trains the channels its Channels row picks (alpha by default on an RGBA layer, otherwise
+    brightness): a plain black-and-white vignette, or one on R, G or B. It no longer needs RGBA.
+    (Renamed 16 December: "Edge fade" is Vignette, "Hold net" is Weight anchor.)
+
 ## 3. Decisions for the user
 
 - Thumbnails: in-app only (Open Recent, open dialog), no Explorer shell extension.

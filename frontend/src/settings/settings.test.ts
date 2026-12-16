@@ -46,7 +46,7 @@ describe("training goals", () => {
 
   it("names a goal by its source and method", () => {
     expect(describeObjective(newObjective("style", null, "original")).name).toBe("Original style");
-    expect(describeObjective(newObjective("anchor", null)).name).toBe("Hold net");
+    expect(describeObjective(newObjective("anchor", null)).name).toBe("Weight anchor");
   });
 
   it("every category has a colour token and help", () => {
