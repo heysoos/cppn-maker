@@ -91,6 +91,9 @@ def _crop(t: torch.Tensor, crop: tuple[int, int, int, int]) -> torch.Tensor:
     return t[top : t.shape[0] - bottom, left : t.shape[1] - right]
 
 
+TRAIN_ALPHA_FLOOR = 1e-3  # training's unpremultiply takes its gradients as if alpha were at least this
+
+
 def effected(rgba: torch.Tensor, layer: Layer, fx: list, space: Space, training: bool = False) -> torch.Tensor:
     """(H, W, 4) straight-alpha pixels after the layer's colour adjustments and the effects `fx`.
 
@@ -100,7 +103,13 @@ def effected(rgba: torch.Tensor, layer: Layer, fx: list, space: Space, training:
     alpha = adjust_alpha(rgba[..., 3], layer.adjust).unsqueeze(-1)
     out = apply_stack(torch.cat([rgb * alpha, alpha], dim=-1), fx, space, training=training)
     a = out[..., 3:4]
-    return torch.cat([torch.where(a > 1e-8, out[..., :3] / a.clamp_min(1e-8), torch.zeros_like(out[..., :3])), a], dim=-1)
+    straight = out[..., :3] / a.clamp_min(1e-8)
+    if training:
+        # rgb / a has gradients of 1 / a and rgb / a^2, huge in the faint fringe a blur or choke
+        # leaves: take them as if alpha were at least TRAIN_ALPHA_FLOOR, keeping the values exact.
+        soft = out[..., :3] / a.clamp_min(TRAIN_ALPHA_FLOOR)
+        straight = soft + (straight - soft).detach()
+    return torch.cat([torch.where(a > 1e-8, straight, torch.zeros_like(straight)), a], dim=-1)
 
 
 def _with_effects(

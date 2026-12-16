@@ -283,3 +283,19 @@ def test_unbounded_cache_lives_on_the_cpu(ctx, tmp_path, monkeypatch):
     assert len(cached.effect_cache) == 1
     assert all(v.device.type == "cpu" for v in cached.effect_cache.values())
     assert out.device == ctx.device
+
+
+def test_training_unpremultiply_has_a_bounded_gradient_near_zero_alpha(monkeypatch):
+    import cppn_maker.composite.compositor as compositor_module
+    from cppn_maker.effects.base import Space
+
+    leaf = torch.tensor([[[1e-7, 2e-7, 0.0, 1e-6], [0.2, 0.1, 0.05, 0.5]]], requires_grad=True)  # premultiplied
+    monkeypatch.setattr(compositor_module, "apply_stack", lambda rgba, fx, space, training=False: leaf * 1.0)
+    layer = SimpleNamespace(adjust=ColorAdjust())
+    space = Space(Region(-1, -1, 1, 1, 2, 1), Transform())
+    exact = compositor_module.effected(torch.zeros(1, 2, 4), layer, [], space)
+    out = compositor_module.effected(torch.zeros(1, 2, 4), layer, [], space, training=True)
+    assert torch.equal(out, exact)  # the values do not change
+    out[..., :3].sum().backward()
+    assert leaf.grad.abs().max() <= 1.01e3  # was 1 / a = 1e6, and rgb / a^2 = 2e5 at the faint pixel
+    assert leaf.grad[0, 1, 3].item() == pytest.approx(-(0.2 + 0.1 + 0.05) / 0.25)  # unchanged where alpha is not tiny
