@@ -7,7 +7,7 @@ import type { SettingSpec } from "../settings/spec";
 import { AnchorIcon, CategoryLegend } from "./bits";
 import { Block, Card } from "./Card";
 import { Choice } from "./Choice";
-import { HoverScope } from "./HoverScope";
+import { HelpBar, HoverScope } from "./HoverScope";
 import { Setting } from "./Setting";
 import { Button, Section } from "../components/controls";
 
@@ -51,6 +51,7 @@ export function Gallery() {
             </Section>
           ))}
         </HoverScope>
+        <HelpBar />
       </div>
     </div>
   );

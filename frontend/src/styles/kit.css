@@ -13,10 +13,11 @@
   min-height: 0;
 }
 
-/* Two lines of help, and under them one line of keys: how to use what is pointed at. */
+/* Two lines of help, and under them one line of keys: how to use what is pointed at. It sits under
+   the canvas (App) or under a panel (the gallery), always the same height, so nothing moves. */
 .help-bar {
   flex: none;
-  height: 62px;
+  height: var(--help-height);
   padding: 6px var(--s-3);
   overflow: hidden;
   border-top: 1px solid var(--c-line);

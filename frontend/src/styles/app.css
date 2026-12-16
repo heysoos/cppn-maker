@@ -56,10 +56,11 @@ select {
 .app {
   display: grid;
   grid-template-columns: var(--toolbar-width) minmax(0, 1fr) var(--panel-width);
-  grid-template-rows: 38px minmax(0, 1fr) 24px;
+  grid-template-rows: 38px minmax(0, 1fr) var(--help-height) 24px;
   grid-template-areas:
     "top top top"
     "tools stage side"
+    "help help side"
     "status status status";
   height: 100%;
 }
@@ -285,6 +286,12 @@ kbd {
   min-height: 0;
   background: var(--c-bench);
   border-left: 1px solid var(--c-line-soft);
+}
+
+/* Under the canvas and the tools, a full line wide; the side panel runs down beside it. */
+.app > .help-bar {
+  grid-area: help;
+  min-width: 0;
 }
 
 .statusbar {

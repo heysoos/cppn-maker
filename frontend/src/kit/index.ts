@@ -4,7 +4,7 @@ export { Button, IconButton, LockButton, NumberField, Section, Segmented, Slider
 export { Block, Card } from "./Card";
 export { Choice, type ChoiceItem } from "./Choice";
 export { HELP_DEFAULT, helpAttrs } from "./help";
-export { HoverScope } from "./HoverScope";
+export { HelpBar, HoverScope } from "./HoverScope";
 export { Setting } from "./Setting";
 export { AnchorIcon, CategoryLegend } from "./bits";
 export { Bars } from "./Bars";

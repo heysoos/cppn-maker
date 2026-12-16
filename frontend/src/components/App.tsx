@@ -1,4 +1,4 @@
-// The window: top bar, tools, canvas, layers and properties, status line.
+// The window: top bar, tools, canvas, layers and properties, the help bar under the canvas, status line.
 import { useEffect } from "react";
 import { useUi } from "../actions";
 import { onShortcut } from "../input/shortcuts";
@@ -10,7 +10,7 @@ import { CanvasSizeDialog, ConfirmDialog, ExportDialog, NewDocDialog, RecoveryDi
 import { BrushBar } from "./BrushBar";
 import { BrushIcon, FitIcon, HandIcon, MoveIcon, RotateIcon, ScaleIcon } from "./icons";
 import { LayersPanel } from "./LayersPanel";
-import { HoverScope } from "../kit/HoverScope";
+import { HelpBar, HoverScope } from "../kit/HoverScope";
 import { LayerTab } from "./LayerTab";
 import { NetworkTab } from "./NetworkTab";
 import { TopBar } from "./TopBar";
@@ -272,6 +272,7 @@ export function App() {
         <Splitter kind="layers" />
         <Properties />
       </aside>
+      <HelpBar />
       <StatusBar />
       {dialog === "new" && <NewDocDialog />}
       {dialog === "export" && <ExportDialog />}

@@ -25,7 +25,7 @@ type SliderProps = {
   lockKey?: string;
   /** Show the value while dragging but only send it on release (for edits that rebuild a network). */
   commitOnRelease?: boolean;
-  /** Shown in the panel's help bar while the mouse is over it (see kit/HoverScope). */
+  /** Shown in the help bar under the canvas while the mouse is over it (see kit/HoverScope). */
   help?: string;
   /** A new value starts the network again: the keys line says so. */
   restarts?: boolean;
