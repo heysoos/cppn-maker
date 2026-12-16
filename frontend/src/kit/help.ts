@@ -1,6 +1,8 @@
-// Help text lives on the element as data attributes; the nearest HoverScope shows it in its help
-// bar while the mouse is over it: one place to read, always the same place. Where no help bar is
-// in reach (the Layers panel, the top bar, the tools, dialogs) it is shown as a tooltip instead.
+// Help text lives on the element as data attributes. While the mouse is over an element inside a
+// HoverScope (the side panel's settings), the help bar under the canvas shows it: one place to
+// read, always the same place, a full line wide. Outside a HoverScope (the Layers panel, the top
+// bar, the tools, dialogs) it is shown as a tooltip instead.
+import { create } from "zustand";
 
 export const HELP_DEFAULT = "Point at anything to read what it does. Right-click resets a control.";
 
@@ -21,7 +23,23 @@ export function clickKeys({ reset, restarts }: { reset?: boolean; restarts?: boo
   return [reset && "Right-click resets", restarts && "⟲ starts the network again"].filter(Boolean).join(" · ");
 }
 
+export type Help = { name: string | null; text: string; keys: string | null } | null;
+
+/** What the help bar shows: set by the HoverScope under the mouse, null when none is. */
+export const useHelp = create<{ help: Help; show: (help: Help) => void }>((set) => ({
+  help: null,
+  show: (help) => set({ help }),
+}));
+
 type Pointed = { closest?: (selector: string) => Pointed | null; getAttribute?: (name: string) => string | null } | null;
+
+/** The help of what is pointed at: the nearest element with help, its name and keys if it has them. */
+export function pointedHelp(target: Pointed): Help {
+  const element = target?.closest?.("[data-help]");
+  const text = element?.getAttribute?.("data-help");
+  if (!element || text == null) return null;
+  return { name: element.getAttribute?.("data-help-name") ?? null, text, keys: element.getAttribute?.("data-help-keys") ?? null };
+}
 
 /** The help of what is pointed at, when no help bar will show it. */
 export function strayHelp<T extends Pointed>(target: T): { element: NonNullable<T>; text: string } | null {

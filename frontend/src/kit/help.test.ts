@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { helpAttrs, strayHelp } from "./help";
+import { helpAttrs, pointedHelp, strayHelp, useHelp } from "./help";
 
 /** A stand-in for an element: its attributes, and which selectors an ancestor (or itself) matches. */
 function el(attrs: Record<string, string>, inside: string[] = []) {
@@ -38,5 +38,29 @@ describe("the keys line", () => {
 
   it("follows the help in a tooltip", () => {
     expect(strayHelp(el({ "data-help": "How far.", "data-help-name": "Zoom", "data-help-keys": "Drag" }))?.text).toBe("Zoom. How far. (Drag)");
+  });
+});
+
+describe("the help bar under the canvas", () => {
+  it("reads the help of what is pointed at, with its name and keys", () => {
+    expect(pointedHelp(el({ "data-help": "How far.", "data-help-name": "Zoom", "data-help-keys": "Drag" }))).toEqual({ name: "Zoom", text: "How far.", keys: "Drag" });
+    expect(pointedHelp(el({ "data-help": "Add a CPPN layer" }))).toEqual({ name: null, text: "Add a CPPN layer", keys: null });
+  });
+
+  it("reads a control that has only keys", () => {
+    expect(pointedHelp(el({ "data-help": "", "data-help-keys": "Right-click resets" }))).toEqual({ name: null, text: "", keys: "Right-click resets" });
+  });
+
+  it("reads nothing where there is no help", () => {
+    expect(pointedHelp(el({}))).toBeNull();
+    expect(pointedHelp(null)).toBeNull();
+  });
+
+  it("is told by the panel what is pointed at, and goes back to the default when the mouse leaves", () => {
+    expect(useHelp.getState().help).toBeNull();
+    useHelp.getState().show({ name: "Zoom", text: "How far.", keys: "Drag" });
+    expect(useHelp.getState().help).toEqual({ name: "Zoom", text: "How far.", keys: "Drag" });
+    useHelp.getState().show(null);
+    expect(useHelp.getState().help).toBeNull();
   });
 });
