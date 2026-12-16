@@ -202,3 +202,13 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
 
 - Thumbnails: in-app only (Open Recent, open dialog), no Explorer shell extension.
 - Text layers: fonts installed on the system only, or bundled ones too.
+
+23. **A picture for every goal** (asked 16 December; MOCKUP FIRST, the user reviews it before
+    any code): each goal's settings show what it compares, target against now, live while
+    training.
+    - Detail: the radial spectrum, target and now, the Coarsest/Finest band shaded, per channel
+      when In colour; Falloff draws its 1/f^beta line.
+    - Style: the gap per VGG layer (fine grain to large forms), the target and current palettes.
+    - Pixels: per-channel histograms and an error map.
+    - Vignette: the radial profile. Weight anchor: the weight spread then and now, drift per layer.
+    - The engine sends the curves with the loss history (small: tens of numbers per goal).
