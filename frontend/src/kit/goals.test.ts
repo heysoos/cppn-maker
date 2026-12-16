@@ -53,6 +53,13 @@ describe("+ Goal: a source, then a method", () => {
     expect(OTHER_GOALS.map((g) => goalName(g.make()))).toEqual(OTHER_GOALS.map((g) => g.label));
   });
 
+  it("a vignette fades transparency on a layer that has it, otherwise brightness", () => {
+    const vignette = OTHER_GOALS[0];
+    expect(vignette.needs ?? []).not.toContain("alpha");
+    expect(vignette.make({ alpha: true }).channels).toBe("a");
+    expect(vignette.make({ alpha: false }).channels).toBe("rgb");
+  });
+
   it("anchors are what the Original source and Weight anchor make", () => {
     for (const m of methods) expect(describeObjective(goalItem("original", m).make()).anchor).toBe(true);
     expect(describeObjective(newObjective("anchor", null)).anchor).toBe(true);

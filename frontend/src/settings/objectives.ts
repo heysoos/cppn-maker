@@ -148,9 +148,10 @@ export type AddItem = {
   help: string;
   /** Asks for an image file first. */
   pick?: boolean;
-  /** Needs the style model, a layer with transparency, or another layer: the tab warns or holds it back. */
-  needs?: readonly ("style" | "alpha" | "other-layer")[];
-  make: (with_?: { asset?: string | null; layer?: string | null }) => Objective;
+  /** Needs the style model or another layer: the tab warns or holds it back. */
+  needs?: readonly ("style" | "other-layer")[];
+  /** `alpha`: the layer has transparency. */
+  make: (with_?: { asset?: string | null; layer?: string | null; alpha?: boolean }) => Objective;
 };
 
 // The + Goal menu asks two things: what to match (the source) and how (the method).
@@ -196,7 +197,7 @@ export function goalItem(source: GoalSource, method: GoalMethod): AddItem {
 
 /** Goals that match nothing: a shape for the transparency, and a brake on the network. */
 export const OTHER_GOALS: AddItem[] = [
-  { label: "Vignette", needs: ["alpha"], help: "Fade this layer out toward the edges of the canvas.", make: () => ({ ...newObjective("image", null, "vignette"), channels: "a" }) },
+  { label: "Vignette", help: "Fade toward the edges of the canvas: transparency on an RGBA layer, otherwise brightness. Any channels.", make: (w) => ({ ...newObjective("image", null, "vignette"), channels: w?.alpha ? "a" : "rgb" }) },
   { label: "Falloff", help: "Detail that thins out from coarse to fine like natural pictures (1/f noise): smooth or busy.", make: () => newObjective("spectral", null, "image") },
   { label: "Weight anchor", help: "Hold the network near its starting weights: the further they move, the more it costs.", make: () => ({ ...newObjective("anchor", null), weight: 10 }) },
 ];

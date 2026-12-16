@@ -342,6 +342,24 @@ def test_transparency_alone_can_be_trained_toward_a_vignette(session):
     assert last < 0.5 * first
 
 
+def test_a_vignette_trains_brightness_on_a_layer_without_transparency(session):
+    layer = session.doc.layers[0].id  # three outputs: no transparency
+    objectives = [{"id": "v", "kind": "image", "source": "vignette", "channels": "rgb", "size": 0.8, "softness": 0.6}]
+    picture, first, last = _trained_picture(session, layer, objectives)
+    light = picture[..., :3].mean(-1)
+    assert float(light[16:27, 24:40].mean()) > float(light[:5, :8].mean()) + 0.4  # light centre, dark corner
+    assert last < 0.5 * first
+
+
+def test_a_vignette_can_be_on_one_colour(session):
+    layer = session.doc.layers[0].id
+    objectives = [{"id": "v", "kind": "image", "source": "vignette", "channels": "r", "size": 0.8, "softness": 0.6}]
+    picture, first, last = _trained_picture(session, layer, objectives)
+    red = picture[..., 0]
+    assert float(red[16:27, 24:40].mean()) > float(red[:5, :8].mean()) + 0.3  # red follows the vignette
+    assert last < first
+
+
 def test_one_channel_can_be_trained_toward_another_layer(session):
     layer = session.doc.layers[0].id
     other = session.apply({"op": "add_cppn", "seed": 21, "preset": "tiny"})

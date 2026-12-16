@@ -777,7 +777,7 @@ function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange,
           {o.kind === "image" && o.source === "original" && <Original layerId={layerId} help="The picture this layer made before training. Unlike keeping its look, this holds every pixel in place." />}
           {o.kind === "image" && o.source === "vignette" && (
             <>
-              <div className="placement" {...helpAttrs("Vignette", "Light is where the layer stays, dark where it fades. The network learns the fade, so its edge follows the picture.")}>
+              <div className="placement" {...helpAttrs("Vignette", "Light is where the channels stay, dark where they fade. The network learns the fade, so its edge follows the picture.")}>
                 <VignettePreview size={o.size} softness={o.softness} />
               </div>
               <Setting spec={OBJECTIVE.size} value={o.size} onChange={(size, g) => onChange({ size }, g)} />
@@ -976,7 +976,6 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const chosen = selectedGoal(spec.objectives.map((o) => o.id), chosenId);
   const add = async (item: AddItem) => {
     if (item.needs?.includes("style") && !caps.style) notify("The style model (VGG19, 548 MB) will be downloaded the first time this objective runs.");
-    if (item.needs?.includes("alpha") && layer.net.output !== "rgba") notify("A fade needs transparency. Set this layer's output to RGBA in the Network tab first; that starts its network again.");
     let asset: string | null = null;
     if (item.pick) {
       const got = await chooseImage();
@@ -984,7 +983,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
       asset = got.id;
     }
     // the newest other layer first
-    const objective = item.make({ asset, layer: others[others.length - 1]?.id ?? null });
+    const objective = item.make({ asset, layer: others[others.length - 1]?.id ?? null, alpha: layer.net.output === "rgba" });
     setChosenId(objective.id);
     set({ objectives: [...spec.objectives, objective] });
   };
