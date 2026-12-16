@@ -6,7 +6,9 @@ tanh:  U = inp(inputs) + zin(z_scale * z); U = tanh(hidden_i(U)) ...; out = sigm
        (no activation between the input sum and the first hidden layer)
        spec.activations can name another activation per layer, the input sum being layer 0; the
        presets from the website use that (theirs is U = act0(input sum); U = act_i(hidden_i(U)))
-tanh + Fourier features: inputs go through proj, then amp * cos/sin(p * freq + phase), then inp
+tanh + Fourier features: "classic" sends inputs through proj, then amp * cos/sin(p * freq + phase),
+       then inp. The other modes are Tancik et al.'s: one set of waves B, then
+       inp(cat[cos(2 pi B v), sin(2 pi B v)]), with fourier_scale in cycles across SPAN.
 sine:  SIREN over cat[inputs, z_scale * z], sigmoid output
 
 All initial values are drawn on the CPU from torch.Generator(spec.seed) in a fixed order, so a
@@ -23,6 +25,15 @@ from torch import nn
 from ..document.model import CPPNLayer, NetworkSpec
 
 _OUT_CHANNELS = {"rgb": 3, "hsv": 3, "mono": 1, "rgba": 4}
+
+# How the Fourier waves are drawn. classic: the original product of two normals, cos and sin on
+# different waves (kept so old seeds look the same). gaussian: B ~ N(0, s^2) (Tancik et al.).
+# uniform: B in a box with the same spread. grid: along one input each, log-spaced from one cycle
+# to s (NeRF's positional encoding: plaids). octaves: every direction, radius log-uniform from
+# one cycle to s (multi-scale, like natural textures).
+FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")
+SPAN = 4.0  # the coordinates' span at the default reach (-2..2): the scale counts cycles across it
+WAVES_GAIN = 2.5  # inp's bound times sqrt(fourier_dim): first-layer sums of about unit size
 
 
 # Fixed constants for the parametrised ones: a Gabor ripple has about two cycles under its bell.
@@ -86,6 +97,7 @@ def shape_signature(spec: NetworkSpec) -> tuple:
         spec.fourier,
         spec.fourier_dim,
         spec.fourier_scale,
+        spec.fourier_mode,
         n_inputs(spec),
         spec.z_dim,
         out_channels(spec),
@@ -99,6 +111,7 @@ class CPPNNet(nn.Module):
         self.spec = spec  # read at forward time for z_scale and activations; NetRegistry keeps it current
         self.sine = spec.activation == "sine"
         self.fourier = spec.fourier and not self.sine
+        self.classic = spec.fourier_mode == "classic"
         self.first_omega0 = spec.first_omega0
         self.hidden_omega0 = spec.hidden_omega0
         n_in, c, w = n_inputs(spec), out_channels(spec), list(spec.widths)
@@ -106,7 +119,11 @@ class CPPNNet(nn.Module):
         if self.sine:
             self.first = nn.Linear(n_in + spec.z_dim, w[0])
         else:
-            if self.fourier:
+            if self.fourier and not self.classic:
+                p = spec.fourier_dim
+                self.waves = nn.Parameter(torch.empty(p, n_in))  # cycles per coordinate unit
+                self.inp = nn.Linear(2 * p, w[0], bias=False)
+            elif self.fourier:
                 p = spec.fourier_dim
                 self.proj = nn.Linear(n_in, p)
                 self.amp = nn.Parameter(torch.empty(2, p))
@@ -130,21 +147,49 @@ class CPPNNet(nn.Module):
             return torch.sigmoid(self.readout(h))
 
         if self.fourier:
-            p = self.proj(inputs)
-            feats = torch.cat(
-                [
-                    self.amp[0] * torch.cos(p * self.freq[0] + self.phase[0]),
-                    self.amp[1] * torch.sin(p * self.freq[1] + self.phase[1]),
-                ],
-                dim=-1,
-            )
-            u = self.inp(feats)
+            u = self.inp(self.features(inputs))
         else:
             u = self.inp(inputs)
         u = _ACTS[layer_activation(self.spec, 0)](u + self.zin(zs))
         for i, lin in enumerate(self.hidden):
             u = _ACTS[layer_activation(self.spec, i + 1)](lin(u))
         return torch.sigmoid(self.readout(u))
+
+
+    def features(self, inputs: torch.Tensor) -> torch.Tensor:
+        """The Fourier features of `inputs` (N, n_inputs): (N, 2 * fourier_dim), cosines first."""
+        if not self.classic:
+            p = 2 * math.pi * (inputs @ self.waves.T)
+            return torch.cat([torch.cos(p), torch.sin(p)], dim=-1)
+        p = self.proj(inputs)
+        return torch.cat(
+            [
+                self.amp[0] * torch.cos(p * self.freq[0] + self.phase[0]),
+                self.amp[1] * torch.sin(p * self.freq[1] + self.phase[1]),
+            ],
+            dim=-1,
+        )
+
+
+def _waves(t: torch.Tensor, mode: str, scale: float, g: torch.Generator) -> None:
+    """Draw the waves B (fourier_dim, n_inputs), in cycles per coordinate unit, for `mode`."""
+    p, n = t.shape
+    top = scale / SPAN
+    if mode == "gaussian":
+        t.copy_(torch.randn(t.shape, generator=g) * top)
+    elif mode == "uniform":
+        t.copy_((torch.rand(t.shape, generator=g) * 2 - 1) * top * math.sqrt(3))
+    elif mode == "grid":
+        per = -(-p // n)  # waves per input
+        sizes = torch.tensor([scale ** (k / max(1, per - 1)) / SPAN for k in range(per)])
+        t.zero_()
+        for j in range(p):
+            t[j, j % n] = sizes[j // n]
+    else:  # octaves
+        d = torch.randn(t.shape, generator=g)
+        d = d / d.norm(dim=1, keepdim=True).clamp_min(1e-12)
+        r = scale ** torch.rand(p, 1, generator=g) / SPAN
+        t.copy_(d * r)
 
 
 def _uniform(t: torch.Tensor, bound: float, g: torch.Generator) -> None:
@@ -171,7 +216,10 @@ def _init(net: CPPNNet, spec: NetworkSpec) -> None:
         _uniform(net.readout.bias, bound, g)
         return
 
-    if net.fourier:
+    if net.fourier and not net.classic:
+        _waves(net.waves, spec.fourier_mode, spec.fourier_scale, g)
+        _uniform(net.inp.weight, WAVES_GAIN / math.sqrt(spec.fourier_dim), g)
+    elif net.fourier:
         s = spec.fourier_scale
         _normal(net.proj.weight, s, g)
         _normal(net.proj.bias, s, g)

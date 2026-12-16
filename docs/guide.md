@@ -56,7 +56,7 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 - **Inputs**: up to eight formulas over `x y r a`, with thumbnails, and the **input scale** (how far the coordinates reach).
 - **Layers**: one width per layer and an activation for each, drawn as its curve: tanh, sin, cos, abs,
   sigmoid, gauss (a bell: soft blobs), Gabor (a ripple under a bell) and FINER (a wave that speeds up
-  away from 0: fine detail), or linear. Fourier features show example waves.
+  away from 0: fine detail), or linear. Fourier features show example waves. **Waves** picks how they are drawn: **Classic** (the original: mostly broad, a few very fine), or one set of waves with cos and sin of each, as in Tancik et al.: **Gauss** (every direction, around the scale), **Even** (spread evenly up to it), **Grid** (along each input: plaids) or **Octaves** (every direction, as many at each octave: natural texture). Outside Classic, **Feature scale** counts cycles across the canvas, and **First layer rate** (Train) sets how fast the waves themselves learn.
 - **Output** and **Latent**.
 
 ## Train

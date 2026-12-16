@@ -1,6 +1,9 @@
 // Types shared with the engine, and the binary frame codec. See docs/superpowers/plans/2026-12-13-app.md.
 import type { Tip } from "./render/tips";
 
+/** How a network's Fourier waves are drawn: see net/cppn.py. */
+export type FourierMode = "classic" | "gaussian" | "uniform" | "grid" | "octaves";
+
 export type Transform = { tx: number; ty: number; rotation: number; scale: number };
 /** [x, y, l, r, ml, mr]: a point, its handle lengths (fractions of the gap to each neighbour) and the slopes either side. */
 export type CurvePoint = [number, number, number, number, number, number];
@@ -25,6 +28,8 @@ export type NetworkSpec = {
   fourier: boolean;
   fourier_dim: number;
   fourier_scale: number;
+  /** How the waves are drawn (net/cppn.py); classic keeps old seeds as they were. */
+  fourier_mode: FourierMode;
   /** 1 to 8 expressions over x, y, r, a (see src/expr). */
   inputs: string[];
   normalize_inputs: boolean;

@@ -64,7 +64,7 @@ def learning_rate(spec, step: int, start_step: int) -> float:
     return lr
 
 
-SLOW = ("first.", "proj.", "amp", "freq", "phase", "inp.", "zin.")  # what feeds the first hidden layer
+SLOW = ("first.", "proj.", "amp", "freq", "phase", "waves", "inp.", "zin.")  # what feeds the first hidden layer
 
 
 def slow_parameters(net) -> list:

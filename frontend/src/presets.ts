@@ -16,6 +16,7 @@ export const PRESET_BASE = {
   fourier: false,
   fourier_dim: 128,
   fourier_scale: 3,
+  fourier_mode: "classic",
   inputs: ["x", "y", "r"],
   normalize_inputs: false,
   coord_scale: 2,

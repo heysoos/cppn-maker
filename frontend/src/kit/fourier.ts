@@ -1,7 +1,12 @@
-// Example Fourier features for the Network tab's picture. The engine projects the inputs with
-// weights drawn at the feature scale and then multiplies by a frequency drawn at the same scale,
-// so a wave's spatial frequency grows with scale². This draws look-alikes from the seed: the
-// same kind of waves, not the network's own weights.
+// Example Fourier features for the Network tab's picture. Classic: the engine projects the inputs
+// with weights drawn at the feature scale and then multiplies by a frequency drawn at the same
+// scale, so a wave's spatial frequency grows with scale². The other modes draw one set of waves,
+// cos and sin of each, with the scale in cycles across the canvas (net/cppn.py). This draws
+// look-alikes from the seed: the same kind of waves, not the network's own weights.
+
+import type { FourierMode } from "../protocol";
+export type { FourierMode };
+export const SPAN = 4; // the coordinates' span at the default reach: the scale counts cycles across it
 
 export type Wave = { kx: number; ky: number; phase: number; cos: boolean };
 
@@ -22,12 +27,50 @@ function normal(r: () => number) {
 }
 
 /** Up to `cap` of the `count` waves fed in at this scale, the same for the same seed. */
-export function fourierWaves(count: number, scale: number, seed: number, cap: number): Wave[] {
+export function fourierWaves(
+  count: number,
+  scale: number,
+  seed: number,
+  cap: number,
+  mode: FourierMode = "classic",
+): Wave[] {
   const r = rng(seed * 2654435761 + 17);
-  return Array.from({ length: Math.min(count, cap) }, (_, i) => {
-    const f = normal(r) * scale;
-    return { kx: normal(r) * scale * f, ky: normal(r) * scale * f, phase: normal(r), cos: i % 2 === 0 };
+  const n = Math.min(count, cap);
+  if (mode === "classic")
+    return Array.from({ length: n }, (_, i) => {
+      const f = normal(r) * scale;
+      return {
+        kx: normal(r) * scale * f,
+        ky: normal(r) * scale * f,
+        phase: normal(r),
+        cos: i % 2 === 0,
+      };
+    });
+  const top = (2 * Math.PI * scale) / SPAN; // radians per unit at `scale` cycles across
+  const pairs = Math.ceil(n / 2);
+  const per = Math.max(1, Math.ceil(count / 4)); // grid: waves per axis, as the engine spreads them
+  const ks = Array.from({ length: pairs }, (_, j): [number, number] => {
+    if (mode === "gaussian") return [normal(r) * top, normal(r) * top];
+    if (mode === "uniform")
+      return [
+        (r() * 2 - 1) * top * Math.sqrt(3),
+        (r() * 2 - 1) * top * Math.sqrt(3),
+      ];
+    if (mode === "grid") {
+      const k = Math.floor((j * per) / pairs);
+      const size = ((2 * Math.PI) / SPAN) * scale ** (k / Math.max(1, per - 1));
+      return j % 2 === 0 ? [size, 0] : [0, size];
+    }
+    const a = 2 * Math.PI * r();
+    const size = ((2 * Math.PI) / SPAN) * scale ** r();
+    return [Math.cos(a) * size, Math.sin(a) * size];
   });
+  return Array.from({ length: n }, (_, i) => ({
+    kx: ks[i >> 1][0],
+    ky: ks[i >> 1][1],
+    phase: 0,
+    cos: i % 2 === 0,
+  }));
 }
 
 /** The wave's value at a point, in -1..1. */

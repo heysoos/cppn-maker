@@ -43,6 +43,7 @@ NET_LABELS = {
     "fourier": "Fourier features",
     "fourier_dim": "Fourier size",
     "fourier_scale": "Fourier scale",
+    "fourier_mode": "Fourier waves",
     "inputs": "Inputs",
     "normalize_inputs": "Normalise inputs",
     "image_inputs": "Image inputs",

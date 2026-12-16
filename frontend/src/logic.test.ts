@@ -40,6 +40,7 @@ function cppn(id: string, extra: Partial<CPPNLayer> = {}): CPPNLayer {
       fourier: false,
       fourier_dim: 128,
       fourier_scale: 3,
+      fourier_mode: "classic",
       inputs: ["x", "y", "r"],
       normalize_inputs: false,
       image_inputs: [],

@@ -68,7 +68,7 @@ Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight
 | Command | Fields |
 |---|---|
 | `set_layer` | `id`, `props`: `name`, `visible`, `opacity`, `blend`, `target`, `clip`, `transform` {`tx`, `ty`, `rotation`, `scale`}, `adjust` {`exposure`, `contrast`, `saturation`, `hue`, `invert`, `curves`}. `curves` is set whole: {channel: {`exposure`, `contrast`, `levels`, `points`}} for channels `all` (levels and points only; it uses the exposure and contrast above), `r`, `g`, `b`, `a`; `levels` is [in black, grey, in white, out black, out white] (grey a gamma from 0.1 to 10, 1 unchanged), applied before the points; each point is [x, y, l, r, ml, mr] in 0..1 with x rising, slopes ml/mr either side and handle lengths l/r (0 a sharp corner). |
-| `set_net` | `id`, `props`: `widths`, `activation`, `activations`, `inputs`, `coord_scale`, `z_dim`, `z_scale`, `output`, `gradient`, `normalize_inputs`, `fourier`, `fourier_dim`, `fourier_scale`, `image_inputs` |
+| `set_net` | `id`, `props`: `widths`, `activation`, `activations`, `inputs`, `coord_scale`, `z_dim`, `z_scale`, `output`, `gradient`, `normalize_inputs`, `fourier`, `fourier_dim`, `fourier_scale`, `fourier_mode` (classic, gaussian, uniform, grid, octaves), `image_inputs` |
 | `reseed` | `id`, `seed` |
 | `set_z` | `id`, `z` (list of numbers, `z_dim` long) |
 | `add_cppn` | `preset?` (a shape preset), `seed?` |

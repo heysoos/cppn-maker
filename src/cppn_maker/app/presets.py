@@ -35,7 +35,7 @@ def _website_weights(name: str) -> dict[str, torch.Tensor] | None:
 # What a preset remembers. Not the seed (a preset is a recipe, not a picture) and not image
 # inputs (they point at images of one project).
 PRESET_FIELDS = (
-    "widths", "activation", "activations", "first_omega0", "hidden_omega0", "fourier", "fourier_dim", "fourier_scale",
+    "widths", "activation", "activations", "first_omega0", "hidden_omega0", "fourier", "fourier_dim", "fourier_scale", "fourier_mode",
     "inputs", "normalize_inputs", "coord_scale", "z_dim", "z_scale", "output", "gradient",
 )  # fmt: skip
 MAX_USER_PRESETS = 60

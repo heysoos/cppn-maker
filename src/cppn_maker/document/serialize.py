@@ -31,6 +31,7 @@ from .model import (
 SCHEMA_VERSION = 3
 
 ACTIVATIONS = ("tanh", "sine")
+FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")  # as in net/cppn.py
 LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid", "gauss", "gabor", "finer")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
 MASK_CHANNELS = ("alpha", "luma")
@@ -254,6 +255,8 @@ def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
         fail("fourier_dim must be a whole number of at least 1")
     if spec.fourier and (not _finite(spec.fourier_scale) or spec.fourier_scale <= 0):
         fail("fourier_scale must be a number greater than 0")
+    if spec.fourier_mode not in FOURIER_MODES:
+        fail(f"fourier_mode must be one of {FOURIER_MODES}, got {spec.fourier_mode!r}")
     if spec.activation == "sine" and (
         not _finite(spec.first_omega0, spec.hidden_omega0) or spec.first_omega0 <= 0 or spec.hidden_omega0 <= 0
     ):

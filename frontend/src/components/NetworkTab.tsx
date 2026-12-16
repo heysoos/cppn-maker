@@ -19,7 +19,7 @@ import { PresetGrid } from "./PresetGrid";
 import { NetDiagram } from "./NetDiagram";
 import { ActivationGlyph, defaultAct, nextAct, ShapeRows } from "./ShapeRows";
 import { Variations } from "./Variations";
-import { FourierPicture } from "../kit/FourierPicture";
+import { FourierPicture, WaveMix } from "../kit/FourierPicture";
 import { setFold } from "../kit/fold";
 import { sectionFor } from "../kit/netEdit";
 
@@ -185,9 +185,16 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
             <Setting spec={NETWORK.fourier} value={net.fourier} onChange={(fourier) => void restart({ fourier })} />
             {net.fourier && (
               <>
+                <Setting
+                  spec={NETWORK.fourier_mode}
+                  value={net.fourier_mode ?? "classic"}
+                  columns={5}
+                  options={NETWORK.fourier_mode.options.map((o) => ({ ...o, icon: <WaveMix mode={o.value} scale={net.fourier_scale} seed={net.seed} reach={net.coord_scale} /> }))}
+                  onChange={(fourier_mode) => void restart({ fourier_mode })}
+                />
                 <Setting spec={NETWORK.fourier_dim} value={net.fourier_dim} onChange={(v) => void restart({ fourier_dim: Math.max(1, Math.round(v)) })} />
                 <Setting spec={NETWORK.fourier_scale} value={net.fourier_scale} onChange={(fourier_scale) => void restart({ fourier_scale })} />
-                <FourierPicture count={net.fourier_dim} scale={net.fourier_scale} seed={net.seed} reach={net.coord_scale} />
+                <FourierPicture count={net.fourier_dim} scale={net.fourier_scale} seed={net.seed} reach={net.coord_scale} mode={net.fourier_mode ?? "classic"} />
               </>
             )}
           </>

@@ -95,6 +95,8 @@ class NetworkSpec:
     fourier: bool = False
     fourier_dim: int = 128
     fourier_scale: float = 3.0
+    # How the waves are drawn: "classic" | "gaussian" | "uniform" | "grid" | "octaves" (net/cppn.py)
+    fourier_mode: str = "classic"
     # What the network is fed: 1 to 8 expressions over x, y, r (radius) and a (angle); see net/expr.py.
     inputs: list[str] = field(default_factory=lambda: ["x", "y", "r"])
     normalize_inputs: bool = False  # map each expression to [-1, 1] over the unit square first

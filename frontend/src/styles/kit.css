@@ -611,6 +611,13 @@ svg [data-lit] {
   color: var(--c-ink-dim);
   border-radius: 2px;
 }
+.kit-fourier-mix {
+  display: block;
+  width: 48px;
+  height: 20px;
+  color: var(--c-ink-dim);
+  border-radius: 2px;
+}
 .kit-fourier-note {
   margin-top: 2px;
   font-size: 10px;
