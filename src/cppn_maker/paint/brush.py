@@ -65,26 +65,31 @@ def _coverage(shape: tuple[int, int], points, radius: float, feather: float, dev
     return (window, tips.stamp_coverage(*shape, points, radius, tip, flow, seed, device, window).cpu().numpy()) if window else None
 
 
-def paint_grey(grey: np.ndarray, points, radius: float, feather: float, opacity: float, value: float, device="cpu", tip=None, flow: float = 1.0, seed: int = 0) -> np.ndarray:
-    """A copy of an (H, W) uint8 raster with the stroke painted toward `value` (0 to 1)."""
+def paint_grey(grey: np.ndarray, points, radius: float, feather: float, opacity: float, value: float, device="cpu", tip=None, flow: float = 1.0, seed: int = 0, clip=None) -> np.ndarray:
+    """A copy of an (H, W) uint8 raster with the stroke painted toward `value` (0 to 1).
+    `clip` (H, W), from 0 to 1, keeps the stroke inside a selection."""
     out = grey.copy()
     hit = _coverage(grey.shape, points, radius, feather, device, tip, flow, seed)
     if hit is None:
         return out
     (x0, y0, x1, y1), cov = hit
     cov = cov * opacity
+    if clip is not None:
+        cov = cov * clip[y0:y1, x0:x1]
     part = out[y0:y1, x0:x1].astype(np.float32) / 255.0
     out[y0:y1, x0:x1] = np.round((part + (value - part) * cov) * 255.0).astype(np.uint8)
     return out
 
 
-def paint_rgba(rgba: np.ndarray, points, radius: float, feather: float, opacity: float, colour, erase: bool, device="cpu", tip=None, flow: float = 1.0, seed: int = 0) -> np.ndarray:
+def paint_rgba(rgba: np.ndarray, points, radius: float, feather: float, opacity: float, colour, erase: bool, device="cpu", tip=None, flow: float = 1.0, seed: int = 0, clip=None) -> np.ndarray:
     """A copy of an (H, W, 4) uint8 straight-alpha raster with the stroke painted in, or erased from it."""
     out = rgba.copy()
     hit = _coverage(rgba.shape[:2], points, radius, feather, device, tip, flow, seed)
     if hit is None:
         return out
     (x0, y0, x1, y1), cov = hit
+    if clip is not None:
+        cov = cov * clip[y0:y1, x0:x1]
     a = (cov * opacity)[..., None]
     part = out[y0:y1, x0:x1].astype(np.float32) / 255.0
     rgb, alpha = part[..., :3], part[..., 3:4]

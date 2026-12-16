@@ -25,7 +25,7 @@ from PIL import Image
 
 from ..assets.sample import image_extent
 from ..assets.store import AssetStore, decode_image
-from ..color import parse_hex
+from ..color import parse_hex, parse_hex_alpha
 from ..device import limit_memory, release
 from ..composite.adjust import apply_adjust
 from ..composite.compositor import thumbnail
@@ -54,7 +54,7 @@ from . import events
 from .presets import PresetStore
 from ..project.file import load_project, save_project
 from ..net.coords import canvas_region, compose, inverse, pixel_size, region_grid, to_layer_space
-from ..paint import brush, tips
+from ..paint import brush, selection as marquee, tips
 from ..render.layer import MAX_MASK_DEPTH, RenderContext, build_inputs, render_layer, render_mask, to_rgba
 
 UNDO_DEPTH = 200
@@ -853,6 +853,7 @@ class Session:
         if len(points) == 0 or not all(math.isfinite(v) for v in (size, feather, opacity, float(points.abs().max()))) or size <= 0:
             raise CommandError("a brush stroke needs points and a size")
         opacity, erase = min(1.0, max(0.0, opacity)), bool(cmd.get("erase"))
+        chosen = self._selection(cmd)
         assets, aspect = self.ctx.assets, doc.canvas.width_px / doc.canvas.height_px
         tip, flow, seed = None, 1.0, 0
         if cmd.get("tip") is not None:  # stamped dabs of a tip; without one, the original line brush
@@ -904,7 +905,9 @@ class Session:
                 layer.asset = assets.add_array(rgba)
                 pixels, radius = to_pixels(points, layer.asset, layer.transform)
             colour = parse_hex(cmd.get("colour") or "#ffffff")
-            layer.asset = assets.add_array(brush.paint_rgba(rgba, pixels, radius, feather, opacity, colour, erase, self.device, tip, flow, seed))
+            h, w = rgba.shape[:2]
+            clip = marquee.coverage(chosen, w, h, aspect, (layer.transform,), self.device) if chosen else None
+            layer.asset = assets.add_array(brush.paint_rgba(rgba, pixels, radius, feather, opacity, colour, erase, self.device, tip, flow, seed, clip))
             return ("Erase" if erase else "Paint"), None, {}
 
         mask = layer.mask
@@ -934,8 +937,97 @@ class Session:
             grey = assets.image(mask.asset)[..., 0]
             if grey.dtype != np.uint8:
                 grey = (grey.astype(np.float32) / np.iinfo(grey.dtype).max * 255.0).round().astype(np.uint8)
-        mask.asset = assets.add_array(brush.paint_grey(grey, pixels, radius, feather, opacity, 0.0 if erase else 1.0, self.device, tip, flow, seed))
+        clip = marquee.coverage(chosen, grey.shape[1], grey.shape[0], aspect, own(mask), self.device) if chosen else None
+        mask.asset = assets.add_array(brush.paint_grey(grey, pixels, radius, feather, opacity, 0.0 if erase else 1.0, self.device, tip, flow, seed, clip))
         return "Paint mask", None, {}
+
+    def _selection(self, cmd) -> dict | None:
+        try:
+            return marquee.parse_selection(cmd.get("selection"))
+        except marquee.SelectionError as e:
+            raise CommandError(str(e)) from None
+
+    def _layer_pixels(self, doc, layer) -> np.ndarray:
+        """A layer of pixels' raster (uint8 RGBA), first redrawn to cover the canvas if the layer was
+        moved, so a fill or a clear reaches everywhere it might be asked to."""
+        if not (isinstance(layer, ImageLayer) and layer.paint):
+            raise CommandError(f"{layer.name} is a live layer: Rasterize it first, or fill a new layer above")
+        assets, aspect = self.ctx.assets, doc.canvas.width_px / doc.canvas.height_px
+        if layer.transform != Transform():
+            width, height = brush.blank_size(aspect)
+            with torch.no_grad():
+                shown = render_layer(layer, doc.canvas, canvas_region(doc.canvas, width, height), self.ctx)
+            if layer.mask is not None and layer.mask.linked:
+                layer.mask.transform = compose(layer.transform, layer.mask.transform)  # the mask stays where it is
+            layer.transform = Transform()
+            layer.asset = assets.add_array((shown.clamp(0, 1) * 255.0).round().to(torch.uint8).cpu().numpy())
+        rgba = assets.image(layer.asset)
+        if rgba.dtype != np.uint8:
+            rgba = (rgba.astype(np.float32) / np.iinfo(rgba.dtype).max * 255.0).round().astype(np.uint8)
+        return rgba
+
+    def _mask_pixels(self, doc, layer) -> tuple[np.ndarray, tuple]:
+        """The layer's mask as a grey raster covering the canvas (made, or redrawn as it looks, when
+        it is missing, read from a layer, inverted or moved), and the transforms it sits under."""
+        assets, aspect = self.ctx.assets, doc.canvas.width_px / doc.canvas.height_px
+        mask = layer.mask
+        own = lambda m: (layer.transform, m.transform) if m.linked else (m.transform,)  # noqa: E731
+        if mask is not None and not mask.layer and not mask.invert and not assets.has_alpha(mask.asset):
+            world = compose(layer.transform, mask.transform) if mask.linked else mask.transform
+            if world == Transform() and assets.size(mask.asset) == brush.blank_size(aspect):
+                grey = assets.image(mask.asset)[..., 0]
+                if grey.dtype != np.uint8:
+                    grey = (grey.astype(np.float32) / np.iinfo(grey.dtype).max * 255.0).round().astype(np.uint8)
+                return grey, own(mask)
+        width, height = brush.blank_size(aspect)
+        if mask is None:
+            grey, linked, fill = np.full((height, width), 255, np.uint8), True, 1.0
+        else:
+            with torch.no_grad():
+                shown = render_mask(layer, doc.canvas, canvas_region(doc.canvas, width, height), self.ctx)
+            grey, linked, fill = (shown.clamp(0, 1) * 255.0).round().to(torch.uint8).cpu().numpy(), mask.linked, mask.fill
+        placed = inverse(layer.transform) if linked else Transform()
+        layer.mask = Mask(asset=assets.add_array(grey), transform=placed, channel="luma", linked=linked, fill=fill)
+        return grey, own(layer.mask)
+
+    def _op_fill(self, doc, cmd):
+        """Fill a layer's pixels, or its mask, with a colour or a gradient: all of it, or a selection."""
+        layer, chosen, on = _find(doc, cmd["id"]), self._selection(cmd), cmd.get("on", "layer")
+        try:
+            fill = {"gradient": marquee.parse_gradient(cmd["gradient"])} if cmd.get("gradient") is not None else {"colour": parse_hex_alpha(cmd.get("colour") or "#ffffff")}
+            opacity = min(1.0, max(0.0, float(cmd.get("opacity", 1.0))))
+        except (ValueError, TypeError) as e:
+            raise CommandError(f"a fill: {e}") from None
+        aspect = doc.canvas.width_px / doc.canvas.height_px
+        if on == "mask":
+            grey, transforms = self._mask_pixels(doc, layer)
+            h, w = grey.shape
+            colours = marquee.fill_colours(fill, w, h, aspect, transforms, self.device)
+            cover = marquee.coverage(chosen, w, h, aspect, transforms, self.device)
+            layer.mask.asset = self.ctx.assets.add_array(marquee.fill_grey(grey, colours, cover, opacity))
+            return "Fill mask", None, {}
+        rgba = self._layer_pixels(doc, layer)
+        h, w = rgba.shape[:2]
+        colours = marquee.fill_colours(fill, w, h, aspect, (layer.transform,), self.device)
+        cover = marquee.coverage(chosen, w, h, aspect, (layer.transform,), self.device)
+        layer.asset = self.ctx.assets.add_array(marquee.fill_rgba(rgba, colours, cover, opacity))
+        return "Fill", None, {}
+
+    def _op_clear(self, doc, cmd):
+        """Delete inside a selection: clears a layer's pixels, or hides that part of its mask."""
+        layer, chosen, on = _find(doc, cmd["id"]), self._selection(cmd), cmd.get("on", "layer")
+        if chosen is None:
+            raise CommandError("clearing needs a selection")
+        aspect = doc.canvas.width_px / doc.canvas.height_px
+        if on == "mask":
+            grey, transforms = self._mask_pixels(doc, layer)
+            cover = marquee.coverage(chosen, grey.shape[1], grey.shape[0], aspect, transforms, self.device)
+            layer.mask.asset = self.ctx.assets.add_array(marquee.clear_grey(grey, cover))
+            return "Clear mask", None, {}
+        rgba = self._layer_pixels(doc, layer)
+        cover = marquee.coverage(chosen, rgba.shape[1], rgba.shape[0], aspect, (layer.transform,), self.device)
+        layer.asset = self.ctx.assets.add_array(marquee.clear_rgba(rgba, cover))
+        return "Clear", None, {}
 
     def _op_add_cppn(self, doc, cmd):
         preset = cmd.get("preset", "default")
