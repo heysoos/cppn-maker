@@ -499,7 +499,10 @@ class Engine:
                 }
             )
             # seed candidates need their own throwaway weights; z candidates reuse the layer's
-            scratch = RenderContext(s.ctx.device, s.ctx.assets, NetRegistry(s.ctx.device), s.ctx.chunk_px)
+            # Image inputs made from a layer read the document's pictures, as drawn on the canvas.
+            scratch = RenderContext(
+                s.ctx.device, s.ctx.assets, NetRegistry(s.ctx.device), s.ctx.chunk_px, s.ctx.find_layer, s.ctx.picture_key, s.ctx.pictures
+            )
             try:
                 for index, candidate in enumerate(candidates):
                     if candidate is None:

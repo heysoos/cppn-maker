@@ -182,7 +182,9 @@ class Session:
         self.workdir = Path(workdir)
         self.home = Path(home)
         self._projects_opened = 0
-        self.ctx = RenderContext(self.device, AssetStore(self.workdir / "assets"), NetRegistry(self.device), find_layer=self.find_layer)
+        self.ctx = RenderContext(
+            self.device, AssetStore(self.workdir / "assets"), NetRegistry(self.device), find_layer=self.find_layer, picture_key=self.picture_key
+        )
         self.presets = PresetStore(self.home)
         self.doc = Document(Canvas(3000, 2000, 300.0), [new_cppn_layer("Layer 1", self._seed(seed))])
         self._clipboard: list[_Copied] = []  # outlives undo, and opening another project
@@ -247,9 +249,22 @@ class Session:
             parts += [self.state_key(source), dataclasses.asdict(source.adjust), below]
         return _digest(parts)
 
-    def state_key(self, layer: Layer) -> str:
-        """The layer's current render key, as reported in state()."""
-        return render_key(layer, self._weights_version.get(layer.id, 0), self.doc.canvas)
+    def state_key(self, layer: Layer, depth: int = 0) -> str:
+        """The layer's current render key, as reported in state(). A network reading other layers'
+        pictures through its image inputs redraws when they change."""
+        key = render_key(layer, self._weights_version.get(layer.id, 0), self.doc.canvas)
+        if not isinstance(layer, CPPNLayer) or depth >= MAX_MASK_DEPTH:
+            return key
+        sources = [i.layer for i in layer.net.image_inputs if i.layer]
+        if not sources:
+            return key
+        return _digest([key, [self.picture_key(self.find_layer(s), depth + 1) for s in sources]])
+
+    def picture_key(self, layer: Layer | None, depth: int = 0) -> str | None:
+        """Changes exactly when the layer's picture as it looks (colour settings and mask) would."""
+        if layer is None:
+            return None
+        return _digest([self.state_key(layer, depth), dataclasses.asdict(layer.adjust), self.mask_key(layer, depth)])
 
     def new_history(self) -> None:
         """Forget undo/redo and mark the document clean."""
@@ -1193,7 +1208,9 @@ class Session:
         except DocumentError as e:
             raise CommandError(str(e)) from e
         self.doc = doc
-        self.ctx = RenderContext(self.device, self.ctx.assets, NetRegistry(self.device), self.ctx.chunk_px, find_layer=self.find_layer)
+        self.ctx = RenderContext(
+            self.device, self.ctx.assets, NetRegistry(self.device), self.ctx.chunk_px, find_layer=self.find_layer, picture_key=self.picture_key
+        )
         self.path = None
         self._weights_version.clear()
         self.new_history()
@@ -1206,7 +1223,7 @@ class Session:
         self._projects_opened += 1
         doc, nets, assets = load_project(Path(path), self.device, self.workdir / f"project-{self._projects_opened}")
         self.doc = doc
-        self.ctx = RenderContext(self.device, assets, nets, self.ctx.chunk_px, find_layer=self.find_layer)
+        self.ctx = RenderContext(self.device, assets, nets, self.ctx.chunk_px, find_layer=self.find_layer, picture_key=self.picture_key)
         self._read_events()
         self._adopt_painted(doc)
         # fill layers are no longer a kind: an older project's become layers of pixels

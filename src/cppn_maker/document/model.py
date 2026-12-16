@@ -83,8 +83,12 @@ class Mask:
 
 @dataclass
 class ImageInputSpec:
-    asset: str
+    asset: str  # an imported image; empty when `layer` is set
     gain: float = 1.0
+    # A layer's id: the input is that layer's picture as it looks (colour settings and its mask
+    # applied), live like a mask made from a layer. Never the layer reading it.
+    layer: str = ""
+    channels: str = "grey"  # "grey" (one input) | "rgb" (three) | "rgba" (four)
 
 
 @dataclass

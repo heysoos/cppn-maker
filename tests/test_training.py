@@ -581,3 +581,15 @@ def test_fading_out_around_the_target_is_trained_everywhere(session):
     for bad in ({"outside": "fade", "feather": -0.1}, {"outside": "fade", "edge": 3}, {"outside": "blur"}):
         with pytest.raises(CommandError):
             session.apply({"op": "set_train", "id": layer, "props": {"objectives": [{**objective, **bad}]}})
+
+
+def test_a_network_reading_another_layer_through_an_image_input_trains(session):
+    layer = session.doc.layers[0].id
+    paint = session.apply({"op": "add_paint"})
+    session.apply({"op": "fill", "id": paint, "on": "layer", "colour": "#ff8000"})
+    session.apply({"op": "set_net", "id": layer, "props": {"image_inputs": [{"asset": "", "layer": paint, "channels": "rgba"}]}})
+    session.train_start(layer)
+    for _ in range(10):
+        session.train_run(0.02)
+    assert session.trainer.step >= 10 and session.trainer.last["total"] == session.trainer.last["total"]  # finite
+    session.train_stop()

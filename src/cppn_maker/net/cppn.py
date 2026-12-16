@@ -74,8 +74,11 @@ def layer_activation(spec: NetworkSpec, index: int) -> str:
     return "none" if index == 0 else "tanh"
 
 
+IMAGE_CHANNELS = {"grey": 1, "rgb": 3, "rgba": 4}
+
+
 def n_inputs(spec: NetworkSpec) -> int:
-    return len(spec.inputs) + len(spec.image_inputs)
+    return len(spec.inputs) + sum(IMAGE_CHANNELS.get(i.channels, 1) for i in spec.image_inputs)
 
 
 def out_channels(spec: NetworkSpec) -> int:

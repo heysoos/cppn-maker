@@ -35,6 +35,7 @@ FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")  # as in n
 LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid", "gauss", "gabor", "finer")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
 MASK_CHANNELS = ("alpha", "luma", "r", "g", "b")
+IMAGE_INPUT_CHANNELS = ("grey", "rgb", "rgba")
 OBJECTIVE_KINDS = ("image", "style", "spectral", "text", "anchor")
 OBJECTIVE_SOURCES = {
     "image": ("image", "layers", "layer", "original", "vignette"),
@@ -168,7 +169,7 @@ def referenced_assets(doc: Document) -> set[str]:
         if isinstance(layer, ImageLayer):
             ids.add(layer.asset)
         elif isinstance(layer, CPPNLayer):
-            ids.update(i.asset for i in layer.net.image_inputs)
+            ids.update(i.asset for i in layer.net.image_inputs if not i.layer)
             if layer.train is not None:
                 ids.update(o.asset for o in layer.train.objectives if o.asset)
     return ids
@@ -263,6 +264,11 @@ def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
         fail("omega values must be numbers greater than 0")
     if any(not _finite(i.gain) for i in spec.image_inputs):
         fail("image input gains must be finite numbers")
+    for i in spec.image_inputs:
+        if i.channels not in IMAGE_INPUT_CHANNELS:
+            fail(f"an image input's channels must be one of {IMAGE_INPUT_CHANNELS}, got {i.channels!r}")
+        if not i.layer and not i.asset:
+            fail("an image input needs an image or a layer to be made from")
     if not isinstance(spec.activations, list) or any(a not in LAYER_ACTIVATIONS for a in spec.activations):
         fail(f"each layer's activation must be one of {LAYER_ACTIVATIONS}")
     if len(spec.activations) > MAX_DEPTH:
@@ -420,17 +426,29 @@ def validate_net(spec: NetworkSpec, z: list[float]) -> None:
     _validate_net(spec, z, fail)
 
 
-def _validate_mask_sources(doc: Document) -> None:
-    """A mask may read another layer, or its own layer, but never back round to itself through others."""
-    source = {l.id: l.mask.layer for l in doc.layers if l.mask is not None and l.mask.layer and l.mask.layer != l.id}
+def _validate_sources(doc: Document) -> None:
+    """A mask may read another layer, or its own layer, and a network's image inputs may read other
+    layers, but no layer may read back round to itself through others."""
     names = {l.id: l.name for l in doc.layers}
-    for start in source:
-        at, path = start, {start}
-        while at in source:
-            at = source[at]
-            if at in path:
-                raise DocumentError(f"layer {names[start]!r}: masks would read each other in a loop")
-            path.add(at)
+    reads: dict[str, set[str]] = {l.id: set() for l in doc.layers}
+    for l in doc.layers:
+        if l.mask is not None and l.mask.layer and l.mask.layer != l.id:
+            reads[l.id].add(l.mask.layer)
+        if isinstance(l, CPPNLayer):
+            for i in l.net.image_inputs:
+                if i.layer == l.id:
+                    raise DocumentError(f"layer {l.name!r}: an image input cannot read its own layer")
+                if i.layer:
+                    reads[l.id].add(i.layer)
+
+    def visit(at: str, path: set[str], start: str) -> None:
+        for nxt in reads.get(at, ()):
+            if nxt in path:
+                raise DocumentError(f"layer {names[start]!r}: layers would read each other in a loop")
+            visit(nxt, path | {nxt}, start)
+
+    for start in reads:
+        visit(start, {start}, start)
 
 
 def validate(doc: Document) -> None:
@@ -444,7 +462,7 @@ def validate(doc: Document) -> None:
             parse_hex(doc.canvas.background)
         except ValueError as e:
             raise DocumentError(f"canvas background {e}") from e
-    _validate_mask_sources(doc)
+    _validate_sources(doc)
 
     seen: set[str] = set()
     for layer in doc.layers:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 
@@ -12,12 +12,13 @@ from ..assets.store import AssetStore
 from ..color import parse_hex, parse_hex_alpha
 from ..document.model import Canvas, CPPNLayer, FillLayer, ImageLayer, Layer, NetworkSpec
 from ..net import expr
-from ..net.coords import Region, pixel_size, region_grid, to_layer_space
+from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import NetRegistry
 
 MIN_CHUNK_PX = 4096
 RGB = ("r", "g", "b")
 MAX_MASK_DEPTH = 8  # masks reading masks reading masks: loops are refused, this bounds long chains
+PICTURE_PX = 768  # the long side of a layer's picture when an image input reads it
 
 
 @dataclass
@@ -28,6 +29,10 @@ class RenderContext:
     chunk_px: int = 262144  # pixels evaluated per network call; bounds VRAM
     # Finds a layer of the document by id, for masks made from another layer; None: no document.
     find_layer: Callable[[str], Layer | None] | None = None
+    # Changes exactly when a layer's picture as it looks would; image inputs made from a layer keep
+    # that picture until it does. None: kept while the layer object stays the same.
+    picture_key: Callable[[Layer], str | None] | None = None
+    pictures: dict = field(default_factory=dict)  # layer id -> (key, (H, W, 4) picture)
 
 
 def layer_finder(layers: list[Layer]) -> Callable[[str], Layer | None]:
@@ -54,14 +59,61 @@ def build_inputs(spec: NetworkSpec, lxy: torch.Tensor, ctx: RenderContext, canva
         cols.append(value)
 
     for image_input in spec.image_inputs:
+        cols.extend(image_input.gain * c for c in _image_columns(image_input, lxy, ctx, canvas_aspect, px_size))
+
+    return torch.stack(cols, dim=1)
+
+
+def _image_columns(image_input, lxy: torch.Tensor, ctx: RenderContext, canvas_aspect: float, px_size: float) -> list[torch.Tensor]:
+    """One image input at layer-space points (N, 2): its columns, before gain, centred near 0."""
+    channels = image_input.channels
+    if image_input.layer:
+        picture = _layer_picture(image_input.layer, canvas_aspect, ctx)
+        if picture is None:  # the layer is gone
+            return [torch.zeros_like(lxy[:, 0])] * (1 if channels == "grey" else 3 if channels == "rgb" else 4)
+        grid = torch.stack([lxy[:, 0] / canvas_aspect, lxy[:, 1]], dim=1).reshape(1, -1, 1, 2).to(picture.dtype)
+        sampled = torch.nn.functional.grid_sample(picture.permute(2, 0, 1).unsqueeze(0), grid, align_corners=False)
+        sampled = sampled[0, :, :, 0].T  # (N, 4)
+        alpha = sampled[:, 3]
+        rgb = [(sampled[:, c] - 0.5) * alpha for c in range(3)]
+        grey = (sampled[:, :3].mean(dim=1) - 0.5) * alpha
+    else:
         # Images are placed in unscaled layer space, like image layers, so they line up with the canvas.
         sampled = sample_image(ctx.assets, image_input.asset, lxy.unsqueeze(0), canvas_aspect, px_size)[0]
         hx, hy = image_extent(*ctx.assets.size(image_input.asset), canvas_aspect)
         inside = (lxy[:, 0].abs() <= hx) & (lxy[:, 1].abs() <= hy)
-        grey = sampled[:, :3].mean(dim=1) - ctx.assets.mean_grey(image_input.asset)
-        cols.append(image_input.gain * grey * inside)
+        mean = ctx.assets.mean_grey(image_input.asset)
+        alpha = sampled[:, 3]
+        rgb = [(sampled[:, c] - mean) * inside for c in range(3)]
+        grey = (sampled[:, :3].mean(dim=1) - mean) * inside
+    if channels == "grey":
+        return [grey]
+    return rgb + ([alpha - 0.5] if channels == "rgba" else [])
 
-    return torch.stack(cols, dim=1)
+
+def _layer_picture(layer_id: str, aspect: float, ctx: RenderContext) -> torch.Tensor | None:
+    """A layer's picture as it looks over the whole canvas, (H, W, 4), straight alpha: colour
+    settings applied, alpha times its mask. None when there is no such layer."""
+    from ..composite.adjust import adjust_alpha, apply_adjust
+
+    source = ctx.find_layer(layer_id) if ctx.find_layer is not None else None
+    if source is None:
+        return None
+    key = (ctx.picture_key(source) if ctx.picture_key is not None else id(source), aspect)
+    hit = ctx.pictures.get(layer_id)
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    w, h = (PICTURE_PX, max(1, round(PICTURE_PX / aspect))) if aspect >= 1 else (max(1, round(PICTURE_PX * aspect)), PICTURE_PX)
+    canvas = Canvas(w, h)
+    region = canvas_region(canvas)
+    rgba = render_layer(source, canvas, region, ctx)
+    alpha = adjust_alpha(rgba[..., 3], source.adjust)
+    mask = render_mask(source, canvas, region, ctx)
+    if mask is not None:
+        alpha = alpha * mask
+    picture = torch.cat([apply_adjust(rgba[..., :3], source.adjust), alpha.unsqueeze(-1)], dim=-1)
+    ctx.pictures[layer_id] = (key, picture)
+    return picture
 
 
 def _hsv_to_rgb(hsv: torch.Tensor) -> torch.Tensor:
