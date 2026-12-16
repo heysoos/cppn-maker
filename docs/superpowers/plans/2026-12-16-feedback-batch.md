@@ -164,6 +164,25 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
     the side panel moves to the wide strip along the bottom of the canvas, where it has room for a
     full line. The panel gets that height back.
 
+18. **Training tricks from the research** (`docs/superpowers/research/2026-12-16-init-and-training.md`,
+    section 3; no mockups needed, settings folded away):
+    - Learning-rate warmup (50-200 steps, skipped when carrying on) and cosine decay to Stop after,
+      or decay on a plateau when there is no limit.
+    - Real gradient clipping (`clip_grad_norm_`); today's "grad_norm" rescales each tensor to unit
+      size, which is not clipping. Keep it, named for what it does.
+    - Per-group learning rates: Fourier features and the first layer slower than the rest.
+    - Later: averaged weights (EMA) for previews, L1/Charbonnier and multi-scale losses.
+19. **Fourier features as in Tancik et al.** (same report, section 2): today each frequency is a
+    product of two random normals (the scale acts squared), cos and sin use different frequencies,
+    and everything trains at full rate. Add modes beside "classic" (which stays, so old seeds look
+    the same): one shared B, sampled gaussian / uniform / log-spaced / log-radius, the scale read
+    as cycles across the canvas, trainable off / slow / full; then coarse-to-fine annealing.
+20. **More activations** (same report): gauss, Gabor (WIRE), FINER, and a multiplicative-filter
+    mode. Cheap to add, new looks. Sine mode note: coordinates span +-2, so the first omega0 acts
+    as about 60; consider a default of 15.
+    Item 16's init choices take the report's section 1 (a gain x bias-spread pad, a tails slider,
+    sparsity, and "classic" as the default that keeps old seeds).
+
 ## 3. Decisions for the user
 
 - Thumbnails: in-app only (Open Recent, open dialog), no Explorer shell extension.
