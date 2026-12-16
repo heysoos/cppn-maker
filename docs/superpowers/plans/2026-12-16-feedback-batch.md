@@ -101,6 +101,20 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
    - The mask keeps its own transform; the engine and the GL compositor read the same source,
      and export matches the canvas. Old saves load as image masks.
    - Open: whether a layer used as a mask is still drawn itself (likely: its own eye decides).
+9. **Patches: the whole canvas, and drawn patches** (asked 16 December)
+   - Checked: in Patches sampling every step already trains on the even grid over the whole
+     canvas, and the close-ups count the same as it (`trainer.py`, 50/50). There is no switch for
+     it. Add **Whole canvas** (on by default); with it off, only the patches count.
+   - **Drawn patches**: a yellow **+** in the patches strip starts drawing a patch on the canvas.
+     It can be any shape (a freehand outline, closed when the pointer is let go), any size. It is
+     trained every step alongside the random patches, sampled at the patch size; inside its
+     bounding box, only the pixels inside the shape count. Its points are batched like any patch.
+   - Drawn patches show in the strip with the random ones and are outlined on the canvas while the
+     Train tab is open; each has its own remove button, and **Clear** removes them all.
+   - Stored in the training settings in document coordinates, so they stay put when the layer
+     moves. One undo step per patch drawn or removed. Old saves load with none.
+   - Tests: a drawn patch is in every step's batch; pixels outside its shape do not count; with
+     Whole canvas off the even grid is not compared.
 
 ## 3. Decisions for the user
 
