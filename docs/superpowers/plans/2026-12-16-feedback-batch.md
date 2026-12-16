@@ -188,6 +188,16 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
     brightness): a plain black-and-white vignette, or one on R, G or B. It no longer needs RGBA.
     (Renamed 16 December: "Edge fade" is Vignette, "Hold net" is Weight anchor.)
 
+22. **Style and Detail explained, with the settings they need** (asked 16 December):
+    - Help says how each works and when to use it: Style matches texture and colour statistics
+      (VGG19 Gram matrices), not layout; Detail matches how much fine and coarse detail there is
+      (the radially averaged power spectrum), not where.
+    - Style: a texture **Scale** (how big the reference's texture is on the canvas) and a
+      **Colour** amount (how much colour statistics count beside texture).
+    - Detail: a **frequency range** (coarsest and finest detail that counts), **Colour** (compare
+      each channel, not only brightness).
+    - **Falloff** gets its own entry in + Goal (it was three clicks deep as Image > Detail).
+
 ## 3. Decisions for the user
 
 - Thumbnails: in-app only (Open Recent, open dialog), no Explorer shell extension.
