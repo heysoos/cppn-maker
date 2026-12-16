@@ -27,7 +27,7 @@ cppn-maker = "cppn_maker.cli:main"
 cppn-maker-app = "cppn_maker.app.main:main_gui"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8", "httpx>=0.27", "moderngl>=5.10"]
 
 # Windows and Linux get PyTorch built for NVIDIA cards (it falls back to the CPU without one);
 # Macs get the standard build from PyPI.
