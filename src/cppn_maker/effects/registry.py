@@ -1,0 +1,106 @@
+"""Finds the effect folders and applies a stack of effects to a layer's pixels."""
+
+from __future__ import annotations
+
+import importlib
+import math
+import warnings
+from dataclasses import asdict
+from functools import lru_cache
+from pathlib import Path
+from types import ModuleType
+
+import torch
+
+from .base import GLSL_PRELUDE, Space, reach_of, resolve
+
+_DIR = Path(__file__).parent
+
+
+@lru_cache(maxsize=1)
+def effects() -> dict[str, ModuleType]:
+    """Every effect module by kind. The folder name is the kind."""
+    found: dict[str, ModuleType] = {}
+    for d in sorted(_DIR.iterdir()):
+        if d.is_dir() and (d / "effect.py").exists():
+            mod = importlib.import_module(f"{__package__}.{d.name}.effect")
+            if mod.SPEC.kind != d.name:
+                raise ValueError(f"effect folder {d.name!r} declares kind {mod.SPEC.kind!r}")
+            found[d.name] = mod
+    return found
+
+
+def split_passes(src: str) -> list[str]:
+    """Split a .glsl file on //@pass; each pass gets the prelude in front."""
+    parts = [s.strip() for s in src.split("//@pass")]
+    return [GLSL_PRELUDE + "\n" + s + "\n" for s in parts if s]
+
+
+def folder_of(kind: str) -> Path:
+    return _DIR / kind
+
+
+def apply_stack(rgba: torch.Tensor, effects_list, space: Space, training: bool = False) -> torch.Tensor:
+    """Apply the enabled effects in order. In training, "skip" effects are left out and "soft" ones soft."""
+    known = effects()
+    warned: set[str] = set()
+    for e in effects_list:
+        if not e.enabled:
+            continue
+        mod = known.get(e.kind)
+        if mod is None:
+            if e.kind not in warned:
+                warned.add(e.kind)
+                warnings.warn(f"unknown effect kind {e.kind!r}, skipped", stacklevel=2)
+            continue
+        soft = False
+        if training:
+            if mod.SPEC.training == "skip":
+                continue
+            soft = mod.SPEC.training == "soft"
+        rgba = mod.apply(rgba, resolve(mod.SPEC, e.params, space), soft)
+    return rgba
+
+
+def stack_reach(effects_list) -> float:
+    """The summed reach (canvas units) of the enabled effects; inf if any reads anywhere."""
+    known = effects()
+    total = 0.0
+    for e in effects_list:
+        mod = known.get(e.kind)
+        if not e.enabled or mod is None:
+            continue
+        params = {p.name: e.params.get(p.name, p.default) for p in mod.SPEC.params}
+        total += reach_of(mod.REACH, params)
+    return total if not math.isnan(total) else math.inf
+
+
+def catalogue() -> list[dict]:
+    """What the UI needs to know about every effect."""
+    out = []
+    for kind, mod in effects().items():
+        s, d = mod.SPEC, folder_of(kind)
+        params = []
+        for p in s.params:
+            q = asdict(p)
+            q["choices"] = list(p.choices)
+            q["default"] = list(p.default) if isinstance(p.default, tuple) else p.default
+            params.append(q)
+        out.append(
+            {
+                "kind": kind,
+                "label": s.label,
+                "group": s.group,
+                "help": s.help,
+                "training": s.training,
+                "training_note": s.training_note,
+                "local": s.local,
+                "picture": s.picture,
+                "reach": mod.REACH,
+                "params": params,
+                "passes": split_passes((d / "effect.glsl").read_text(encoding="utf-8")),
+                "icon": (d / "icon.svg").read_text(encoding="utf-8"),
+                "example": (d / "example.py").exists(),
+            }
+        )
+    return out
