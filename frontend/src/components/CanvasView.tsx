@@ -11,8 +11,9 @@ import { fitView, plan, RequestLedger, wantedRegion, type View } from "../render
 import { PendingStrokes } from "../render/strokes";
 import { placeGroup, type GroupMove } from "../multi";
 import { contentExtent, cursorFor, grabAt, handles, layerBox, scalePivot, type Box } from "../transformBox";
-import { newGestureId, paints, selectedLayer, selectedLayers, useApp, type Brush } from "../state/store";
+import { marks, newGestureId, paints, selectedLayer, selectedLayers, useApp, type Brush } from "../state/store";
 import { strokeCommand } from "../state/brush";
+import { fillCommand, selectionFromDrag, tracePath, type Selection } from "../state/selection";
 import { Stamper, type Box as TipBox } from "../render/tips";
 import { brushTarget } from "../layers/kinds";
 
@@ -56,7 +57,7 @@ function currentView(): View {
 }
 
 /** A brush stroke being drawn, in document coordinates; `stamper` stamps its dabs in canvas pixels. */
-type Stroke = { brush: Brush; tool: "brush" | "eraser"; on: "mask" | "layer"; id: string; seed: number; points: [number, number][]; last: [number, number]; stamper: Stamper };
+type Stroke = { brush: Brush; tool: "brush" | "eraser"; on: "mask" | "layer"; id: string; seed: number; points: [number, number][]; last: [number, number]; stamper: Stamper; selection: Selection | null };
 
 /** Copy part of a stroke's coverage into the canvas the compositor reads it from (grey, in the red channel). */
 function showCoverage(canvas: HTMLCanvasElement, stamper: Stamper, box: TipBox): void {
@@ -75,7 +76,7 @@ function showCoverage(canvas: HTMLCanvasElement, stamper: Stamper, box: TipBox):
   canvas.getContext("2d")!.putImageData(image, box.x0, box.y0);
 }
 
-function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: Layer | null, paint: { hover: [number, number] | null; brush: Brush | null }, show: { origin: boolean; box: Box | null }): void {
+function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: Layer | null, paint: { hover: [number, number] | null; brush: Brush | null }, show: { origin: boolean; box: Box | null; selection: Selection | null; line: [[number, number], [number, number]] | null }): void {
   const ctx = canvas.getContext("2d")!;
   const dpr = view.dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -138,6 +139,37 @@ function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: 
     }
   }
 
+  if (show.selection) {
+    // the selection: a dashed outline, dark and light so it shows on any picture
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    tracePath(ctx, show.selection, toScreen);
+    ctx.strokeStyle = cssVar("--c-well");
+    ctx.stroke();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = cssVar("--c-ink");
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  if (show.line) {
+    // a gradient being dragged out: from its first colour to its second
+    const [[ax, ay], [bx, by]] = show.line.map(([x, y]) => toScreen(x, y));
+    ctx.strokeStyle = cssVar("--c-accent");
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+    ctx.fillStyle = cssVar("--c-well");
+    for (const [x, y] of [[ax, ay], [bx, by]]) {
+      ctx.beginPath();
+      ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
   if (selected && !brush && show.origin) {
     // the layer's origin: the point it rotates and scales about
     const [ox, oy] = toScreen(selected.transform.tx, selected.transform.ty);
@@ -183,11 +215,26 @@ export function CanvasView() {
       const view = currentView();
       return [(view.width / 2 + (px - view.cx) * view.zoom) * view.dpr, (view.height / 2 + (py - view.cy) * view.zoom) * view.dpr];
     };
+    /** Black out what a stroke covers outside the selection, in a box of the stroke canvas. */
+    const clipToSelection = (box: TipBox, selection: Selection) => {
+      const ctx = strokeCanvas.getContext("2d")!;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+      ctx.clip();
+      ctx.beginPath();
+      ctx.rect(0, 0, strokeCanvas.width, strokeCanvas.height);
+      tracePath(ctx, selection, toDevice);
+      ctx.fillStyle = "black"; // theme-ok: coverage, not a UI colour
+      ctx.fill("evenodd");
+      ctx.restore();
+    };
     /** Show the dabs stamped since last time. */
     const showFresh = () => {
       const fresh = stroke?.stamper.takeFresh();
       if (!stroke || !fresh) return;
       showCoverage(strokeCanvas, stroke.stamper, fresh);
+      if (stroke.selection) clipToSelection(fresh, stroke.selection);
       if (compositor.stroke) compositor.stroke.dirty = true;
       invalidate();
     };
@@ -210,6 +257,8 @@ export function CanvasView() {
       return true;
     };
     let hover: [number, number] | null = null;
+    // a marquee or fill drag in progress: where it started and where it is
+    let draft: { tool: "marquee" | "fill"; from: [number, number]; to: [number, number] } | null = null;
     let strokeTimer = 0;
     let frameHandle = 0;
     let pumpTimer = 0;
@@ -237,7 +286,9 @@ export function CanvasView() {
       const transforming = state.transforming && !!layer && !brush;
       const box = transforming ? boxFor(layer!, state.doc.canvas.width_px / state.doc.canvas.height_px, invalidate) : null;
       // in transform mode the box turns about its own centre, so the origin is not shown
-      drawOverlay(overlay, state.doc, view, layer, { hover, brush }, { origin: !transforming && (state.tool === "rotate" || state.tool === "scale"), box });
+      const marquee = draft?.tool === "marquee" ? selectionFromDrag(draft.from, draft.to, state.marqueeShape, shiftHeld, altHeld) : null;
+      const line = draft?.tool === "fill" && state.fill.mode !== "colour" ? ([draft.from, draft.to] as [[number, number], [number, number]]) : null;
+      drawOverlay(overlay, state.doc, view, layer, { hover, brush }, { origin: !transforming && (state.tool === "rotate" || state.tool === "scale"), box, selection: draft?.tool === "marquee" ? marquee : state.selection, line });
     };
 
     // Ask the engine for whatever is missing, but only once drags and zooms have gone quiet.
@@ -303,7 +354,7 @@ export function CanvasView() {
 
     const unsubscribe = useApp.subscribe((state, previous) => {
       if (state.tool !== previous.tool || state.brush !== previous.brush || state.maskView !== previous.maskView || state.maskOverlay !== previous.maskOverlay || state.selectedId !== previous.selectedId || state.solo !== previous.solo || state.transforming !== previous.transforming) {
-        wrap.style.cursor = paints(state.tool) ? "crosshair" : "";
+        wrap.style.cursor = paints(state.tool) || state.tool === "marquee" || state.tool === "fill" ? "crosshair" : "";
         invalidate();
       }
       if (state.doc && state.needsFit && state.viewSize.width > 0) {
@@ -334,7 +385,9 @@ export function CanvasView() {
       return [viewport.cx + (event.clientX - rect.left - rect.width / 2) / viewport.zoom, viewport.cy + (event.clientY - rect.top - rect.height / 2) / viewport.zoom];
     };
 
-    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush"; startX: number; startY: number; start: any; gesture: string; id?: string; starts?: { id: string; transform: Layer["transform"] }[]; middle?: boolean; moved?: boolean; box?: Box; handle?: number } = null;
+    let shiftHeld = false;
+    let altHeld = false;
+    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush" | "marquee" | "fill"; startX: number; startY: number; start: any; gesture: string; id?: string; starts?: { id: string; transform: Layer["transform"] }[]; middle?: boolean; moved?: boolean; box?: Box; handle?: number } = null;
     let spaceHeld = false;
 
     const onPointerDown = (event: PointerEvent) => {
@@ -347,10 +400,18 @@ export function CanvasView() {
       event.preventDefault();
       if (panning || !layer) {
         drag = { kind: "pan", startX: event.clientX, startY: event.clientY, start: { ...state.viewport }, gesture: "", middle: event.button === 1, moved: false };
-      } else if (paints(state.tool) && brushTarget(layer, state.brush.on) === "locked") {
+      } else if (state.tool === "marquee") {
+        const at = toDoc(event);
+        draft = { tool: "marquee", from: at, to: at };
+        drag = { kind: "marquee", startX: at[0], startY: at[1], start: null, gesture: "" };
+      } else if (marks(state.tool) && brushTarget(layer, state.brush.on) === "locked") {
         // a live layer has no pixels to paint until it is rasterized: the brush bar offers that
         state.notify(`${layer.name} is a live layer: Rasterize it, or add a layer above to paint on.`, "info");
         return;
+      } else if (state.tool === "fill") {
+        const at = toDoc(event);
+        draft = { tool: "fill", from: at, to: at };
+        drag = { kind: "fill", startX: at[0], startY: at[1], start: null, gesture: "", id: layer.id };
       } else if (paints(state.tool)) {
         const [x, y] = toDoc(event);
         window.clearTimeout(strokeTimer);
@@ -369,7 +430,7 @@ export function CanvasView() {
         const brush = state.brush;
         const seed = Math.floor(Math.random() * 2 ** 31);
         const stamper = new Stamper(strokeCanvas.width, strokeCanvas.height, Math.max(0.5, (brush.size / 2) * view.zoom * view.dpr), brush, brush.flow, seed, toDevice(x, y));
-        stroke = { brush, tool: state.tool, on, id: layer.id, seed, points: [[x, y]], last: [x, y], stamper };
+        stroke = { brush, tool: state.tool, on, id: layer.id, seed, points: [[x, y]], last: [x, y], stamper, selection: state.selection };
         const erase = strokeCommand(brush, state.tool, on, layer.id, [], seed).erase;
         const hex = brush.colour.replace("#", "");
         compositor.stroke = {
@@ -414,6 +475,12 @@ export function CanvasView() {
         }
       }
       if (!drag) return;
+      if (draft && (drag.kind === "marquee" || drag.kind === "fill")) {
+        draft.to = toDoc(event);
+        [shiftHeld, altHeld] = [event.shiftKey, event.altKey];
+        invalidate();
+        return;
+      }
       if (drag.kind === "brush") {
         if (!stroke) return;
         stroke.last = hover!;
@@ -469,7 +536,7 @@ export function CanvasView() {
         }
         s.stamper.finish();
         showFresh();
-        useApp.getState().sendCmd(strokeCommand(s.brush, s.tool, s.on, s.id, s.points, s.seed) as Command);
+        useApp.getState().sendCmd({ ...strokeCommand(s.brush, s.tool, s.on, s.id, s.points, s.seed), ...(s.selection ? { selection: s.selection } : {}) } as Command);
         // the stroke joins the ones waiting for the engine, and stays on screen until its version arrives
         const b = s.stamper.box;
         const rect = { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 };
@@ -486,6 +553,24 @@ export function CanvasView() {
         stroke = null;
         compositor.stroke = null;
         strokeTimer = window.setTimeout(dropPending, 30000); // a last resort: a slow render ahead of the mask can take seconds
+        invalidate();
+      }
+      if (draft) {
+        const state = useApp.getState();
+        const to = toDoc(event);
+        if (draft.tool === "marquee") {
+          // a click with no drag deselects
+          state.setSelection(selectionFromDrag(draft.from, to, state.marqueeShape, event.shiftKey, event.altKey));
+        } else if (drag.id) {
+          const layer = state.doc?.layers.find((l) => l.id === drag!.id);
+          if (layer) {
+            const on = brushTarget(layer, state.brush.on) === "layer" ? "layer" : "mask";
+            const [hide, show] = ["#000000", "#ffffff"]; // theme-ok: a mask's black and white
+            const [first, second] = on === "mask" ? (state.brush.erase ? [hide, show] : [show, hide]) : [state.brush.colour, state.brush.background];
+            state.sendCmd(fillCommand(layer.id, on, state.fill, first, second, draft.from, to, state.selection) as Command);
+          }
+        }
+        draft = null;
         invalidate();
       }
       if (drag.kind === "pan" && drag.middle && !drag.moved) useApp.getState().requestFit(); // a middle click, not a drag

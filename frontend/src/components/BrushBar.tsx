@@ -3,7 +3,8 @@
 // tip folded away). On a mask: the mask bar (hide or reveal, a few tips, size, hardness, opacity, and
 // how the mask is shown). A live layer (CPPN, fill, an imported image) has no pixels until it is
 // rasterized: the bar offers that instead.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import type { Layer } from "../protocol";
 import { rasterize } from "../actions";
 import { brushTarget } from "../layers/kinds";
 import { DEFAULT_BRUSH, pickTip, SIZE_RANGE, type Brush } from "../state/brush";
@@ -89,7 +90,7 @@ function TipTiles({ names, brush, setBrush }: { names: TipName[]; brush: Brush; 
 }
 
 /** The two paint colours, the front one painted with; X swaps them. */
-function Colours({ brush, setBrush }: { brush: Brush; setBrush: (patch: Partial<Brush>) => void }) {
+export function Colours({ brush, setBrush, help = "The colour the brush paints." }: { brush: Brush; setBrush: (patch: Partial<Brush>) => void; help?: string }) {
   const swatch = (which: "colour" | "background", name: string, help: string) => (
     <label
       className={`colour-swatch colour-${which}`}
@@ -106,9 +107,49 @@ function Colours({ brush, setBrush }: { brush: Brush; setBrush: (patch: Partial<
   return (
     <div className="colour-pair">
       {swatch("background", "Background colour", "The second colour, ready to swap in.")}
-      {swatch("colour", "Colour", "The colour the brush paints.")}
+      {swatch("colour", "Colour", help)}
       <button type="button" className="colour-swap" aria-label="Swap colours" onClick={() => setBrush({ colour: brush.background, background: brush.colour })} {...helpAttrs("Swap colours", "Swaps the two colours.", "X")}>
         ⇄
+      </button>
+    </div>
+  );
+}
+
+/** Whether the tool works on the layer's own pixels or on its mask. */
+export function PixelsOrMask({ brush, setBrush }: { brush: Brush; setBrush: (patch: Partial<Brush>) => void }) {
+  return (
+    <Segmented
+      value={brush.on}
+      options={[
+        { value: "layer", label: "Pixels" },
+        { value: "mask", label: "Mask" },
+      ]}
+      onChange={(next) => setBrush({ on: next, erase: next === "mask" })}
+    />
+  );
+}
+
+/** A live layer has no pixels until it is rasterized: the bar offers that, or a layer above. */
+export function LockedBar({ layer, pick }: { layer: Layer; pick: ReactNode }) {
+  const sendCmd = useApp((s) => s.sendCmd);
+  const setBrush = useApp((s) => s.setBrush);
+  return (
+    <div className="brush-bar">
+      {pick}
+      <span className="brush-what">{layer.name} is live: its pixels come from its settings.</span>
+      <button type="button" className="button" onClick={() => rasterize(layer.id)} {...helpAttrs("Rasterize", "Turns this layer into pixels you can paint, looking the same. Its settings go; undo brings them back.")}>
+        Rasterize
+      </button>
+      <button
+        type="button"
+        className="button"
+        onClick={() => {
+          sendCmd({ op: "add_paint", above: layer.id });
+          setBrush({ on: "layer", erase: false });
+        }}
+        {...helpAttrs("+ Layer above", "Paints on a new empty layer above this one, which stays as it is.")}
+      >
+        + Layer above
       </button>
     </div>
   );
@@ -118,7 +159,6 @@ export function BrushBar() {
   const tool = useApp((s) => s.tool);
   const brush = useApp((s) => s.brush);
   const setBrush = useApp((s) => s.setBrush);
-  const sendCmd = useApp((s) => s.sendCmd);
   const layer = useApp(selectedLayer);
   const maskView = useApp((s) => s.maskView);
   const setMaskView = useApp((s) => s.setMaskView);
@@ -135,38 +175,8 @@ export function BrushBar() {
   }
   const target = brushTarget(layer, brush.on);
   const on = target === "layer" ? "layer" : "mask";
-  const pick = (
-    <Segmented
-      value={brush.on}
-      options={[
-        { value: "layer", label: "Pixels" },
-        { value: "mask", label: "Mask" },
-      ]}
-      onChange={(next) => setBrush({ on: next, erase: next === "mask" })}
-    />
-  );
-  if (target === "locked") {
-    return (
-      <div className="brush-bar">
-        {pick}
-        <span className="brush-what">{layer.name} is live: its pixels come from its settings.</span>
-        <button type="button" className="button" onClick={() => rasterize(layer.id)} {...helpAttrs("Rasterize", "Turns this layer into pixels you can paint, looking the same. Its settings go; undo brings them back.")}>
-          Rasterize
-        </button>
-        <button
-          type="button"
-          className="button"
-          onClick={() => {
-            sendCmd({ op: "add_paint", above: layer.id });
-            setBrush({ on: "layer", erase: false });
-          }}
-          {...helpAttrs("+ Layer above", "Paints on a new empty layer above this one, which stays as it is.")}
-        >
-          + Layer above
-        </button>
-      </div>
-    );
-  }
+  const pick = <PixelsOrMask brush={brush} setBrush={setBrush} />;
+  if (target === "locked") return <LockedBar layer={layer} pick={pick} />;
   const size = <Slider label="Size" value={brush.size} min={SIZE_RANGE[0]} max={SIZE_RANGE[1]} log displayScale={50} digits={1} suffix="%" resetTo={DEFAULT_BRUSH.size} help="The brush's width, as a share of the canvas height." onChange={(v) => setBrush({ size: v })} />;
   const hardness = <Slider label="Hardness" value={brush.hardness} min={0} max={1} displayScale={100} digits={0} suffix="%" resetTo={TIP_PRESETS[brush.tipName].tip.hardness} help="How much of the tip is solid before it fades to its edge." onChange={(v) => setBrush({ hardness: v })} />;
   const opacity = <Slider label="Opacity" value={brush.opacity} min={0.01} max={1} displayScale={100} digits={0} suffix="%" resetTo={1} help="The most a stroke covers, however often it goes over a place." onChange={(v) => setBrush({ opacity: v })} />;

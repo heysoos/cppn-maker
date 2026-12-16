@@ -49,6 +49,8 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 - On pixels the brush paints the front of its two colours; X swaps them. The eraser removes pixels.
 - On a mask the bar is shorter: **Hide** or **Reveal** (X swaps), four tips, Size, Hardness, Opacity, and how the mask is shown (**Overlay**, **Result**, **Mask**). The eraser hides.
 - While you draw, the canvas shows the stroke dab for dab as the engine paints it.
+- The **marquee** (M) selects a **Rectangle** or an **Ellipse**: Shift makes it square, Alt draws it from the centre. The brush, the eraser and fill stay inside it; Delete empties it. A click, Ctrl+D or Esc deselects.
+- **Fill** (G) works on pixels or a mask like the brush. **Colour**: a click fills all of the layer, or the selection, with the front colour. **Linear** and **Radial**: drag a line and the front colour fades into the second along it, or around its start. On a mask it fills with Hide or Reveal.
 
 ## Network
 
@@ -82,6 +84,8 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 | S | scale |
 | B | brush: `[` `]` size, Shift+`[` `]` hardness, 0-9 opacity (0 is 100%), X swaps the colours (on a mask, hide and reveal) |
 | E | eraser: the same keys; removes pixels, on a mask hides |
+| M | marquee: Shift square, Alt from the centre; Ctrl+D or Esc deselects; Delete empties the selection |
+| G | fill: click fills, drag lays a gradient; X swaps the colours |
 | H or Space | pan |
 | Wheel; Ctrl+0 or middle click | zoom; fit |
 | Ctrl+T | transform box: drag a corner to scale (Alt: about the centre), the inside to move, outside it to turn (Shift: 15° steps). Enter or Esc leaves. |

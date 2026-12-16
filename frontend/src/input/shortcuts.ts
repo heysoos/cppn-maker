@@ -5,7 +5,7 @@ import { brushKey, type Brush } from "../state/brush";
 import { newGestureId, paints, selectedLayer, useApp, type AppState, type Tool } from "../state/store";
 import { describe, isTextEntry, keepsArrowKeys } from "./keys";
 
-const TOOLS: Record<string, Tool> = { v: "move", r: "rotate", s: "scale", h: "hand", b: "brush", e: "eraser" };
+const TOOLS: Record<string, Tool> = { v: "move", r: "rotate", s: "scale", h: "hand", b: "brush", e: "eraser", m: "marquee", g: "fill" };
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const NUDGE_GROUP_MS = 600;
 
@@ -16,6 +16,15 @@ let nudge = { gesture: "", at: 0 };
 function onMask(state: AppState): boolean {
   const layer = selectedLayer(state);
   return !!layer && brushTarget(layer, state.brush.on) === "mask";
+}
+
+/** Delete with a selection: empty it on the selected layer, its pixels or its mask as the brush is set. */
+function clearSelection(state: AppState): void {
+  const layer = selectedLayer(state);
+  if (!layer || !state.selection) return;
+  const target = brushTarget(layer, state.brush.on);
+  if (target === "locked") state.notify(`${layer.name} is a live layer: Rasterize it to clear part of it.`, "info");
+  else state.sendCmd({ op: "clear", id: layer.id, on: target, selection: state.selection });
 }
 
 export function onShortcut(event: KeyboardEvent): void {
@@ -34,16 +43,20 @@ export function onShortcut(event: KeyboardEvent): void {
   else if (mod && key === "o") void openProject();
   else if (mod && key === "n") void newProject();
   else if (mod && key === "e") ui.open("export");
+  else if (mod && key === "d" && state.selection) state.setSelection(null);
   else if (mod && key === "d") duplicateSelected();
   else if (mod && key === "t") state.setTransforming(!state.transforming);
   else if (!mod && state.transforming && key === "Escape") state.cancelTransform();
   else if (!mod && state.transforming && key === "Enter") state.setTransforming(false);
+  else if (!mod && key === "Escape" && state.selection) state.setSelection(null);
   else if (!mod && key === "Escape" && state.solo.length) state.setSolo([]);
   else if (mod && key === "c") copySelected();
   else if (mod && key === "v") pasteLayers();
   else if (mod && key === "0") state.requestFit();
+  else if (!mod && (key === "Delete" || key === "Backspace") && state.selection) clearSelection(state);
   else if (!mod && (key === "Delete" || key === "Backspace")) deleteSelected();
   else if (!mod && TOOLS[key]) state.setTool(TOOLS[key]);
+  else if (!mod && state.tool === "fill" && key === "x") state.setBrush(onMask(state) ? { erase: !state.brush.erase } : { colour: state.brush.background, background: state.brush.colour });
   else if (!mod && paints(state.tool) && (change = brushKey(state.brush, key, event.shiftKey, onMask(state), state.tool))) state.setBrush(change);
   else if (!mod && ARROWS[key] && !(focused && keepsArrowKeys(focused))) {
     const now = Date.now();

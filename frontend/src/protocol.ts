@@ -1,5 +1,6 @@
 // Types shared with the engine, and the binary frame codec. See docs/superpowers/plans/2026-12-13-app.md.
 import type { Tip } from "./render/tips";
+import type { Gradient, Selection } from "./state/selection";
 
 /** How a network's Fourier waves are drawn: see net/cppn.py. */
 export type FourierMode = "classic" | "gaussian" | "uniform" | "grid" | "octaves";
@@ -265,7 +266,10 @@ export type Command =
   | { op: "set_z"; id: string; z: number[] }
   | { op: "add_paint"; above?: string }
   // with `tip`, dabs of that tip (`flow` per dab, `seed` for its random parts); without, the original line brush (`feather`)
-  | { op: "paint"; id: string; on: "mask" | "layer"; points: [number, number][]; size: number; feather?: number; opacity: number; erase: boolean; colour?: string; tip?: Tip; flow?: number; seed?: number }
+  | { op: "paint"; id: string; on: "mask" | "layer"; points: [number, number][]; size: number; feather?: number; opacity: number; erase: boolean; colour?: string; tip?: Tip; flow?: number; seed?: number; selection?: Selection }
+  // fill all of a layer, or a selection, with a colour or a gradient; clear empties a selection
+  | { op: "fill"; id: string; on: "mask" | "layer"; colour?: string; gradient?: Gradient; opacity?: number; selection?: Selection }
+  | { op: "clear"; id: string; on: "mask" | "layer"; selection: Selection }
   | { op: "apply_preset"; id: string; name: string; props: Partial<Omit<NetworkSpec, "seed">>; z?: number[] }
   | { op: "set_mask"; id: string; mask: (Partial<Mask> & ({ asset: string } | { layer: string })) | null }
   | { op: "set_mask_props"; id: string; props: Partial<Omit<Mask, "transform">> & { transform?: Partial<Transform> } }

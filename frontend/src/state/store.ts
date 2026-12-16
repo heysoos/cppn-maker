@@ -7,14 +7,17 @@ import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, RecentProjec
 import { applyLocal } from "./applyCmd";
 import { brushOnPick } from "../layers/kinds";
 import { DEFAULT_BRUSH, type Brush } from "./brush";
+import { DEFAULT_FILL, type FillSettings, type Selection, type SelectionShape } from "./selection";
 
 /** The properties panel's tabs for a CPPN layer. */
 export type PanelTab = "network" | "train" | "layer";
 
-export type Tool = "move" | "rotate" | "scale" | "hand" | "brush" | "eraser";
+export type Tool = "move" | "rotate" | "scale" | "hand" | "brush" | "eraser" | "marquee" | "fill";
 export type { Brush };
 /** The brush and the eraser: the tools that paint. */
 export const paints = (tool: Tool): tool is "brush" | "eraser" => tool === "brush" || tool === "eraser";
+/** The tools that change a layer's pixels or its mask: the brush, the eraser and fill. */
+export const marks = (tool: Tool): boolean => paints(tool) || tool === "fill";
 export type Viewport = { cx: number; cy: number; zoom: number };
 export type ExportState = { stage: "image" | "layers"; done: number; total: number } | null;
 export type EngineStatus = { device: string; gpuName: string; vramUsed: number; vramTotal: number; lastRenderMs: number; version: string };
@@ -91,6 +94,13 @@ export type AppState = {
   setTool: (tool: Tool) => void;
   brush: Brush;
   setBrush: (patch: Partial<Brush>) => void;
+  /** The marquee's selection, in document coordinates: painting, filling and clearing stay inside it. */
+  selection: Selection | null;
+  setSelection: (selection: Selection | null) => void;
+  marqueeShape: SelectionShape;
+  setMarqueeShape: (shape: SelectionShape) => void;
+  fill: FillSettings;
+  setFill: (patch: Partial<FillSettings>) => void;
   /** The layer whose mask is shown on the canvas in place of the picture, if any. */
   maskView: string | null;
   /** The tab the properties panel shows for a CPPN layer. */
@@ -278,11 +288,17 @@ export const useApp = create<AppState>()((set, get) => ({
   setTool: (tool) =>
     set((s) => {
       // choosing a tool leaves transform mode; the brush picked on a live layer paints its mask
-      const on = paints(tool) ? brushOnPick(selectedLayer(s), s.brush.on) : s.brush.on;
+      const on = marks(tool) ? brushOnPick(selectedLayer(s), s.brush.on) : s.brush.on;
       return { tool, transforming: false, transformEdit: null, brush: on === s.brush.on ? s.brush : { ...s.brush, on, erase: on === "mask" } };
     }),
   brush: { ...DEFAULT_BRUSH },
   setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
+  selection: null,
+  setSelection: (selection) => set({ selection }),
+  marqueeShape: "rect",
+  setMarqueeShape: (marqueeShape) => set({ marqueeShape }),
+  fill: { ...DEFAULT_FILL },
+  setFill: (patch) => set((state) => ({ fill: { ...state.fill, ...patch } })),
   maskView: null,
   panelTab: "network",
   setPanelTab: (panelTab) => set({ panelTab }),

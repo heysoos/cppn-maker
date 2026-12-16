@@ -127,6 +127,19 @@ export const EraserIcon = () => (
     <path d="M6 6l4 4M7 13h6.500" />
   </Icon>
 );
+/** The marquee: a dashed rectangle. */
+export const MarqueeIcon = () => (
+  <Icon>
+    <path d="M2.500 4.500v-2h2M7 2.500h2M11.500 2.500h2v2M13.500 7v2M13.500 11.500v2h-2M9 13.500H7M4.500 13.500h-2v-2M2.500 9V7" />
+  </Icon>
+);
+/** Fill: a tipped bucket pouring. */
+export const BucketIcon = () => (
+  <Icon>
+    <path d="M7.500 2 2.500 7l4.500 4.500 5-5Z" />
+    <path d="M2.500 7h10M13.500 9.500c-.800 1.200-1.200 2-1.200 2.600a1.200 1.200 0 0 0 2.400 0c0-.600-.400-1.400-1.200-2.600Z" />
+  </Icon>
+);
 export const MaskIcon = () => (
   <Icon>
     <rect x="2" y="3" width="12" height="10" rx="1.500" />
