@@ -183,6 +183,8 @@ export function newObjective(kind: Objective["kind"], asset: string | null, sour
 export type HistoryRow = [number, number, Record<string, number>, number?];
 /** A setting changed during a run, at the step it had reached (see app/events.py). */
 export type TrainEventKind = "train" | "goal" | "network" | "layer" | "target" | "canvas";
+/** A project opened or saved lately; `thumb` is the URL of the picture saved in it. */
+export type RecentProject = { path: string; name: string; folder: string; thumb: string };
 export type TrainEvent = { step: number; kind: TrainEventKind; key: string; label: string; from?: unknown; to?: unknown; text: string };
 export type TrainStatus = {
   layer: string | null;
@@ -255,7 +257,7 @@ export type StateMessage = {
 
 export type ServerMessage =
   | StateMessage
-  | { type: "meta"; presets: Preset[]; blendModes: string[]; train?: { style: boolean; text: boolean } }
+  | { type: "meta"; presets: Preset[]; blendModes: string[]; train?: { style: boolean; text: boolean }; recent?: RecentProject[] }
   | ({ type: "train_status"; history: HistoryRow[]; reset: boolean; events?: TrainEvent[] } & Partial<TrainStatus>)
   | { type: "keys"; renderKeys: Record<string, string>; maskKeys: Record<string, string | null> }
   | { type: "error"; message: string; ack?: number }

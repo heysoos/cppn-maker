@@ -1,4 +1,5 @@
-"""Where the file dialogs start: projects and exports each keep their own last folder.
+"""Where the file dialogs start (projects and exports each keep their own last folder), and the
+projects opened or saved lately, for File > Open recent.
 
 Kept in places.json in the app's home folder, so it lasts from one run to the next.
 """
@@ -6,7 +7,10 @@ Kept in places.json in the app's home folder, so it lasts from one run to the ne
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+
+RECENT_COUNT = 10
 
 # which remembered folder each dialog uses: opening and saving projects share one, exports another
 _KIND = {"open": "project", "save": "project", "export": "export", "layers_dir": "export"}
@@ -29,6 +33,16 @@ class Places:
         """Note the folder of a path just chosen in the dialog for `purpose`."""
         folder = path if purpose == "layers_dir" else str(Path(path).parent)
         self._data.setdefault("folders", {})[_KIND.get(purpose, purpose)] = folder
+        self._write()
+
+    def recent(self) -> list[str]:
+        """Projects opened or saved lately, newest first: only those still where they were."""
+        return [p for p in self._data.get("recent", []) if Path(p).is_file()]
+
+    def add_recent(self, path: str) -> None:
+        same = os.path.normcase(os.path.abspath(path))
+        others = [p for p in self._data.get("recent", []) if os.path.normcase(os.path.abspath(p)) != same]
+        self._data["recent"] = [path, *others][:RECENT_COUNT]
         self._write()
 
     def _write(self) -> None:

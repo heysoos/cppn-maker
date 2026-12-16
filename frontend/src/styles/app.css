@@ -169,6 +169,45 @@ select {
   background: var(--c-accent-soft);
 }
 
+/* a submenu opens beside its item while the pointer or focus is on it */
+.menu-sub {
+  position: relative;
+}
+
+.menu-flyout {
+  display: none;
+  top: calc(-1 * var(--s-1) - 1px);
+  left: 100%;
+}
+
+.menu-sub:hover > .menu-flyout,
+.menu-sub:focus-within > .menu-flyout {
+  display: block;
+}
+
+.menu-more {
+  color: var(--c-ink-faint);
+}
+
+.menu-list button.menu-pic-item {
+  height: auto;
+  padding: var(--s-1) var(--s-2);
+}
+
+.menu-pic-item > span {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.menu-pic {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  background: var(--c-well);
+  border-radius: var(--r-1);
+}
+
 kbd {
   font: inherit;
   color: var(--c-ink-faint);
@@ -2025,4 +2064,9 @@ input[type="range"]::-moz-range-thumb {
   padding: var(--s-2) var(--s-3);
   background: var(--c-bench);
   border-bottom: 1px solid var(--c-line-soft);
+}
+
+.menu-list button:disabled {
+  color: var(--c-ink-faint);
+  background: none;
 }

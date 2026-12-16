@@ -327,6 +327,33 @@ def test_each_dialog_starts_in_the_folder_last_chosen_for_its_kind(device, tmp_p
     assert asked == [("save", None), ("export", None), ("open", str(tmp_path / "work")), ("export", str(tmp_path / "renders"))]
 
 
+def test_saved_and_opened_projects_are_offered_again_with_their_pictures(served, tmp_path):
+    client, session, _ = served
+    a, b = tmp_path / "a.cppn", tmp_path / "b.cppn"
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello"})
+        assert recv_json(ws, "meta")["recent"] == []
+        ws.send_json({"type": "save", "path": str(a)})
+        assert [r["path"] for r in recv_json(ws, "meta")["recent"]] == [str(a)]
+        ws.send_json({"type": "save", "path": str(b)})
+        recv_json(ws, "meta")
+        ws.send_json({"type": "open", "path": str(a)})
+        recent = recv_json(ws, "meta")["recent"]
+    assert [(r["path"], r["name"]) for r in recent] == [(str(a), "a.cppn"), (str(b), "b.cppn")]
+    picture = client.get(recent[1]["thumb"])
+    assert picture.status_code == 200 and picture.headers["content-type"] == "image/png"
+    assert client.get("/api/recent/9/thumb").status_code == 404
+
+
+def test_a_project_the_app_was_started_with_is_recent_too(device, tmp_path):
+    # double-clicking a .cppn file starts the app with it
+    session = _session(device, tmp_path)
+    session.save(tmp_path / "started.cppn")
+    with _client(create_app(session, None, mads_per_sec=1e15)) as client, client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "hello"})
+        assert [r["name"] for r in recv_json(ws, "meta")["recent"]] == ["started.cppn"]
+
+
 def test_export_reports_progress_and_writes_the_file(served, tmp_path):
     client, session, _ = served
     out = tmp_path / "out.tif"

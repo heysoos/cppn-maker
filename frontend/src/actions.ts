@@ -44,6 +44,10 @@ export async function openProject(): Promise<void> {
   if (path) send({ type: "open", path });
 }
 
+export async function openRecent(path: string): Promise<void> {
+  if (await mayDiscard()) send({ type: "open", path });
+}
+
 export async function saveProjectAs(): Promise<void> {
   const { project } = useApp.getState();
   const path = await pick("save", project.name.endsWith(".cppn") ? project.name : `${project.name}.cppn`);

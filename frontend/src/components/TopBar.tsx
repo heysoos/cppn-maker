@@ -1,12 +1,51 @@
 // Project name, File and View menus (the theme is under View), undo/redo and export.
 import { useEffect, useRef, useState } from "react";
-import { newProject, openProject, redo, saveProject, saveProjectAs, undo, useUi } from "../actions";
+import { newProject, openProject, openRecent, redo, saveProject, saveProjectAs, undo, useUi } from "../actions";
 import { useApp } from "../state/store";
 import { applyTheme, THEMES } from "../themes";
 import { Button, IconButton } from "./controls";
 import { RedoIcon, UndoIcon } from "./icons";
 
-type Item = { label: string; keys?: string; checked?: boolean; run: () => void };
+/** A menu item; one with `items` opens a submenu beside it, and `pic` is a picture shown before the label. */
+type Item = { label: string; keys?: string; checked?: boolean; run?: () => void; items?: Item[]; pic?: string; title?: string; disabled?: boolean };
+
+function Entries({ items, close }: { items: Item[]; close: () => void }) {
+  return (
+    <>
+      {items.map((item) => (
+        <li key={item.title ?? item.label} role="none" className={item.items ? "menu-sub" : undefined}>
+          <button
+            type="button"
+            role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+            aria-checked={item.checked}
+            aria-haspopup={item.items ? "menu" : undefined}
+            disabled={item.disabled}
+            title={item.title}
+            className={item.pic !== undefined ? "menu-pic-item" : undefined}
+            onClick={() => {
+              if (!item.run) return;
+              close();
+              item.run();
+            }}
+          >
+            <span>
+              {item.checked !== undefined && <i className="menu-check">{item.checked ? "✓" : ""}</i>}
+              {item.pic !== undefined && <img className="menu-pic" src={item.pic} alt="" />}
+              {item.label}
+            </span>
+            {item.keys && <kbd>{item.keys}</kbd>}
+            {item.items && <span className="menu-more">›</span>}
+          </button>
+          {item.items && (
+            <ul className="menu-list menu-flyout" role="menu">
+              <Entries items={item.items} close={close} />
+            </ul>
+          )}
+        </li>
+      ))}
+    </>
+  );
+}
 
 function Menu({ label, items }: { label: string; items: Item[] }) {
   const [open, setOpen] = useState(false);
@@ -40,25 +79,7 @@ function Menu({ label, items }: { label: string; items: Item[] }) {
             if (over > 0) list.style.left = `${-over}px`;
           }}
         >
-          {items.map((item) => (
-            <li key={item.label} role="none">
-              <button
-                type="button"
-                role={item.checked === undefined ? "menuitem" : "menuitemradio"}
-                aria-checked={item.checked}
-                onClick={() => {
-                  setOpen(false);
-                  item.run();
-                }}
-              >
-                <span>
-                  {item.checked !== undefined && <i className="menu-check">{item.checked ? "✓" : ""}</i>}
-                  {item.label}
-                </span>
-                {item.keys && <kbd>{item.keys}</kbd>}
-              </button>
-            </li>
-          ))}
+          <Entries items={items} close={() => setOpen(false)} />
         </ul>
       )}
     </div>
@@ -72,6 +93,7 @@ export function TopBar() {
   const setTheme = useApp((s) => s.setTheme);
   const requestFit = useApp((s) => s.requestFit);
   const openDialog = useUi((s) => s.open);
+  const recent = useApp((s) => s.recent);
 
   return (
     <header className="topbar">
@@ -81,6 +103,11 @@ export function TopBar() {
         items={[
           { label: "New…", keys: "Ctrl+N", run: () => void newProject() },
           { label: "Open…", keys: "Ctrl+O", run: () => void openProject() },
+          {
+            label: "Open recent",
+            disabled: recent.length === 0,
+            items: recent.map((r) => ({ label: r.name, title: r.path, pic: r.thumb, run: () => void openRecent(r.path) })),
+          },
           { label: "Save", keys: "Ctrl+S", run: () => void saveProject() },
           { label: "Save as…", keys: "Ctrl+Shift+S", run: () => void saveProjectAs() },
           { label: "Canvas size…", keys: "", run: () => openDialog("canvas") },

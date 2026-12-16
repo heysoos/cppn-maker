@@ -3,7 +3,7 @@
 import { fanOut, pickLayers, type PickMode } from "../multi";
 import type { TargetView } from "../targetView";
 import { create } from "zustand";
-import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, ServerMessage, StateMessage, TrainEvent, TrainStatus, Transform, UndoInfo } from "../protocol";
+import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, RecentProject, ServerMessage, StateMessage, TrainEvent, TrainStatus, Transform, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
 
 export type Tool = "move" | "rotate" | "scale" | "hand" | "brush";
@@ -42,6 +42,8 @@ export type AppState = {
   trainHistory: HistoryRow[];
   trainEvents: TrainEvent[]; // settings changed during the current run
   trainCaps: { style: boolean; text: boolean };
+  /** File > Open recent, newest first. */
+  recent: RecentProject[];
   /** Values Randomise must leave alone, keyed "<layer id>/<setting>". Not part of the document. */
   locks: Record<string, true>;
   toggleLock: (key: string) => void;
@@ -159,6 +161,7 @@ export const useApp = create<AppState>()((set, get) => ({
   trainHistory: [],
   trainEvents: [],
   trainCaps: { style: false, text: false },
+  recent: [],
   locks: {},
   clearLocks: (layerId) => set((state) => ({ locks: Object.fromEntries(Object.entries(state.locks).filter(([key]) => !key.startsWith(`${layerId}/`))) })),
   toggleLock: (key) =>
@@ -204,7 +207,7 @@ export const useApp = create<AppState>()((set, get) => ({
         set((state) => applyState(state, msg));
         break;
       case "meta":
-        set({ presets: msg.presets, blendModes: msg.blendModes, trainCaps: msg.train ?? { style: false, text: false } });
+        set({ presets: msg.presets, blendModes: msg.blendModes, trainCaps: msg.train ?? { style: false, text: false }, recent: msg.recent ?? [] });
         break;
       case "train_status": {
         const { type: _type, history, reset, events, ...status } = msg;

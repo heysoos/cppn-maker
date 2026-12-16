@@ -258,6 +258,14 @@ describe("store reconciliation", () => {
     expect(useApp.getState().doc!.layers[1].transform).toEqual(T0);
   });
 
+  it("keeps the recent projects the engine lists, for File > Open recent", () => {
+    const recent = [{ path: "C:/art/a.cppn", name: "a.cppn", folder: "C:/art", thumb: "/api/recent/0/thumb?t=1" }];
+    useApp.getState().receive({ type: "meta", presets: [], blendModes: [], recent });
+    expect(useApp.getState().recent).toEqual(recent);
+    useApp.getState().receive({ type: "meta", presets: [], blendModes: [] });
+    expect(useApp.getState().recent).toEqual([]); // an older engine lists none
+  });
+
   it("selects the top layer when a document arrives", () => {
     expect(useApp.getState().selectedId).toBe("b");
     expect(useApp.getState().renderKeys).toEqual({ a: "k-a", b: "k-b" });

@@ -15,6 +15,7 @@ import secrets
 import struct
 import threading
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -111,7 +112,9 @@ class Engine:
 
     def __init__(self, session: Session, worker: Worker, picker, mads_per_sec: float):
         self.session, self.worker, self.picker, self.mads_per_sec = session, worker, picker, mads_per_sec
-        self.places = Places(app_home())  # the folders each kind of file dialog last used
+        self.places = Places(app_home())  # the folders each kind of file dialog last used, and recent projects
+        if session.path:  # the project the app was started with, as from a double-clicked file
+            self.places.add_recent(str(session.path))
         self.latest: dict[tuple, int] = {}
         self.export_cancel = threading.Event()
         self.last_render_ms = 0.0
@@ -128,7 +131,30 @@ class Engine:
 
     def _meta(self) -> dict:
         train = {"style": vgg_weights_present(), "text": False}
-        return {"type": "meta", "presets": self.presets.list(), "blendModes": list(BLEND_MODE_NAMES), "train": train}
+        return {"type": "meta", "presets": self.presets.list(), "blendModes": list(BLEND_MODE_NAMES), "train": train, "recent": self._recent()}
+
+    def _recent(self) -> list[dict]:
+        """File > Open recent: each project with its picture (the mtime keeps a resaved one fresh)."""
+        rows = []
+        for i, path in enumerate(self.places.recent()):
+            try:
+                stamp = int(Path(path).stat().st_mtime)
+            except OSError:
+                continue
+            rows.append({"path": path, "name": Path(path).name, "folder": str(Path(path).parent), "thumb": f"/api/recent/{i}/thumb?t={stamp}"})
+        return rows
+
+    def _then_remember(self, conn: Connection, fn):
+        """Run `fn` (an open or a save) and, once it worked, put the project at the top of Open recent."""
+
+        def run():
+            result = fn()
+            if self.session.path:
+                self.places.add_recent(str(self.session.path))
+                conn.send(self._meta())
+            return result
+
+        return run
 
     def _state(self, conn: Connection, **extra) -> dict:
         """The whole state, stamped with the newest edit of this client's it includes, so the client
@@ -193,9 +219,9 @@ class Engine:
         elif kind == "new":
             self._run(conn, lambda: s.new(msg["width"], msg["height"], msg["dpi"], msg.get("background")))
         elif kind == "open":
-            self._run(conn, lambda: s.open(Path(msg["path"])))
+            self._run(conn, self._then_remember(conn, lambda: s.open(Path(msg["path"]))))
         elif kind == "save":
-            self._run(conn, lambda: s.save(Path(msg["path"]) if msg.get("path") else None) and None)
+            self._run(conn, self._then_remember(conn, lambda: s.save(Path(msg["path"]) if msg.get("path") else None) and None))
         elif kind == "recover":
             self._run(conn, lambda: s.recover(bool(msg.get("accept"))))
         elif kind == "preset":
@@ -707,6 +733,16 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
     async def layer_history(layer_id: str):
         """The losses of a layer's training so far, for the chart when no run is going."""
         return JSONResponse(await asyncio.wrap_future(worker.submit(lambda: session.train_history(layer_id), priority=FAST)), headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/recent/{index}/thumb")
+    async def recent_thumb(index: int):
+        # the picture saved inside a recent project, for File > Open recent
+        recent = engine.places.recent()
+        try:
+            with zipfile.ZipFile(recent[index]) as z:
+                return Response(z.read("thumb.png"), media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+        except (IndexError, KeyError, OSError, zipfile.BadZipFile):
+            return JSONResponse({"message": "no picture"}, status_code=404)
 
     @app.get("/api/assets/{asset_id}/info")
     async def asset_info(asset_id: str):
