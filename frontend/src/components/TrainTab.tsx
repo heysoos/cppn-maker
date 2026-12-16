@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainEvent, type TrainSpec } from "../protocol";
 import { EVENT_KINDS, eventMarks, markHelp, type EventMark } from "../kit/events";
-import { CHART_FULL, panView, pinnedHeight, shownSteps, wheelZooms, zoomView, type ChartView } from "../kit/chartView";
+import { CHART_FULL, lossAxis, panView, pinnedHeight, shownSteps, wheelZooms, zoomView, type ChartView } from "../kit/chartView";
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
@@ -177,10 +177,13 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
     const Y = (v: number) => top + (1 - (Math.log10(v) - l0) / (l1 - l0)) * (bottom - top);
     const crisp = (v: number) => Math.round(v) + 0.5;
 
-    // loss axis: a line and label per decade, short marks at 2..9 in between
+    // loss axis: a line per decade, labelled as often as fits; short marks at 2..9 in between.
+    // As the chart shrinks the labels get smaller and fewer, so they never overlap.
+    const axis = lossAxis(l0, l1, bottom - top);
+    const uiFont = g.font;
+    g.font = `${axis.font}px ${cssVar("--font-ui")}`;
     g.textAlign = "right";
     g.textBaseline = "middle";
-    const fewDecades = l1 - l0 <= 2;
     for (let e = l0; e <= l1; e++) {
       const y = crisp(Y(10 ** e));
       g.strokeStyle = line;
@@ -188,18 +191,20 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
       g.moveTo(left, y);
       g.lineTo(right, y);
       g.stroke();
-      g.fillText(`1e${e}`, left - 6, y);
+      if (axis.decades.includes(e)) g.fillText(`1e${e}`, left - 6, y);
       if (e === l1) break;
       g.strokeStyle = faint;
       for (let m = 2; m <= 9; m++) {
+        if (!axis.ticks && (m !== 5 || (bottom - top) / (l1 - l0) < 12)) continue;
         const ym = crisp(Y(m * 10 ** e));
         g.beginPath();
         g.moveTo(left - (m === 5 ? 4 : 2), ym);
         g.lineTo(left, ym);
         g.stroke();
-        if (fewDecades && (m === 2 || m === 5)) g.fillText(`${m}e${e}`, left - 6, ym);
+        if (axis.halves && (m === 2 || m === 5)) g.fillText(`${m}e${e}`, left - 6, ym);
       }
     }
+    g.font = uiFont;
 
     // step axis: labelled marks at round steps, four short marks between each pair
     const major = niceStep(x1 - x0, Math.max(2, Math.floor((right - left) / 56)));
@@ -223,13 +228,20 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
     g.lineTo(right, crisp(bottom));
     g.stroke();
 
-    // where the learning rate changed
+    // where the learning rate changed: every jump, and a smooth schedule (warmup, cosine) only
+    // where it has moved a quarter since the last mark; labels only where they fit
     g.textBaseline = "alphabetic";
-    let lastLabel = -Infinity;
+    g.font = `${axis.font}px ${cssVar("--font-ui")}`;
+    let lastLabel = -Infinity; // the right edge of the last label
+    let marked = history[Math.max(from, 1) - 1][3];
     for (let i = Math.max(from, 1); i < to; i++) {
       const before = history[i - 1][3];
       const now = history[i][3];
       if (before === undefined || now === undefined || Math.abs(now - before) <= 1e-12 * Math.abs(before)) continue;
+      const jump = Math.abs(now - before) > 0.05 * Math.abs(before);
+      const moved = marked === undefined || Math.abs(now - marked) >= 0.25 * Math.abs(marked);
+      if (!moved && !(jump && i > 1 && history[i - 2][3] === before)) continue;
+      marked = now;
       if (history[i][0] < x0 || history[i][0] > x1) continue;
       const x = crisp(X(history[i][0]));
       g.strokeStyle = accent;
@@ -241,12 +253,16 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
       g.stroke();
       g.setLineDash([]);
       g.globalAlpha = 1;
-      if (x - lastLabel > 44) {
+      const text = `lr ${fmt(now)}`;
+      const tw = g.measureText(text).width;
+      const flip = x + 3 + tw > right;
+      const x0Label = flip ? x - 3 - tw : x + 3;
+      if (x0Label > lastLabel + 6) {
         g.fillStyle = accent;
-        g.textAlign = x > right - 40 ? "right" : "left";
-        g.fillText(`lr ${fmt(now)}`, x + (x > right - 40 ? -3 : 3), top - 3);
+        g.textAlign = "left";
+        g.fillText(text, x0Label, top - 3);
         g.fillStyle = faint;
-        lastLabel = x;
+        lastLabel = x0Label + tw;
       }
     }
 
@@ -306,7 +322,7 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
         if (v === undefined || !(v > 0)) continue;
         g.fillStyle = s.colour;
         g.beginPath();
-        g.arc(X(best[0]), Y(v), 2.5, 0, Math.PI * 2);
+        g.arc(X(best[0]), Y(v), axis.dot, 0, Math.PI * 2);
         g.fill();
       }
       setReadout(best);

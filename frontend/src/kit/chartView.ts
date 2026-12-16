@@ -51,3 +51,21 @@ export const CHART_LEAST = 64;
 export function pinnedHeight(scrolled: number): number {
   return Math.round(Math.min(CHART_FULL, Math.max(CHART_LEAST, CHART_FULL - Math.max(0, scrolled))));
 }
+
+/** The loss chart's vertical padding (top 14, bottom 20): the plot is this much shorter than the chart. */
+export const CHART_PAD_Y = 34;
+
+/** How the loss axis fits a plot `plotH` pixels tall over decades l0..l1: text and point size
+ * (shrinking with the chart), which decades are labelled (never closer than a line of text),
+ * whether 2 and 5 get labels too, and whether the 2..9 marks are drawn. */
+export function lossAxis(l0: number, l1: number, plotH: number) {
+  const t = Math.min(1, Math.max(0, (plotH - (CHART_LEAST - CHART_PAD_Y)) / (CHART_FULL - CHART_LEAST)));
+  const font = Math.round(9 + 2 * t);
+  const dot = 1.5 + t;
+  const per = plotH / Math.max(1, l1 - l0); // pixels per decade
+  const stride = Math.max(1, Math.ceil(font / Math.max(per, 1e-6)));
+  const decades: number[] = [];
+  for (let e = l0; e <= l1; e += stride) decades.push(e);
+  const halves = stride === 1 && l1 - l0 <= 2 && per * Math.log10(2) >= font;
+  return { font, dot, decades, halves, ticks: per >= 40 };
+}

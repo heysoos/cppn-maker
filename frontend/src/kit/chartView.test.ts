@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { panView, shownSteps, wheelZooms, zoomView, CHART_FULL, CHART_LEAST, pinnedHeight } from "./chartView";
+import { panView, shownSteps, wheelZooms, zoomView, CHART_FULL, CHART_LEAST, pinnedHeight, lossAxis } from "./chartView";
 
 describe("shownSteps", () => {
   it("shows the whole run without a view, and follows a growing run when the view reaches its end", () => {
@@ -54,5 +54,36 @@ describe("the loss chart as the Train tab scrolls", () => {
     expect(pinnedHeight(10_000)).toBe(CHART_LEAST);
     expect(pinnedHeight(-20)).toBe(CHART_FULL); // overscroll at the top
     expect(CHART_LEAST).toBeLessThan(CHART_FULL);
+  });
+});
+
+describe("the loss chart's y axis as it shrinks", () => {
+  it("keeps full-size text and every label when the chart is full", () => {
+    const a = lossAxis(0, 2, CHART_FULL - 34);
+    expect(a.font).toBe(11);
+    expect(a.decades).toEqual([0, 1, 2]);
+    expect(a.halves).toBe(true);
+    expect(a.ticks).toBe(true);
+  });
+
+  it("never puts two labels closer than a line of text", () => {
+    for (let h = CHART_LEAST; h <= CHART_FULL; h += 4) {
+      for (const [l0, l1] of [[-6, 2], [-3, 0], [0, 1], [-12, 3]]) {
+        const a = lossAxis(l0, l1, h - 34);
+        const per = (h - 34) / (l1 - l0); // pixels per decade
+        const ys = a.decades.map((e) => (e - l0) * per);
+        if (a.halves) for (let e = l0; e < l1; e++) for (const m of [2, 5]) ys.push((e - l0 + Math.log10(m)) * per);
+        ys.sort((p, q) => p - q);
+        for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThanOrEqual(a.font);
+        expect(a.decades.length).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+
+  it("shrinks the text and the markers when the chart shrinks", () => {
+    const a = lossAxis(-6, 2, CHART_LEAST - 34);
+    expect(a.font).toBeLessThan(11);
+    expect(a.font).toBeGreaterThanOrEqual(9);
+    expect(a.dot).toBeLessThan(lossAxis(-6, 2, CHART_FULL - 34).dot);
   });
 });
