@@ -160,6 +160,10 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
       implementation against Tancik et al., and training tricks worth adopting. Its findings become
       their own plan items.
 
+17. **The help bar under the canvas** (asked 16 December): the help text now shown at the foot of
+    the side panel moves to the wide strip along the bottom of the canvas, where it has room for a
+    full line. The panel gets that height back.
+
 ## 3. Decisions for the user
 
 - Thumbnails: in-app only (Open Recent, open dialog), no Explorer shell extension.
