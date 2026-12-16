@@ -73,7 +73,9 @@ def test_spec_complete(kind):
 def test_defaults_change_something(kind):
     mod = registry.effects()[kind]
     x = ref_image()
-    p = resolve(mod.SPEC, {}, space_for())
+    base = space_for()
+    # the 64x48 test picture is far smaller than a real canvas: scale sizes up so a small default radius still shows
+    p = resolve(mod.SPEC, {}, Space(base.region, Transform(scale=4.0)))
     assert (mod.apply(x, p) - x).abs().max() > 1 / 255
 
 

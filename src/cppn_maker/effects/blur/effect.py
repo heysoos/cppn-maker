@@ -57,8 +57,8 @@ def kernel(sigma: float, n: int) -> torch.Tensor:
     return (k / k.sum()).float()
 
 
-def apply(rgba: torch.Tensor, p: dict, soft: bool = False) -> torch.Tensor:
-    sigma = float(p["radius"])
+def gaussian(rgba: torch.Tensor, sigma: float) -> torch.Tensor:
+    """The gaussian blur of (H, W, 4) pixels, sigma in pixels, edges clamped. Shared with Sharpen."""
     if sigma < 1e-4:
         return rgba
     n = max(1, math.ceil(3 * sigma))
@@ -78,3 +78,7 @@ def apply(rgba: torch.Tensor, p: dict, soft: bool = False) -> torch.Tensor:
     )
     x = F.conv2d(x, k.view(1, 1, -1, 1).repeat(4, 1, 1, 1), groups=4)
     return x.squeeze(0).permute(1, 2, 0).contiguous()
+
+
+def apply(rgba: torch.Tensor, p: dict, soft: bool = False) -> torch.Tensor:
+    return gaussian(rgba, float(p["radius"]))

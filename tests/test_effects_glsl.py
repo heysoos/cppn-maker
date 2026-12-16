@@ -145,3 +145,13 @@ def test_parity_large_radius(ctx):
     sigma = resolve(mod.SPEC, {"radius": 0.1}, space)["radius"]
     assert math.ceil(3 * sigma) > 50
     _check(ctx, "blur", space)
+
+
+def test_parity_large_radius_sharpen(ctx):
+    """Sharpen's inner blur uses the same bounded taps, so it agrees far past 16 taps a side too."""
+    base = space_for()
+    space = Space(base.region, Transform(scale=4.2))
+    mod = registry.effects()["sharpen"]
+    sigma = resolve(mod.SPEC, {"radius": 0.05}, space)["radius"]
+    assert math.ceil(3 * sigma) > 16
+    _check(ctx, "sharpen", space)
