@@ -142,6 +142,24 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
       mask sources in item 8), and a channel mode: grey, colour (R, G, B as three inputs), or
       colour with alpha. Tests first; old saves load as grey image inputs. Mockup before building.
 
+14. **Right-click a goal tile removes it** (asked 16 December): right-clicking a goal's icon in
+    the Train tab's goal tiles removes that goal, one undo step, like resets elsewhere.
+15. **The latent as a constellation** (asked 16 December; interactive mockups first): in the
+    Network tab, the latent's components sit on a circle, one spoke per component, each a point at
+    its value's distance. Drawing across the spokes sets the values the stroke crosses. While a
+    layer trains (or after), the trained vector shows faintly behind, with a button to snap back
+    to it. Reroll and zero as icon buttons.
+16. **Weight initialisation and a weights view** (asked 16 December; research, then interactive
+    mockups before building):
+    - Choose the initial distribution (uniform, normal, Xavier, He, orthogonal, SIREN, heavy-tailed
+      and more from the research) and edit each one's parameters; biases too.
+    - A histogram of the weights, and a network view that zooms from the whole net to one layer,
+      one neuron, or a neuron's in- and out-weights, where weights can be edited by hand.
+    - Quick tools as icons: snap back to the trained values, reroll, set to zero.
+    - Research (running): good distributions for these networks, an audit of the Fourier-features
+      implementation against Tancik et al., and training tricks worth adopting. Its findings become
+      their own plan items.
+
 ## 3. Decisions for the user
 
 - Thumbnails: in-app only (Open Recent, open dialog), no Explorer shell extension.
