@@ -39,6 +39,11 @@ describe("settingsFor", () => {
     const plain = settingsFor({ ...blur, params: [{ ...blur.params[0], unit: null }] })[0];
     expect(plain).not.toHaveProperty("suffix");
   });
+
+  it("carries a whole-number step into the setting", () => {
+    const [n] = settingsFor({ ...blur, params: [{ ...blur.params[0], unit: null, min: 1, max: 12, default: 1, step: 1 }] });
+    expect(n).toMatchObject({ step: 1, digits: 0 });
+  });
 });
 
 const fx = (kind: string, enabled = true, params: Effect["params"] = {}): Effect => ({ id: `fx-${kind}`, kind, enabled, params });

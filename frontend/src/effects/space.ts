@@ -6,6 +6,7 @@ export type Uniforms = Record<string, number | number[]>;
 type Value = number | string | boolean | number[];
 
 function clampAmount(p: EffectParam, v: number): number {
+  if (p.step && p.min !== null) v = p.min + Math.round((v - p.min) / p.step) * p.step;
   if (p.min !== null) v = Math.max(p.min, v);
   if (p.max !== null) v = Math.min(p.max, v);
   return v;

@@ -26,6 +26,13 @@ describe("resolveParams matches the engine's Space", () => {
     expect(at[1]).toBeCloseTo(c.expect.point_px[1], 6);
   });
 
+  it("snaps a stepped amount to its step", () => {
+    const s = spec([param({ name: "n", kind: "amount", default: 1, min: 1, max: 12, step: 1 })]);
+    const c = cases[0];
+    expect(resolveParams(s, { n: 3.4 }, c.region, c.transform).p_n).toBe(3);
+    expect(resolveParams(s, { n: 99 }, c.region, c.transform).p_n).toBe(12);
+  });
+
   it("fills defaults, clamps, and converts choices, flags and colours", () => {
     const s = spec([
       param({ name: "n", kind: "amount", default: 0.5, min: 0, max: 1 }),

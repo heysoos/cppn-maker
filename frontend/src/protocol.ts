@@ -87,6 +87,8 @@ export type EffectParam = {
   max: number | null;
   choices: string[];
   unit: "size" | "angle" | "point" | null;
+  /** Amounts snap to multiples of this from the minimum (1: a whole number). */
+  step?: number | null;
 };
 /** What the engine says about one kind of effect (the catalogue in its meta message). */
 export type EffectSpec = {

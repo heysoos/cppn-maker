@@ -169,3 +169,12 @@ def test_parity_choke_spread_and_choke(ctx):
     space = Space(base.region, Transform(scale=4.0))
     _check(ctx, "choke", space, {"amount": 0.02})
     _check(ctx, "choke", space, {"amount": -0.02})
+
+
+def test_parity_distort_off_centre(ctx):
+    """Twirl and mirror with a centre off the middle and an angle, on a placed layer."""
+    base = space_for()
+    space = Space(base.region, Transform(tx=0.2, ty=-0.1, rotation=0.5, scale=1.5))
+    _check(ctx, "twirl", space, {"centre": [0.3, -0.2], "angle": -5.0, "radius": 0.4})
+    for segments in (1, 3, 7):
+        _check(ctx, "mirror", space, {"centre": [0.3, -0.2], "angle": 0.7, "segments": segments})

@@ -10,6 +10,9 @@ import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
+import torch
+import torch.nn.functional as F
+
 from ..document.model import Transform
 from ..net.coords import Region, pixel_size
 
@@ -39,6 +42,7 @@ class Param:
     max: float | None = None
     choices: tuple[str, ...] = ()
     unit: Literal["size", "angle", "point", None] = None
+    step: float | None = None  # amounts snap to multiples of this from min (1 for a whole number)
 
 
 @dataclass(frozen=True)
@@ -97,9 +101,29 @@ def _hex_to_rgb(value: str) -> tuple[float, float, float]:
     return tuple(int(v[i : i + 2], 16) / 255.0 for i in (0, 2, 4))  # type: ignore[return-value]
 
 
+def sample_at(rgba: torch.Tensor, px: torch.Tensor, py: torch.Tensor) -> torch.Tensor:
+    """(H, W, 4) read bilinearly at continuous pixel coordinates (H, W each; pixel centres at +0.5), edges clamped."""
+    h, w = rgba.shape[:2]
+    grid = torch.stack([2 * px / w - 1, 2 * py / h - 1], dim=-1).unsqueeze(0)
+    x = rgba.permute(2, 0, 1).unsqueeze(0)
+    out = F.grid_sample(x, grid, mode="bilinear", padding_mode="border", align_corners=False)
+    return out.squeeze(0).permute(1, 2, 0)
+
+
+def pixel_centres(rgba: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    """The (col, row) coordinates of every pixel's centre, as two (H, W) tensors."""
+    h, w = rgba.shape[:2]
+    ys, xs = torch.meshgrid(
+        torch.arange(h, dtype=rgba.dtype, device=rgba.device), torch.arange(w, dtype=rgba.dtype, device=rgba.device), indexing="ij"
+    )
+    return xs + 0.5, ys + 0.5
+
+
 def clamp_amount(p: Param, v: float) -> float:
-    """An amount held to its parameter's range."""
+    """An amount held to its parameter's range, and to its step if it has one."""
     v = float(v)
+    if p.step and p.min is not None:
+        v = p.min + round((v - p.min) / p.step) * p.step
     if p.min is not None:
         v = max(p.min, v)
     if p.max is not None:

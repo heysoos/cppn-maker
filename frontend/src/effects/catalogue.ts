@@ -13,7 +13,7 @@ function shownAs(p: EffectParam): Partial<AmountSpec> {
 export function settingFor(p: EffectParam): SettingSpec | null {
   switch (p.kind) {
     case "amount":
-      return amount({ label: p.label, help: p.help, min: p.min ?? 0, max: p.max ?? 1, default: p.default as number, ...shownAs(p) });
+      return amount({ label: p.label, help: p.help, min: p.min ?? 0, max: p.max ?? 1, default: p.default as number, ...(p.step ? { step: p.step, ...(p.step >= 1 ? { digits: 0 } : {}) } : {}), ...shownAs(p) });
     case "choice":
       return choice({ label: p.label, help: p.help, default: p.default as string, options: p.choices.map((c) => ({ value: c, label: c })) });
     case "flag":
