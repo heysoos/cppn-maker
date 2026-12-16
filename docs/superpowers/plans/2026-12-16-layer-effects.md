@@ -85,7 +85,7 @@ docs/effects.md                 effects style guide
 **Interfaces:**
 - Produces:
   - `Param(name: str, kind: Literal["amount","choice","flag","colour","point"], label: str, help: str, default, min: float|None=None, max: float|None=None, choices: tuple[str,...]=(), unit: Literal["size","angle","point",None]=None)`. Note that `unit="angle"` means an orientation, which gets the layer rotation added.
-  - `EffectSpec(kind: str, label: str, group: Literal["Blur","Edges","Tone","Alpha","Distort","Stylise"], help: str, params: tuple[Param,...], training: Literal["exact","soft","skip"], local: bool, picture: Literal["split","curve","handle"])`
+  - `EffectSpec(kind: str, label: str, group: Literal["Blur","Edges","Tone","Alpha","Distort","Stylise"], help: str, params: tuple[Param,...], training: Literal["exact","soft","skip"], local: bool, picture: Literal["split","curve","handle"], training_note: str = "")`. `training_note` (≤120 chars) is required for `soft` and `skip` and empty for `exact`: it says what the surrogate is, or why the effect is left out of training. The UI shows it (Task 8).
   - `Space(region: Region, transform: Transform)` with methods:
     - `.px(size: float) -> float`: canvas units to pixels, `size * 2 * transform.scale / pixel_size(region)`.
     - `.point(xy: tuple[float,float]) -> tuple[float,float]`: a layer-space point to `(col, row)`.
@@ -99,7 +99,7 @@ docs/effects.md                 effects style guide
   - `registry.effects() -> dict[str, ModuleType]` (cached; folder name = kind).
   - `registry.apply_stack(rgba, effects: list[Effect], space, training: bool = False) -> Tensor`: enabled effects only. Unknown kinds are skipped with one `warnings.warn` per kind. In training, `skip` effects are left out and `soft` effects get `soft=True`.
   - `registry.stack_reach(effects) -> float`: the sum of the enabled effects' reach.
-  - `registry.catalogue() -> list[dict]`, one dict per effect: `{kind,label,group,help,training,local,picture,reach:REACH,params:[...],passes:[glsl...],icon:svg,example:bool}`.
+  - `registry.catalogue() -> list[dict]`, one dict per effect: `{kind,label,group,help,training,training_note,local,picture,reach:REACH,params:[...],passes:[glsl...],icon:svg,example:bool}`.
   - `GLSL_PRELUDE: str`: `#version 300 es`, `precision highp float`, `uniform sampler2D uIn` (this pass's input), `uniform sampler2D uOrig` (the effect's input), `uniform vec2 uSize` (pixels), `in vec2 vPx` (pixel coords, centres at .5), `out vec4 outColor`, and `vec4 at(vec2 px)` (bilinear, clamped to the edge). Params arrive as `uniform float|vec2|vec3 p_<name>`.
   - `split_passes(src: str) -> list[str]`: splits on `//@pass` and prefixes the prelude. Each pass defines `vec4 effect()`, and the prelude's `main` writes `outColor = effect()`.
 
@@ -277,6 +277,7 @@ docs/effects.md                 effects style guide
     - An off step is dimmed, with a dashed arrow into it.
     - Hovering a tile shows Duplicate (`add_effect` at index+1 with the same params) and Remove. HTML5 drag-and-drop shows an amber drop bar and sends `move_effect`. Clicking the eye sends `set_effect enabled`.
     - Past three rows the strip scrolls (`max-height` = 3 rows) and `scrollIntoView({block:"nearest"})` keeps the selected tile visible.
+    - **Training marks** (asked by the user 16 Dec): a `soft` effect carries a small "≈ surrogate" badge (dumbbell icon plus ≈) on its step tile, in its settings header and on its picker tile; a `skip` effect carries "not trained" (dumbbell struck through). Hovering either sends its `training_note` to the help bar. `exact` effects carry no badge. Vitest: `trainingBadge(spec) -> null | {label, help}` gives null for exact, "≈ surrogate" with the note for soft, "not trained" for skip.
     - Below the strip: number, icon, name, Example button (when `spec.example`), the before/after pair, then the settings via `<Setting>`. Help goes to the help bar.
   - Step tiles show plain coloured squares until Task 9, where they get pictures.
   - Every new control has a visible label and an icon. Right-click resets a setting.
@@ -333,7 +334,7 @@ Each effect is one folder. Task 1's checks and Task 6's parity run on it automat
   - params: `level` 0–1, default 0.5; `softness` 0–0.5, default 0.02; `channel` choice ["luma", "alpha"].
   - luma: `v = smoothstep(level-s, level+s, luma(unpremult rgb))`, output `(v*a, v*a, v*a, a)`.
   - alpha: `a' = smoothstep(...)(a)` with colour kept: `rgb' = rgb/a*a'`.
-  - `soft=True` uses `s = max(s, 0.05)`. training soft, local, picture curve, group Tone.
+  - `soft=True` uses `s = max(s, 0.05)`. training_note: "Trains through a smooth step at least 0.05 wide; a hard step has no gradient." training soft, local, picture curve, group Tone.
   - Tests: with softness 0, luma 0.6 maps to 1 and 0.4 to 0; with `soft=True` at softness 0 the gradient at luma 0.52 is non-zero.
 - **Colour to alpha**:
   - params: `colour` default `#ffffff`; `range` 0–1, default 0.1; `falloff` 0–1, default 0.3.
