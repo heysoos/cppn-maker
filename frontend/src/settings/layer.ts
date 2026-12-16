@@ -30,11 +30,14 @@ export const LAYER = {
   }),
   mask_channel: choice<Mask["channel"]>({
     label: "Read from",
-    help: "Which part of the mask image decides where the layer shows.",
+    help: "Which part of the picture decides where the layer shows.",
     default: "alpha",
     options: [
-      { value: "alpha", label: "Transparency" },
-      { value: "luma", label: "Brightness" },
+      { value: "alpha", label: "Alpha", swatch: "var(--c-chan-a)", help: "The picture's transparency: shows where it is solid." },
+      { value: "luma", label: "Light", help: "The picture's brightness: shows where it is light." },
+      { value: "r", label: "R", swatch: "var(--c-chan-r)", help: "The red channel: shows where the picture is red." },
+      { value: "g", label: "G", swatch: "var(--c-chan-g)", help: "The green channel: shows where the picture is green." },
+      { value: "b", label: "B", swatch: "var(--c-chan-b)", help: "The blue channel: shows where the picture is blue." },
     ],
   }),
   mask_invert: flag({ label: "Invert", help: "Shows the layer where the mask is dark instead of light.", default: false }),

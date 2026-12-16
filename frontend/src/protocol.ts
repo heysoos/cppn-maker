@@ -14,7 +14,9 @@ export type Levels = [number, number, number, number, number];
 export type ChannelCurve = { exposure?: number; contrast?: number; levels?: Levels; points?: CurvePoint[] };
 export type ColorAdjust = { exposure: number; contrast: number; saturation: number; hue: number; invert: boolean; curves: Partial<Record<CurveChannel, ChannelCurve>> };
 /** `fill` is the mask past the edge of its image: 0 hides (imported masks), 1 shows (painted ones). */
-export type Mask = { asset: string; transform: Transform; invert: boolean; linked: boolean; channel: "alpha" | "luma"; fill?: number };
+export type MaskChannel = "alpha" | "luma" | "r" | "g" | "b";
+// `layer`: a layer's id (its own included) whose picture makes the mask, live; empty or missing: the image `asset`
+export type Mask = { asset: string; transform: Transform; invert: boolean; linked: boolean; channel: MaskChannel; fill?: number; layer?: string };
 export type ImageInput = { asset: string; gain: number };
 export type GradientStop = [number, string];
 
@@ -265,7 +267,7 @@ export type Command =
   // with `tip`, dabs of that tip (`flow` per dab, `seed` for its random parts); without, the original line brush (`feather`)
   | { op: "paint"; id: string; on: "mask" | "layer"; points: [number, number][]; size: number; feather?: number; opacity: number; erase: boolean; colour?: string; tip?: Tip; flow?: number; seed?: number }
   | { op: "apply_preset"; id: string; name: string; props: Partial<Omit<NetworkSpec, "seed">>; z?: number[] }
-  | { op: "set_mask"; id: string; mask: (Partial<Mask> & { asset: string }) | null }
+  | { op: "set_mask"; id: string; mask: (Partial<Mask> & ({ asset: string } | { layer: string })) | null }
   | { op: "set_mask_props"; id: string; props: Partial<Omit<Mask, "transform">> & { transform?: Partial<Transform> } }
   | { op: "add_cppn"; seed?: number; preset?: string }
   | { op: "add_image"; asset: string }

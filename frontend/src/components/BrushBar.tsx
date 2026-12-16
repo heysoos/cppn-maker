@@ -175,6 +175,11 @@ export function BrushBar() {
     return (
       <div className="brush-bar">
         {pick}
+        {layer.mask?.layer && (
+          <span className="brush-what" {...helpAttrs("Live mask", "This mask is read from a layer. The first stroke turns it into pixels, as it looks now; undo brings the link back.")}>
+            Live mask: a stroke makes it pixels.
+          </span>
+        )}
         {tool === "brush" ? (
           <Segmented
             value={brush.erase ? "erase" : "paint"}

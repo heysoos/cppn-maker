@@ -16,9 +16,10 @@ import { LAYER, type Channel } from "../settings/layer";
 import { newGestureId, useApp } from "../state/store";
 import { adjustActive, adjustPixels, histogram } from "../gl/curves";
 import { helpAttrs, Setting } from "../kit";
-import { Button, Section } from "./controls";
+import { Button, Section, Select } from "./controls";
 import { CurveEditor, LevelsRow } from "./CurveEditor";
 import { FillSection } from "./FillSection";
+import { maskSource, maskSources } from "../layers/maskSources";
 
 type LayerProps = Extract<Command, { op: "set_layer" }>["props"];
 type MaskProps = Extract<Command, { op: "set_mask_props" }>["props"];
@@ -53,6 +54,16 @@ export function LayerTab({ layer }: { layer: Layer }) {
         mask: { asset: asset.id, channel: asset.hasAlpha ? "alpha" : "luma" },
       });
   };
+  const layers = useApp((s) => s.doc?.layers ?? []);
+  const mask = layer.mask;
+  const fromLayer = !!mask?.layer;
+  const source = maskSource(layer);
+  const pickSource = (value: string) => {
+    if (value === "") sendCmd({ op: "set_mask", id: layer.id, mask: null });
+    else if (value === "image") void importMask();
+    else sendCmd({ op: "set_mask", id: layer.id, mask: { layer: value, channel: mask?.channel ?? "luma", invert: mask?.invert ?? false } });
+  };
+  const sources = maskSources(layer, layers);
   const setMask = (props: MaskProps, gesture?: string) =>
     sendCmd({ op: "set_mask_props", id: layer.id, props }, gesture);
 
@@ -187,7 +198,7 @@ export function LayerTab({ layer }: { layer: Layer }) {
 
       <Section
         title="Mask"
-        help="A greyscale image, or a picture's transparency, that chooses where this layer shows. Canvas-sized lines up exactly."
+        help="Chooses where this layer shows: an image, another layer as it looks (live), or this layer's own picture."
         actions={
           layer.mask ? (
             <Button
@@ -202,32 +213,37 @@ export function LayerTab({ layer }: { layer: Layer }) {
           )
         }
       >
-        {layer.mask ? (
+        <div {...helpAttrs("Made from", "An image, or a layer's picture, kept live: a CPPN layer's mask follows its network.")}>
+          <Select label="Made from" value={source} options={sources} onChange={pickSource} />
+        </div>
+        {mask ? (
           <>
             <Setting
               spec={LAYER.mask_channel}
-              value={layer.mask.channel}
+              value={mask.channel}
               onChange={(channel) => setMask({ channel })}
             />
             <Setting
               spec={LAYER.mask_invert}
-              value={layer.mask.invert}
+              value={mask.invert}
               onChange={(invert) => setMask({ invert })}
             />
-            <Setting
-              spec={LAYER.mask_linked}
-              value={layer.mask.linked}
-              onChange={(linked) => setMask({ linked })}
-            />
-            <TransformGrid
-              transform={layer.mask.transform}
-              onChange={(transform, g) => setMask({ transform }, g)}
-            />
-            <Button onClick={importMask}>Replace image</Button>
+            {!fromLayer && (
+              <>
+                <Setting
+                  spec={LAYER.mask_linked}
+                  value={mask.linked}
+                  onChange={(linked) => setMask({ linked })}
+                />
+                <TransformGrid
+                  transform={mask.transform}
+                  onChange={(transform, g) => setMask({ transform }, g)}
+                />
+                <Button onClick={importMask}>Replace image</Button>
+              </>
+            )}
           </>
-        ) : (
-          <p className="caption">No mask</p>
-        )}
+        ) : null}
       </Section>
     </>
   );

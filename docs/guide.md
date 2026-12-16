@@ -35,6 +35,7 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 - Shift- or Ctrl-click selects several; moving, scaling, rotating and layer settings apply to all of them.
 - Drag down the eye or target column to switch many layers at once.
 - Right-click a layer for masks and clipping. A clipped layer shows only where the layer below it does.
+- A mask is **Made from** an image, another layer, or the layer itself (Layer tab, Mask), read through its **Alpha**, **Light**, **R**, **G** or **B**. A layer's mask stays live: a CPPN source follows its network as it trains. Painting on such a mask turns it into pixels first; undo brings the link back.
 - CPPN, fill and imported image layers are live: their pixels come from their settings, so the brush paints only their mask. **Rasterize** (right-click, or the brush bar when Pixels is picked) turns one into pixels you can paint, looking the same; undo brings the live layer back. **+ Layer above** paints on a new layer instead.
 - What the brush paints follows the thumbnails: click a layer's picture to paint its pixels, its mask thumbnail to paint the mask (the one painted is outlined). Alt-click the mask thumbnail to see the mask alone; the overlay shows it in red over the artwork. B on a live layer paints its mask.
 - A target layer is left out of the artwork and the export; it is what other layers train toward.
