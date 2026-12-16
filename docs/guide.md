@@ -79,6 +79,41 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 - **Warmup and gradients** (folded under Learning) holds the rarely changed ones. **Warmup** climbs to the learning rate over a run's first steps (100 for new layers), so the first steps keep the look; a run that carries on skips it. **Schedule**: Cosine eases the rate down to the **End rate** at Stop after (without a limit, Decay applies); Steps multiplies by Decay every so many steps. **Clip gradients** caps the length of each step's gradient (1 for new layers; 0 turns it off). **Smoothing** shows, and keeps at Stop, the weights averaged over recent steps (0.99 is about the last hundred): steadier previews, less shimmer. **First layer rate** slows the Fourier features and the first layer, which hold the overall layout. **Coarse to fine** (Fourier waves other than Classic) fades the waves in over that many steps, broadest first, so the layout settles before the detail; the canvas shows the waves as far as they have opened. **Equalise layer gradients** rescales each layer's gradient to unit size every step. Projects saved before these existed keep training as they did: no warmup, Steps, no clipping.
 - Training carries on where it stopped: the optimiser, the learning-rate schedule and the chart are kept with the layer, in duplicates and pasted copies, and in the saved project. **Start fresh** forgets them.
 
+## Effects
+
+The **Effects** tab (after Layer) is for every kind of layer. Effects change how a layer looks and
+what training aims for, and never touch the layer's own pixels, so you can edit or remove them at
+any time.
+
+- **+ Effect** opens tiles grouped by kind (Blur, Edges, Tone, Alpha, Distort, Stylise); each tile
+  shows the effect on this layer. Eight to start: Blur, Sharpen, Edges, Threshold, Colour to alpha,
+  Choke, Twirl and Mirror.
+- The stack is a **chain of small pictures**, read left to right and then onto the next row. Each
+  shows the layer after that step, starting from the plain layer, and the last is the result. The
+  eye turns a step off (it stays, dimmed, and passes its picture on); drag a step to reorder it
+  (an amber bar shows where it lands); right-click for Duplicate and Remove.
+- Click a step to see its settings below the chain, with the picture going into it and out of it.
+  Drag sliders and the canvas follows at once, even while training. Sizes are a share of the
+  canvas's short side, so an effect looks the same at any zoom or export size. Twirl's centre and
+  Mirror's line are handles on the canvas; they move with the layer.
+- Layers with effects carry an **fx** mark in the Layers list. Click it to turn all of that layer's
+  effects off and on; they are kept.
+- **Train through** (the dumbbell with a small fx tag) makes training compare the layer as the
+  canvas shows it, after its colour settings and effects, with its goals. It is on by default;
+  switch it off to train the plain layer. An effect training does not see exactly is marked: **≈**
+  (surrogate: Threshold is trained through a smooth step) or **not trained** (left out); point at
+  the mark for why. Effects that read neighbouring pixels make a layer on Scatter or Patches train
+  on the full grid while they are on, and the Train tab says so. `docs/effects.md` says how each
+  effect trained.
+- **Apply** bakes the colour settings and the switched-on effects into pixels and removes the
+  effects, like Rasterize: it looks the same, but a CPPN becomes an image you can paint. Undo brings
+  the live layer back. Rasterize alone keeps the effects live, with their settings adjusted to the
+  baked layer.
+- **Example** (on effects that need a set-up: Colour to alpha, Choke, Threshold, Mirror) adds a
+  small scene above the selected layer, named "<Effect> example: ...", and some are ready to train:
+  press Start and watch a network learn bold shapes through Threshold, or symmetry through Mirror.
+  It is one undo step.
+
 ## Tools and shortcuts
 
 | Key | Tool |

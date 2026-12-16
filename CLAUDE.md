@@ -11,6 +11,7 @@ src/cppn_maker/
   document/         the document model (layers, masks, training settings) and its validation
   net/              the CPPN network, coordinates, input expressions, presets
   render/           one layer -> pixels (also progressive preview, speed benchmark)
+  effects/          layer effects, one folder each (blur, mirror, ...): spec, torch apply, GLSL, icon
   composite/        layers -> one picture (blend modes, colour adjustments)
   assets/           imported and painted images, and sampling them
   paint/            brush strokes on masks and paint layers
@@ -25,6 +26,7 @@ frontend/src/
   components/       the UI: CanvasView, LayersPanel, NetworkTab, TrainTab, LayerTab, controls
   gl/               WebGL compositor and shaders
   state/store.ts    app state; protocol.ts holds the types shared with the engine
+  effects/          the Effects tab, the effect catalogue, the offscreen GL runner
   render/           what to ask the engine to draw; strokes waiting for the engine
   styles/, themes/  CSS; colours live only in themes/
 tests/              pytest, one file per engine area

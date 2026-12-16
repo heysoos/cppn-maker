@@ -1,3 +1,80 @@
+# Effects style guide
+
+How a layer effect is written in CPPN Maker, so a new one looks and behaves like the ones already
+there. An effect is one folder; adding one should touch nothing else. `docs/ui-style.md` has the
+rules for the settings controls themselves.
+
+## The folder
+
+```
+src/cppn_maker/effects/<kind>/
+  effect.py     SPEC, REACH and apply()
+  effect.glsl   the same effect for the canvas: one or more passes, split by a //@pass line
+  icon.svg      the effect's picture in the picker and the chain
+  example.py    optional: a scene that shows the effect (see Examples)
+```
+
+The folder name is the effect's kind and must equal `SPEC.kind`. `registry.py` finds every folder
+by itself and sends the UI a catalogue (specs, help, GLSL, icons) when it connects; nothing about
+an effect is written in the frontend unless it needs a control of its own. The base types are in
+`effects/base.py`.
+
+`effect.py` holds:
+
+- `SPEC`: an `EffectSpec` with `kind`, `label`, `group` (Blur, Edges, Tone, Alpha, Distort or
+  Stylise), `help`, `params`, `training`, `local`, `picture` and, for soft and skip, a
+  `training_note`.
+- `REACH`: how far a pixel reads from, in canvas units, as a function of the settings: `0` for a
+  local effect, `"inf"` for one that reads anywhere (Twirl, Mirror), or
+  `{"param": name, "factor": f, "plus": name}` (`factor` times that setting, plus the size of
+  another). The engine pads a region by the stack's total reach and crops afterwards.
+- `apply(rgba, p, soft=False)`: `rgba` is an (H, W, 4) float32 tensor of premultiplied colour, and
+  the result is the same shape and also premultiplied. `p` holds resolved settings (below).
+  Use torch operations that keep gradients, so training can go through it.
+
+`Param` is `name`, `kind` (`amount`, `choice`, `flag`, `colour` or `point`), `label`, `help`,
+`default`, and for amounts `min`, `max`, `unit` and an optional `step` (snaps to multiples from
+`min`; 1 for a whole number, as Mirror's segments). A `choice` lists `choices`.
+
+## Units and the pixel convention
+
+- **Sizes are a share of the canvas's short side** (which spans 2), not pixels, so an effect looks
+  the same on the zoomed canvas, a thumbnail, an export and the training grid. Give the param
+  `unit="size"`; `resolve()` hands `apply` pixels.
+- **Angles** are `unit="angle"` in radians, and `resolve()` adds the layer's rotation. A range for
+  an angle is one full period of the effect (Mirror's is 0 to 2π), because Rasterize and Apply wrap
+  a rebased angle round it.
+- **Points** are `unit="point"`: a place in the layer's own space; `apply` gets (col, row).
+- **Space** is where the layer's pixels sit: the render region and the layer's transform.
+  Effects live in the layer's space, so moving, turning or scaling a layer carries the twirl centre
+  and the mirror line with it, and scaling the layer scales its blur.
+- **Pixels** are premultiplied RGBA; coordinates are continuous with pixel centres at +0.5; past the
+  edge, reads clamp to the edge pixel (`sample_at`, the GLSL `at()`). The canvas, thumbnails,
+  export, Apply and training all treat the edge alike.
+- A zero-width smoothstep is a hard step (Threshold's `smooth_step`): never divide by the width.
+- Effects work on the colours as they are, with no conversion to linear light.
+
+## Reach and `local`
+
+`local=True` means each pixel depends only on itself (Threshold, Colour to alpha). Anything that
+reads neighbours is not local. Reach tells the engine how much extra to render around a region;
+Choke's blur widens to |amount| / 3, so its reach follows the amount. While a drag grows the reach
+past what is cached, the canvas clamps to the edge of the cache and the engine fills it in when the
+drag ends.
+
+## Training rules
+
+Set `training` to one of:
+
+- `exact`: the gradient flows through `apply` as it is (Blur, Choke, Sharpen, Twirl, Mirror, Edges,
+  Colour to alpha). `training_note` stays empty.
+- `soft`: while training, `apply` is called with `soft=True` and uses a smooth stand-in (Threshold:
+  a step at least 0.05 wide). The UI shows "≈ surrogate" on it. `training_note` says what the
+  stand-in is.
+- `skip`: left out of the training render. The UI shows "not trained". `training_note` says why.
+
+`apply_stack(..., training=True)` does the leaving out and the `soft` flag.
+
 ## Training through
 
 By default a layer trains through its colour settings and its effects: the picture the goals judge is the one the canvas shows. The "Train through" switch in the Effects tab turns this off per layer. Effects marked "skip" are left out, and "soft" ones train through a smooth stand-in.
@@ -10,3 +87,50 @@ What we saw training each effect for 300 steps on the CPU (96 by 96, a small net
 - Threshold: trained, with one brief rise in the loss. The stand-in step is at least 0.05 wide; a harder step has no gradient to follow, so keep Softness above zero for training.
 - Colour to alpha: trained, but slowly, and it only moves the transparency of the layer, so aim at an image with a clear outline.
 - Edges: the losses judge straight (not premultiplied) colour, and the lines are one flat colour, so with "Lines" alone the net gets no signal and the loss does not move. "Lines over layer" trains normally; for lines alone, use an RGBA layer and a goal on its opacity. Very thin lines (the default width at a low training resolution) are less than a pixel wide and give little signal either.
+
+## Examples
+
+An effect gets an `example.py` when what it does depends on something the user would have to set
+up first: what is below it, a particular kind of picture, or training through it. Effects that act
+on any picture (Blur, Sharpen, Edges) get none. Colour to alpha, Choke, Threshold and Mirror have
+one.
+
+`example(doc, above, add_asset)` returns a list of ordinary commands, so it is one undo step and
+saves like anything else. `effects/scene.py` has the helpers: `picture` and `big_text` draw
+targets in code (nothing is bundled and nothing in `target_images/` is used), and `scene` turns a
+list of layers (bottom first, each with `effects` and `train`) into `add_cppn` / `add_image`,
+`set_layer`, `add_effect`, `set_train` and `move_layer` commands, placing them just above `above`
+(or on top). Name each layer "<Label> example: <part>". An example may set up training with a target
+layer and goals so that pressing Start shows the effect training. The UI sends the `place_example`
+message; the Example button sits in the effect's settings and a mark on its tile in the picker.
+
+## Icons
+
+14 by 14 (`viewBox="0 0 14 14"`), line drawn in `currentColor` so it takes the theme's ink. No hex
+colours: a test rejects a `#`.
+
+## Help
+
+Help for the effect, every setting and every training note is a plain sentence: a capital, a full
+stop, 120 characters at most, not repeating the label, saying what the extremes do. It shows in the
+help bar. Gestures never go in the help.
+
+## Adding an effect
+
+1. Make `src/cppn_maker/effects/<kind>/` with `effect.py`, `effect.glsl` and `icon.svg`. Pick
+   `training`, `local`, `REACH` and `picture` (`split` before and after, `curve` for threshold-like
+   tone, `handle` for an on-canvas point).
+2. Nothing else is registered. One parametrised test each then runs for the folder
+   (`tests/test_effects.py`, `test_effects_glsl.py`): the spec is complete, help and notes are the
+   right length, the icon is 14 by 14 with no colour literals, default settings change the picture,
+   gradients flow (not for `skip`), reach covers what `apply` reads, and the output is
+   premultiplied and in range. The GLSL parity test (the shader and `apply` agree within 2/255 on
+   reference pictures) needs an OpenGL context through `moderngl` and is skipped on a machine
+   without one, so run it somewhere with a GPU before you finish.
+3. Write the effect's own tests for what it promises (a constant picture stays constant, zero
+   amount is the identity, and so on) and a training try-out; add what you saw to Training through.
+4. Add an `example.py` if the rule above says so.
+5. `docs/mcp.md` needs nothing new: `add_effect` and `set_effect` take any kind and any settings.
+   Saved files with an unknown kind keep it and skip it with a warning; missing settings take their
+   defaults.
+
