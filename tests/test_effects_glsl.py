@@ -161,3 +161,11 @@ def test_parity_wide_edges(ctx):
     """Edges at a width of about 0.05 on a scaled layer: the wide Sobel taps agree too."""
     base = space_for()
     _check(ctx, "edges", Space(base.region, Transform(scale=4.2)), {"width": 0.05})
+
+
+def test_parity_choke_spread_and_choke(ctx):
+    """Choke at a move many times its smoothing, both ways: the widened blur and level agree."""
+    base = space_for()
+    space = Space(base.region, Transform(scale=4.0))
+    _check(ctx, "choke", space, {"amount": 0.02})
+    _check(ctx, "choke", space, {"amount": -0.02})

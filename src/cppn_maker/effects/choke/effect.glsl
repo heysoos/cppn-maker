@@ -1,7 +1,8 @@
 //@pass
 uniform float p_smooth;
+uniform float p_amount;
 vec4 effect() {
-    float sigma = max(p_smooth, 1e-4);
+    float sigma = max(max(p_smooth, abs(p_amount) / 3.0), 1e-4);
     int n = int(ceil(3.0 * sigma));
     // past 16 taps a side the taps spread out to a stride of n / 16, read between pixels
     int k = min(n, 16);
@@ -18,8 +19,9 @@ vec4 effect() {
 }
 //@pass
 uniform float p_smooth;
+uniform float p_amount;
 vec4 effect() {
-    float sigma = max(p_smooth, 1e-4);
+    float sigma = max(max(p_smooth, abs(p_amount) / 3.0), 1e-4);
     int n = int(ceil(3.0 * sigma));
     // past 16 taps a side the taps spread out to a stride of n / 16, read between pixels
     int k = min(n, 16);
@@ -46,9 +48,10 @@ float phi(float z) {
 }
 vec4 effect() {
     vec4 b = at(vPx);
-    float sigma = max(p_smooth, 1e-4);
+    float sigma = max(max(p_smooth, abs(p_amount) / 3.0), 1e-4);
     float level = phi(-p_amount / sigma);
-    float a2 = smoothstep(level - 0.1, level + 0.1, b.a);
+    float w = max(min(0.1, min(level, 1.0 - level)), 1e-6);
+    float a2 = smoothstep(level - w, level + w, b.a);
     vec3 rgb = b.rgb / max(b.a, 1e-4) * a2;
     return vec4(min(rgb, vec3(a2)), a2);
 }
