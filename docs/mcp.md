@@ -89,6 +89,11 @@ Coordinates: the canvas spans x from −aspect to aspect and y from −1 to 1, w
 width divided by its height. `rotation` is in radians. Changing `widths` or other shape settings
 restarts a layer's weights from its seed.
 
+`activation` is `tanh` or `sine` (SIREN). On a tanh network, `activations` lists each layer's
+activation, the input sum first; layers it does not reach are `none`, then `tanh`. Each is one of
+`none` (linear), `tanh`, `sin`, `cos`, `abs`, `sigmoid`, `gauss` (exp(−u²)), `gabor` (the real
+WIRE wavelet, cos(4u)·exp(−u²)) or `finer` (sin((|u|+1)·u)). Changing them keeps the weights.
+
 ### Training objectives
 
 Each objective has an `id`, a `kind` and a `weight`.

@@ -44,7 +44,9 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 - Under the diagram: the **seed**, **Randomise** (new values for everything that is not locked) and **Variations**.
 - **Presets** are thumbnails of the selected layer in each preset's network. Save your own.
 - **Inputs**: up to eight formulas over `x y r a`, with thumbnails, and the **input scale** (how far the coordinates reach).
-- **Layers**: one width per layer and an activation for each. Fourier features show example waves.
+- **Layers**: one width per layer and an activation for each, drawn as its curve: tanh, sin, cos, abs,
+  sigmoid, gauss (a bell: soft blobs), Gabor (a ripple under a bell) and FINER (a wave that speeds up
+  away from 0: fine detail), or linear. Fourier features show example waves.
 - **Output** and **Latent**.
 
 ## Train
