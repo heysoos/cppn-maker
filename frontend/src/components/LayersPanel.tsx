@@ -5,7 +5,7 @@ import { chooseImages, onFrame, send } from "../net/socket";
 import { placeMenu } from "../place";
 import type { Layer } from "../protocol";
 import { canvasRect } from "../render/scheduler";
-import { drawOwnLook, rawPicture, type RawPicture } from "../render/ownLook";
+import { drawOwnLook, lookKey, rawPicture, type RawPicture } from "../render/ownLook";
 import { thumbAsk } from "../render/thumbs";
 import { isSoloing, toggleSolo } from "../solo";
 import { newGestureId, paints, useApp } from "../state/store";
@@ -23,7 +23,8 @@ export function Thumb({ layer, view = "list", painting, onPick }: { layer: Layer
   const ref = useRef<HTMLCanvasElement>(null);
   const raw = useRef<RawPicture | null>(null);
   const [got, setGot] = useState(0);
-  const look = JSON.stringify(layer.adjust);
+  const look = lookKey(layer);
+  const catalogue = useApp((s) => s.effectCatalogue);
   const key = useApp((s) => s.renderKeys[layer.id]);
   const busy = useApp((s) => s.gestures > 0);
   const doc = useApp((s) => s.doc);
@@ -47,8 +48,8 @@ export function Thumb({ layer, view = "list", painting, onPick }: { layer: Layer
     };
   }, [key, busy, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the layer's colour settings are added here, as the canvas adds them: a colour edit shows at once
-  useEffect(() => drawOwnLook(ref.current, raw.current, layer.adjust), [got, look]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the layer's colour settings and effects are added here, as the canvas adds them: an edit shows at once
+  useEffect(() => drawOwnLook(ref.current, raw.current, layer), [got, look, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <canvas ref={ref} className="layer-thumb" width={width} height={height} data-painting={painting || undefined} onClick={onPick} />;
 }

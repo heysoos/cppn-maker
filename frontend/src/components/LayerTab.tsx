@@ -10,11 +10,12 @@ import type {
   Levels,
   Transform,
 } from "../protocol";
+import { drawOwnLook, lookKey, rawPicture, type RawPicture } from "../render/ownLook";
 import { canvasRect } from "../render/scheduler";
 import { thumbAsk } from "../render/thumbs";
 import { LAYER, type Channel } from "../settings/layer";
 import { newGestureId, useApp } from "../state/store";
-import { adjustActive, adjustPixels, histogram } from "../gl/curves";
+import { adjustActive, histogram } from "../gl/curves";
 import { helpAttrs, Setting } from "../kit";
 import { Button, Section, Select } from "./controls";
 import { CurveEditor, LevelsRow } from "./CurveEditor";
@@ -284,12 +285,14 @@ function TransformGrid({
 
 const PIC = 160;
 
-/** The layer's own picture before the colour settings and after them, side by side. */
+/** The layer's own picture before the colour settings and after them (and its effects, as the
+ *  canvas shows it), side by side. */
 function BeforeAfter({ layer, onPixels }: { layer: Layer; onPixels: (pixels: ImageData) => void }) {
   const before = useRef<HTMLCanvasElement>(null);
   const after = useRef<HTMLCanvasElement>(null);
-  const raw = useRef<ImageData | null>(null);
+  const raw = useRef<RawPicture | null>(null);
   const [got, setGot] = useState(0);
+  const catalogue = useApp((s) => s.effectCatalogue);
   const key = useApp((s) => s.renderKeys[layer.id]);
   const busy = useApp((s) => s.gestures > 0);
   const doc = useApp((s) => s.doc);
@@ -302,12 +305,8 @@ function BeforeAfter({ layer, onPixels }: { layer: Layer; onPixels: (pixels: Ima
     const ask = thumbAsk(layer.id, "before-after");
     const off = onFrame("thumb", (frame) => {
       if (!ask.takes(frame.header)) return;
-      raw.current = new ImageData(
-        new Uint8ClampedArray(frame.pixels),
-        frame.header.width,
-        frame.header.height,
-      );
-      onPixels(raw.current);
+      raw.current = rawPicture(frame);
+      onPixels(new ImageData(raw.current.pixels, raw.current.width, raw.current.height));
       setGot((n) => n + 1);
     });
     const timer = window.setTimeout(
@@ -328,30 +327,21 @@ function BeforeAfter({ layer, onPixels }: { layer: Layer; onPixels: (pixels: Ima
     };
   }, [layer.id, key, busy, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // colour edits are drawn here, without asking the engine
+  // colour and effect edits are drawn here, without asking the engine
+  const look = lookKey(layer);
   useEffect(() => {
     const src = raw.current;
     if (!src || !before.current || !after.current) return;
-    before.current.getContext("2d")!.putImageData(src, 0, 0);
-    after.current
-      .getContext("2d")!
-      .putImageData(
-        new ImageData(
-          adjustPixels(src.data, layer.adjust),
-          src.width,
-          src.height,
-        ),
-        0,
-        0,
-      );
-  }, [got, layer.adjust]);
+    before.current.getContext("2d")!.putImageData(new ImageData(src.pixels, src.width, src.height), 0, 0);
+    drawOwnLook(after.current, src, layer);
+  }, [got, look, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div
       className="kit-ba"
       {...helpAttrs(
         "Before and after",
-        "This layer's own picture before the colour settings below, and after them.",
+        "This layer's own picture before the colour settings below, and after them, with its effects, as the canvas shows it.",
       )}
     >
       {(["before", "after"] as const).map((k) => (

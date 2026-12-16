@@ -3,14 +3,75 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Block, helpAttrs, NumberField, Setting } from "../kit";
 import { useWidth } from "../kit/useWidth";
+import { onFrame, send as sendMessage } from "../net/socket";
 import { DEFAULT_TRAIN, type Command, type Effect, type EffectParam, type EffectSpec, type Layer } from "../protocol";
+import { drawOwnLook, lookKey, rawPicture, stackFor, type Look, type RawPicture } from "../render/ownLook";
+import { canvasRect } from "../render/scheduler";
+import { thumbAsk } from "../render/thumbs";
 import type { AmountSpec, ChoiceSpec, FlagSpec } from "../settings/spec";
 import { newGestureId, useApp } from "../state/store";
 import { settingFor } from "./catalogue";
-import { EffectIcon, Icon } from "./icons";
+import { EffectIcon, Icon, type IconName } from "./icons";
 
 const STEP_PX = 70; // a step tile and the arrow after it
 const MIN_PER_ROW = 3;
+const PIC = 160; // the long side of the layer's picture every tile here is drawn from
+
+/** How many switched-on steps a picture after step `index` shows (-1: the plain layer). */
+export function upToStep(layer: Pick<Layer, "effects">, index: number): number {
+  return layer.effects.slice(0, index + 1).filter((e) => e.enabled).length;
+}
+
+/** A picker tile's look: the layer as + Effect would leave it, with this effect at its defaults after its steps. */
+export function pickerLook(layer: Layer, kind: string): Look {
+  return { ...layer, effects_on: true, effects: [...stackFor(layer), { id: "picker", kind, enabled: true, params: {} }] };
+}
+
+/** Enter or Space on a step tile picks it; keys pressed on the tile's own buttons are theirs. */
+export function stepKeyDown(e: { key: string; target: unknown; currentTarget: unknown; preventDefault: () => void }, onPick: () => void): void {
+  if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+  if (e.key === " ") e.preventDefault(); // not a page scroll
+  onPick();
+}
+
+/** The icon on a setting's row: what kind of setting it is. */
+export function paramIcon(p: Pick<EffectParam, "name" | "kind" | "unit">): IconName {
+  if (p.kind === "point" || p.unit === "point" || /centre|center|point/.test(p.name)) return "centre";
+  if (p.unit === "angle" || /angle/.test(p.name)) return "angle";
+  if (p.unit === "size" || /radius|size|width/.test(p.name)) return "radius";
+  return "fx";
+}
+
+/** The layer's own picture, of the whole canvas, as the engine draws it: every tile here is drawn from it. */
+function useLayerPicture(layer: Layer): RawPicture | null {
+  const [raw, setRaw] = useState<RawPicture | null>(null);
+  const key = useApp((s) => s.renderKeys[layer.id]);
+  const busy = useApp((s) => s.gestures > 0);
+  const doc = useApp((s) => s.doc);
+  const aspect = doc ? doc.canvas.width_px / doc.canvas.height_px : 1;
+  const width = aspect >= 1 ? PIC : Math.max(8, Math.round(PIC * aspect));
+  const height = aspect >= 1 ? Math.max(8, Math.round(PIC / aspect)) : PIC;
+  useEffect(() => {
+    if (!doc || !key || busy) return;
+    const ask = thumbAsk(layer.id, "effects");
+    const off = onFrame("thumb", (frame) => ask.takes(frame.header) && setRaw(rawPicture(frame)));
+    const timer = window.setTimeout(() => sendMessage({ type: "render", layer: layer.id, kind: "thumb", region: { ...canvasRect(doc), width, height }, req: ask.req, slot: ask.slot }), 300);
+    return () => {
+      window.clearTimeout(timer);
+      off();
+    };
+  }, [layer.id, key, busy, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  return raw;
+}
+
+/** A picture of the layer as the canvas shows it, through its first `upTo` switched-on steps. */
+function Pic({ raw, look, upTo }: { raw: RawPicture | null; look: Look; upTo?: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const catalogue = useApp((s) => s.effectCatalogue);
+  const key = lookKey(look);
+  useEffect(() => drawOwnLook(ref.current, raw, look, upTo), [raw, key, upTo, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <canvas ref={ref} className="fx-pic" width={raw?.width ?? 1} height={raw?.height ?? 1} />;
+}
 
 /** The chain's cells (indices 0..n-1) in rows of `perRow`, read left to right. */
 export function chainRows(n: number, perRow: number): number[][] {
@@ -67,6 +128,7 @@ export function EffectsTab({ layer }: { layer: Layer }) {
   const sel = found >= 0 ? found : effects.length - 1;
   const effect = effects[sel];
   const spec = effect ? catalogue[effect.kind] : undefined;
+  const raw = useLayerPicture(layer);
 
   return (
     <div className="fx-tab">
@@ -78,9 +140,9 @@ export function EffectsTab({ layer }: { layer: Layer }) {
           Effect
         </button>
       </div>
-      {picking && <Picker layer={layer} onClose={() => setPicking(false)} />}
-      <Chain layer={layer} sel={sel} onAdd={() => setPicking(true)} />
-      {effect && spec && <EffectSettings layer={layer} effect={effect} index={sel} spec={spec} />}
+      {picking && <Picker layer={layer} raw={raw} onClose={() => setPicking(false)} />}
+      <Chain layer={layer} raw={raw} sel={sel} onAdd={() => setPicking(true)} />
+      {effect && spec && <EffectSettings layer={layer} raw={raw} effect={effect} index={sel} spec={spec} />}
       {effect && !spec && <p className="caption">This copy of CPPN Maker does not know the effect “{effect.kind}”; it is kept but not drawn.</p>}
     </div>
   );
@@ -108,8 +170,8 @@ function ThroughSwitch({ layer }: { layer: Extract<Layer, { kind: "cppn" }> }) {
   );
 }
 
-/** + Effect: every kind of effect, grouped. Pictures of each come later (Task 9). */
-function Picker({ layer, onClose }: { layer: Layer; onClose: () => void }) {
+/** + Effect: every kind of effect, grouped, each tile a picture of this layer with that effect added. */
+function Picker({ layer, raw, onClose }: { layer: Layer; raw: RawPicture | null; onClose: () => void }) {
   const catalogue = useApp((s) => s.effectCatalogue);
   const sendCmd = useApp((s) => s.sendCmd);
   useEffect(() => {
@@ -137,22 +199,36 @@ function Picker({ layer, onClose }: { layer: Layer; onClose: () => void }) {
                 }}
                 {...helpAttrs(spec.label, spec.help, "Click adds it after the last step")}
               >
-                <EffectIcon svg={spec.icon} />
-                <span>{spec.label}</span>
-                <TrainingMark spec={spec} />
+                <Pic raw={raw} look={pickerLook(layer, spec.kind)} />
+                <span className="fx-picker-name">
+                  <EffectIcon svg={spec.icon} />
+                  {spec.label}
+                  <TrainingMark spec={spec} />
+                  {spec.example && (
+                    <span className="fx-example-mark" {...helpAttrs("Example", "This effect has an Example in its settings: a small scene that shows what it is for.")}>
+                      <Icon name="flask" size={12} />
+                    </span>
+                  )}
+                </span>
               </button>
             ))}
           </div>
         </div>
       ))}
       {!groups.size && <p className="caption">The engine has not sent its effects yet.</p>}
+      {Object.values(catalogue).some((spec) => spec.example) && (
+        <p className="caption fx-picker-legend">
+          <Icon name="flask" size={12} />
+          has an example
+        </p>
+      )}
     </div>
   );
 }
 
 type Drag = { from: number; slot: number | null };
 
-function Chain({ layer, sel, onAdd }: { layer: Layer; sel: number; onAdd: () => void }) {
+function Chain({ layer, raw, sel, onAdd }: { layer: Layer; raw: RawPicture | null; sel: number; onAdd: () => void }) {
   const catalogue = useApp((s) => s.effectCatalogue);
   const sendCmd = useApp((s) => s.sendCmd);
   const selectEffect = useApp((s) => s.selectEffect);
@@ -201,7 +277,7 @@ function Chain({ layer, sel, onAdd }: { layer: Layer; sel: number; onAdd: () => 
         {bar && <span className="fx-drop" />}
         {c === 0 ? (
           <div className="fx-step src" {...helpAttrs("Layer", "The layer as it is before any effect: step 1 starts from this.")}>
-            <span className="fx-pic" />
+            <Pic raw={raw} look={layer} upTo={0} />
             <span className="fx-name">
               <Icon name="layerSrc" />
               Layer
@@ -214,7 +290,7 @@ function Chain({ layer, sel, onAdd }: { layer: Layer; sel: number; onAdd: () => 
             <span className="fx-name">Effect</span>
           </button>
         ) : (
-          <Step layer={layer} index={i} spec={catalogue[effects[i].kind]} selected={i === sel} result={i === n - 1} ghost={drag?.from === i} stepRef={i === sel ? selected : undefined} onPick={() => selectEffect(layer.id, effects[i].id)} onDragStart={() => setDrag({ from: i, slot: null })} onDragEnd={() => setDrag(null)} />
+          <Step layer={layer} raw={raw} index={i} spec={catalogue[effects[i].kind]} selected={i === sel} result={i === n - 1} ghost={drag?.from === i} stepRef={i === sel ? selected : undefined} onPick={() => selectEffect(layer.id, effects[i].id)} onDragStart={() => setDrag({ from: i, slot: null })} onDragEnd={() => setDrag(null)} />
         )}
       </div>
     );
@@ -243,6 +319,7 @@ function Chain({ layer, sel, onAdd }: { layer: Layer; sel: number; onAdd: () => 
 
 type StepProps = {
   layer: Layer;
+  raw: RawPicture | null;
   index: number;
   spec: EffectSpec | undefined;
   selected: boolean;
@@ -254,7 +331,7 @@ type StepProps = {
   onDragEnd: () => void;
 };
 
-function Step({ layer, index, spec, selected, result, ghost, stepRef, onPick, onDragStart, onDragEnd }: StepProps) {
+function Step({ layer, raw, index, spec, selected, result, ghost, stepRef, onPick, onDragStart, onDragEnd }: StepProps) {
   const sendCmd = useApp((s) => s.sendCmd);
   const effect = layer.effects[index];
   const label = spec?.label ?? effect.kind;
@@ -272,7 +349,7 @@ function Step({ layer, index, spec, selected, result, ghost, stepRef, onPick, on
       data-ghost={ghost || undefined}
       draggable
       onClick={onPick}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onPick()}
+      onKeyDown={(e) => stepKeyDown(e, onPick)}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("text/plain", effect.id);
@@ -282,7 +359,7 @@ function Step({ layer, index, spec, selected, result, ghost, stepRef, onPick, on
       {...helpAttrs(label, `Step ${index + 1}. ${spec?.help ?? ""}`.trim(), "Click selects · drag to reorder")}
     >
       <span className="fx-no">{index + 1}</span>
-      <span className="fx-pic" />
+      <Pic raw={raw} look={layer} upTo={upToStep(layer, index)} />
       <span className="fx-name">
         {spec && <EffectIcon svg={spec.icon} />}
         {label}
@@ -353,13 +430,27 @@ function Held({ children }: { children: ReactNode }) {
   );
 }
 
-function EffectSettings({ layer, effect, index, spec }: { layer: Layer; effect: Effect; index: number; spec: EffectSpec }) {
+function EffectSettings({ layer, raw, effect, index, spec }: { layer: Layer; raw: RawPicture | null; effect: Effect; index: number; spec: EffectSpec }) {
   const sendCmd = useApp((s) => s.sendCmd);
   const send = useApp((s) => s.send);
   const aspect = useApp((s) => (s.doc ? s.doc.canvas.width_px / s.doc.canvas.height_px : 1));
   const setParam = (name: string, value: Effect["params"][string], gesture?: string) => sendCmd({ op: "set_effect", id: layer.id, effect: effect.id, props: { params: { [name]: value } } }, gesture);
   const value = (p: EffectParam) => effect.params[p.name] ?? p.default;
   const n = index + 1;
+  const paramControl = (p: EffectParam): ReactNode => {
+    const setting = settingFor(p);
+    if (setting?.kind === "amount")
+      return (
+        <Held>
+          <Setting spec={setting as AmountSpec} value={value(p) as number} onChange={(v, g) => setParam(p.name, v, g)} />
+        </Held>
+      );
+    if (setting?.kind === "choice") return <Setting spec={setting as ChoiceSpec<string>} value={value(p) as string} onChange={(v) => setParam(p.name, v)} />;
+    if (setting?.kind === "flag") return <Setting spec={setting as FlagSpec} value={value(p) as boolean} onChange={(v) => setParam(p.name, v)} />;
+    if (p.kind === "colour") return <ColourParam param={p} value={value(p) as string} onChange={(v, g) => setParam(p.name, v, g)} />;
+    if (p.kind === "point") return <PointParam param={p} value={value(p) as number[]} onChange={(v) => setParam(p.name, v)} />;
+    return null;
+  };
   return (
     <div className="fx-settings">
       <div className="fx-title">
@@ -377,27 +468,24 @@ function EffectSettings({ layer, effect, index, spec }: { layer: Layer; effect: 
       </div>
       <div className="fx-ba" style={{ "--fx-aspect": aspect } as React.CSSProperties}>
         <div {...helpAttrs("Into this step", "The layer as this step receives it.")}>
-          <span className="fx-pic" />
+          <Pic raw={raw} look={layer} upTo={upToStep(layer, index - 1)} />
           <small>into step {n}</small>
         </div>
         <div {...helpAttrs("Out of this step", "The layer after this step.")}>
-          <span className="fx-pic" />
+          <Pic raw={raw} look={layer} upTo={upToStep(layer, index)} />
           <small>out of step {n}</small>
         </div>
       </div>
       {spec.params.map((p) => {
-        const setting = settingFor(p);
-        if (setting?.kind === "amount")
-          return (
-            <Held key={p.name}>
-              <Setting spec={setting as AmountSpec} value={value(p) as number} onChange={(v, g) => setParam(p.name, v, g)} />
-            </Held>
-          );
-        if (setting?.kind === "choice") return <Setting key={p.name} spec={setting as ChoiceSpec<string>} value={value(p) as string} onChange={(v) => setParam(p.name, v)} />;
-        if (setting?.kind === "flag") return <Setting key={p.name} spec={setting as FlagSpec} value={value(p) as boolean} onChange={(v) => setParam(p.name, v)} />;
-        if (p.kind === "colour") return <ColourParam key={p.name} param={p} value={value(p) as string} onChange={(v, g) => setParam(p.name, v, g)} />;
-        if (p.kind === "point") return <PointParam key={p.name} param={p} value={value(p) as number[]} onChange={(v) => setParam(p.name, v)} />;
-        return null;
+        const control = paramControl(p);
+        return (
+          control && (
+            <div key={p.name} className="fx-param">
+              <Icon name={paramIcon(p)} />
+              <div className="fx-param-control">{control}</div>
+            </div>
+          )
+        );
       })}
     </div>
   );

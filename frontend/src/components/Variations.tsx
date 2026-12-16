@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { onFrame, onMessage, send } from "../net/socket";
 import type { CPPNLayer } from "../protocol";
-import { drawOwnLook, rawPicture, type RawPicture } from "../render/ownLook";
+import { drawOwnLook, lookKey, rawPicture, type RawPicture } from "../render/ownLook";
 import { useApp } from "../state/store";
 import { Button, Segmented, Slider } from "./controls";
 import { helpAttrs } from "../kit";
@@ -22,9 +22,10 @@ export function Variations({ layer, mayRestart }: { layer: CPPNLayer; mayRestart
   const [round, setRound] = useState(0);
   const canvases = useRef<(HTMLCanvasElement | null)[]>([]);
   const raws = useRef<(RawPicture | undefined)[]>([]);
-  const adjust = useRef(layer.adjust);
-  adjust.current = layer.adjust;
-  const look = JSON.stringify(layer.adjust);
+  const current = useRef(layer);
+  current.current = layer;
+  const look = lookKey(layer);
+  const catalogue = useApp((s) => s.effectCatalogue);
   const key = useApp((s) => s.renderKeys[layer.id]);
 
   // Seeds: the grid stays put when one is picked. Nearby: it moves on from wherever the layer now is.
@@ -38,7 +39,7 @@ export function Variations({ layer, mayRestart }: { layer: CPPNLayer; mayRestart
       const index = frame.header.index ?? -1;
       if (frame.header.req !== req || index < 0) return;
       raws.current[index] = rawPicture(frame);
-      drawOwnLook(canvases.current[index], raws.current[index], adjust.current); // a tile shows what choosing it gives
+      drawOwnLook(canvases.current[index], raws.current[index], current.current); // a tile shows what choosing it gives
     });
     send({ type: "variations", layer: layer.id, mode, count: COUNT, size: SIZE, req, scale });
     return () => {
@@ -47,8 +48,8 @@ export function Variations({ layer, mayRestart }: { layer: CPPNLayer; mayRestart
     };
   }, [layer.id, mode, round, scale, mode === "z" ? key : null]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the layer's colour settings changed: the tiles follow, as the canvas does
-  useEffect(() => raws.current.forEach((raw, i) => drawOwnLook(canvases.current[i], raw, layer.adjust)), [look]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the layer's colour settings or effects changed: the tiles follow, as the canvas does
+  useEffect(() => raws.current.forEach((raw, i) => drawOwnLook(canvases.current[i], raw, layer)), [look, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = async (item: Item | undefined) => {
     if (!item) return;

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Doc, Effect, EffectSpec, Layer, StateMessage } from "../protocol";
+import type { Doc, Effect, EffectParam, EffectSpec, Layer, StateMessage } from "../protocol";
 import { applyLocal } from "../state/applyCmd";
 import { useApp } from "../state/store";
-import { chainRows, dropTo, duplicateCommand, tabLabel, trainingBadge } from "./EffectsTab";
+import { chainRows, dropTo, duplicateCommand, paramIcon, pickerLook, stepKeyDown, tabLabel, trainingBadge, upToStep } from "./EffectsTab";
 
 const fx = (id: string, enabled = true, params: Effect["params"] = { radius: 0.02 }): Effect => ({ id, kind: "blur", enabled, params });
 const layer = (effects: Effect[]): Layer => ({ id: "L", kind: "image", effects, effects_on: true }) as unknown as Layer;
@@ -80,5 +80,68 @@ describe("the selected effect", () => {
     expect(useApp.getState().selectedEffect.L).toBe("fx-new");
     useApp.getState().selectEffect("L", "a");
     expect(useApp.getState().selectedEffect.L).toBe("a");
+  });
+});
+
+describe("a step's pictures", () => {
+  it("count the switched-on steps up to it: into a step is the ones before, out of it includes it", () => {
+    const l = layer([fx("a"), fx("b", false), fx("c")]);
+    expect([0, 1, 2].map((i) => upToStep(l, i))).toEqual([1, 1, 2]);
+    expect(upToStep(l, -1)).toBe(0); // the plain layer
+  });
+});
+
+describe("a picker tile", () => {
+  it("is the layer with that effect, at its defaults, after the steps it has", () => {
+    const l = { ...layer([fx("a"), fx("b", false)]), adjust: {}, transform: {} } as unknown as Layer;
+    const look = pickerLook(l, "twirl");
+    expect(look.effects_on).toBe(true);
+    expect(look.effects.map((e) => [e.kind, e.enabled, e.params])).toEqual([["blur", true, { radius: 0.02 }], ["twirl", true, {}]]);
+  });
+
+  it("leaves out the layer's steps while its effects are switched off", () => {
+    const l = { ...layer([fx("a")]), effects_on: false, adjust: {}, transform: {} } as unknown as Layer;
+    expect(pickerLook(l, "twirl").effects.map((e) => e.kind)).toEqual(["twirl"]);
+  });
+});
+
+describe("a step tile's keys", () => {
+  const key = (k: string, fromChild = false) => {
+    const tile = {};
+    const prevented = { yes: false };
+    return { e: { key: k, target: fromChild ? {} : tile, currentTarget: tile, preventDefault: () => (prevented.yes = true) }, prevented };
+  };
+
+  it("pick the step on Enter or Space, and Space does not scroll", () => {
+    let picked = 0;
+    const space = key(" ");
+    stepKeyDown(space.e, () => picked++);
+    expect(picked).toBe(1);
+    expect(space.prevented.yes).toBe(true);
+    stepKeyDown(key("Enter").e, () => picked++);
+    expect(picked).toBe(2);
+    stepKeyDown(key("a").e, () => picked++);
+    expect(picked).toBe(2);
+  });
+
+  it("leave keys pressed on its own buttons to them", () => {
+    let picked = 0;
+    const space = key(" ", true);
+    stepKeyDown(space.e, () => picked++);
+    stepKeyDown(key("Enter", true).e, () => picked++);
+    expect(picked).toBe(0);
+    expect(space.prevented.yes).toBe(false);
+  });
+});
+
+describe("a setting's icon", () => {
+  const p = (name: string, kind: EffectParam["kind"], unit: EffectParam["unit"] = null) => ({ name, kind, unit }) as EffectParam;
+
+  it("says what kind of setting it is", () => {
+    expect(paramIcon(p("angle", "amount", "angle"))).toBe("angle");
+    expect(paramIcon(p("radius", "amount", "size"))).toBe("radius");
+    expect(paramIcon(p("size", "amount"))).toBe("radius");
+    expect(paramIcon(p("centre", "point"))).toBe("centre");
+    expect(paramIcon(p("amount", "amount"))).toBe("fx");
   });
 });

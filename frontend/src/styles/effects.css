@@ -115,10 +115,11 @@
 
 .fx-picker-tile {
   display: flex;
-  align-items: center;
-  gap: 5px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
   min-height: var(--row);
-  padding: 0 6px;
+  padding: 4px;
   background: var(--c-field);
   border: 0;
   border-radius: var(--r-1);
@@ -128,6 +129,31 @@
 
 .fx-picker-tile:hover {
   background: var(--c-raised);
+}
+
+.fx-picker-tile .fx-pic {
+  width: 100%;
+  height: 52px;
+}
+
+.fx-picker-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--fs-small);
+}
+
+.fx-example-mark {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--c-ink-dim);
+}
+
+.fx-picker-legend {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
 }
 
 /* the chain: rows read like text, numbered */
@@ -242,18 +268,15 @@
   background: var(--c-bench-2);
 }
 
-/* a picture of the layer after each step: plain until the pictures arrive (Task 9) */
+/* a picture of the layer after each step, as the canvas shows it, on the transparency checker */
 .fx-pic {
   display: block;
   width: 58px;
   height: 40px;
-  background: var(--c-raised);
+  background: var(--checker);
+  object-fit: contain;
   border-radius: 2px;
   outline: 1px solid var(--c-line-soft);
-}
-
-.fx-step.src .fx-pic {
-  background: var(--c-raised-hover);
 }
 
 .fx-no {
@@ -446,6 +469,24 @@
   margin-top: 2px;
   color: var(--c-ink-faint);
   font-size: var(--fs-small);
+}
+
+/* a setting's row: its icon, then its control */
+.fx-param {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.fx-param > .ui-icon {
+  flex: none;
+  margin-top: 6px;
+  color: var(--c-ink-dim);
+}
+
+.fx-param-control {
+  flex: 1;
+  min-width: 0;
 }
 
 /* a slider's drag is one gesture: the wrapper takes no space of its own */
