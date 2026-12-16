@@ -40,6 +40,7 @@ from ..render.bench import DEFAULT_MADS_PER_SEC, app_home, load_calibration, px_
 from ..render.layer import RenderCancelled, RenderContext, render_layer, render_mask
 from ..render.progressive import render_progressive
 from . import dialogs
+from .places import Places
 from .presets import PRESET_FIELDS, PresetError
 from .session import CommandError, Session, apply_net_props, mask_key
 from ..train.losses import vgg_weights_present
@@ -110,6 +111,7 @@ class Engine:
 
     def __init__(self, session: Session, worker: Worker, picker, mads_per_sec: float):
         self.session, self.worker, self.picker, self.mads_per_sec = session, worker, picker, mads_per_sec
+        self.places = Places(app_home())  # the folders each kind of file dialog last used
         self.latest: dict[tuple, int] = {}
         self.export_cancel = threading.Event()
         self.last_render_ms = 0.0
@@ -321,7 +323,9 @@ class Engine:
     def _pick(self, conn: Connection, msg: dict) -> None:
         def run():
             try:
-                path = self.picker(msg["purpose"], msg.get("hint"))
+                path = self.picker(msg["purpose"], msg.get("hint"), self.places.folder(msg["purpose"]))
+                if path:
+                    self.places.remember(msg["purpose"], path)
             except Exception as e:
                 conn.send({"type": "error", "message": f"could not open a file dialog: {e}"})
                 path = None

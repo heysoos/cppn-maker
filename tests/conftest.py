@@ -3,6 +3,12 @@ import pytest
 from cppn_maker.device import get_device
 
 
+@pytest.fixture(autouse=True)
+def _own_home(tmp_path_factory, monkeypatch):
+    """Tests never read or write the real ~/.cppn-maker (settings, recent files, calibration)."""
+    monkeypatch.setenv("CPPN_MAKER_HOME", str(tmp_path_factory.mktemp("home")))
+
+
 @pytest.fixture(scope="session")
 def device():
     return get_device()

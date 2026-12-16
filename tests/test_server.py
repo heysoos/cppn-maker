@@ -35,7 +35,7 @@ def _client(app):
 @pytest.fixture
 def served(device, tmp_path):
     session = _session(device, tmp_path)
-    app = create_app(session, None, picker=lambda purpose, hint=None: str(tmp_path / f"picked-{purpose}"), mads_per_sec=1e15)
+    app = create_app(session, None, picker=lambda purpose, hint=None, folder=None: str(tmp_path / f"picked-{purpose}"), mads_per_sec=1e15)
     with _client(app) as client:
         yield client, session, app
 
@@ -128,7 +128,7 @@ def test_every_layer_gets_its_quick_pass_before_any_is_drawn_in_full(device, tmp
     second = session.apply({"op": "add_cppn"})
     first = session.doc.layers[0].id
     # slow enough that each layer is drawn in two passes
-    app = create_app(session, None, picker=lambda purpose, hint=None: "picked", mads_per_sec=1.0)
+    app = create_app(session, None, picker=lambda purpose, hint=None, folder=None: "picked", mads_per_sec=1.0)
     gate = threading.Event()
     with _client(app) as client, client.websocket_connect("/ws") as ws:
         app.state.worker.submit(gate.wait)  # hold the worker so both requests are queued
@@ -310,6 +310,21 @@ def test_files_new_save_open_and_pick(served, tmp_path):
         assert recv_json(ws, "state")["doc"]["canvas"]["width_px"] == 3000
         ws.send_json({"type": "open", "path": str(tmp_path / "missing.cppn")})
         assert "missing.cppn" in recv_json(ws, "error")["message"]
+
+
+def test_each_dialog_starts_in_the_folder_last_chosen_for_its_kind(device, tmp_path):
+    asked = []
+
+    def picker(purpose, hint=None, folder=None):
+        asked.append((purpose, folder))
+        return str(tmp_path / ("renders" if purpose == "export" else "work") / f"x-{purpose}")
+
+    app = create_app(_session(device, tmp_path), None, picker=picker, mads_per_sec=1e15)
+    with _client(app) as client, client.websocket_connect("/ws") as ws:
+        for purpose in ("save", "export", "open", "export"):
+            ws.send_json({"type": "pick", "purpose": purpose})
+            recv_json(ws, "picked")
+    assert asked == [("save", None), ("export", None), ("open", str(tmp_path / "work")), ("export", str(tmp_path / "renders"))]
 
 
 def test_export_reports_progress_and_writes_the_file(served, tmp_path):
