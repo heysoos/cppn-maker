@@ -102,3 +102,125 @@ def test_validate_rejects(effects):
 
 def test_validate_accepts_good_effects():
     validate(_doc(effects=[Effect(id="a", kind="blur"), Effect(id="b", kind="blur")]))
+
+
+def test_effect_with_extra_keys_loads():
+    data = json.loads(doc_to_json(_doc(effects=[Effect(id="a", kind="blur")])))
+    data["layers"][0]["effects"][0]["from_the_future"] = 1
+    back = doc_from_json(json.dumps(data))
+    assert back.layers[0].effects == [Effect(id="a", kind="blur")]
+
+
+@pytest.mark.parametrize("bad", ["x", ["x"], [3]])
+def test_bad_effects_entry_is_a_document_error(bad):
+    data = json.loads(doc_to_json(_doc()))
+    data["layers"][0]["effects"] = bad
+    with pytest.raises(DocumentError):
+        doc_from_json(json.dumps(data))
+
+
+# ------------------------------------------------------------------ commands
+
+from cppn_maker.app.session import CommandError, Session, render_key
+
+
+@pytest.fixture
+def session(device, tmp_path):
+    s = Session(device, tmp_path / "work", tmp_path / "home", seed=4)
+    s.new_history()
+    return s
+
+
+def _layer(s):
+    return s.doc.layers[0]
+
+
+def _add(s, kind="blur", **kw):
+    return s.apply({"op": "add_effect", "id": _layer(s).id, "kind": kind, **kw})
+
+
+def test_add_effect_then_undo(session):
+    fx_id = _add(session, params={"radius": 0.02})
+    assert fx_id.startswith("fx-") and len(fx_id) == 9
+    assert _layer(session).effects == [Effect(id=fx_id, kind="blur", params={"radius": 0.02})]
+    assert session.state()["undo"]["undoLabel"] == "Add " + registry.effects()["blur"].SPEC.label
+    assert session.undo() and _layer(session).effects == []
+
+
+def test_add_effect_at_a_position(session):
+    a, b = _add(session), _add(session)
+    c = _add(session, at=0)
+    assert [e.id for e in _layer(session).effects] == [c, a, b]
+
+
+def test_unknown_kind_cannot_be_added(session):
+    with pytest.raises(CommandError, match="unknown effect nope"):
+        _add(session, kind="nope")
+    assert _layer(session).effects == []
+
+
+def test_set_effect_merges_params_then_enabled(session):
+    fx = _add(session, params={"radius": 0.02})
+    lid = _layer(session).id
+    session.apply({"op": "set_effect", "id": lid, "effect": fx, "props": {"params": {"extra": 1}}})
+    assert _layer(session).effects[0].params == {"radius": 0.02, "extra": 1}
+    session.apply({"op": "set_effect", "id": lid, "effect": fx, "props": {"enabled": False}})
+    assert _layer(session).effects[0].enabled is False
+    assert _layer(session).effects[0].params == {"radius": 0.02, "extra": 1}
+    with pytest.raises(CommandError):
+        session.apply({"op": "set_effect", "id": lid, "effect": fx, "props": {"colour": 1}})
+    with pytest.raises(CommandError):
+        session.apply({"op": "set_effect", "id": lid, "effect": "fx-nope", "props": {"enabled": True}})
+
+
+def test_move_effect_to_a_final_index(session):
+    a, b, c = _add(session), _add(session), _add(session)
+    session.apply({"op": "move_effect", "id": _layer(session).id, "effect": a, "to": 2})
+    assert [e.id for e in _layer(session).effects] == [b, c, a]
+    with pytest.raises(CommandError):
+        session.apply({"op": "move_effect", "id": _layer(session).id, "effect": a, "to": 3})
+
+
+def test_remove_effect(session):
+    a, b = _add(session), _add(session)
+    session.apply({"op": "remove_effect", "id": _layer(session).id, "effect": a})
+    assert [e.id for e in _layer(session).effects] == [b]
+    assert session.undo() and [e.id for e in _layer(session).effects] == [a, b]
+
+
+def test_unknown_kinds_can_still_be_edited(session):
+    lid = _layer(session).id
+    _layer(session).effects.append(Effect(id="fx-old", kind="from_the_future"))
+    session.doc = doc_from_json(doc_to_json(session.doc))
+    session.apply({"op": "set_effect", "id": lid, "effect": "fx-old", "props": {"enabled": False}})
+    assert session.state()["undo"]["undoLabel"] == "from_the_future settings"
+    session.apply({"op": "remove_effect", "id": lid, "effect": "fx-old"})
+    assert _layer(session).effects == []
+
+
+def test_effects_on_is_a_layer_property(session):
+    session.apply({"op": "set_layer", "id": _layer(session).id, "props": {"effects_on": False}})
+    assert _layer(session).effects_on is False
+    assert session.state()["undo"]["undoLabel"] == "Effects on/off"
+
+
+def test_effect_commands_leave_the_render_key_alone(session):
+    layer = _layer(session)
+    key = render_key(layer, 0, session.doc.canvas)
+    fx = _add(session)
+    session.apply({"op": "set_effect", "id": layer.id, "effect": fx, "props": {"params": {"radius": 0.05}}})
+    session.apply({"op": "set_layer", "id": layer.id, "props": {"effects_on": False}})
+    _add(session)
+    session.apply({"op": "move_effect", "id": layer.id, "effect": fx, "to": 1})
+    session.apply({"op": "remove_effect", "id": layer.id, "effect": fx})
+    assert render_key(_layer(session), 0, session.doc.canvas) == key
+
+
+def test_a_gesture_of_set_effect_is_one_undo_step(session):
+    fx = _add(session)
+    lid = _layer(session).id
+    for r in (0.02, 0.03, 0.04):
+        session.apply({"op": "set_effect", "id": lid, "effect": fx, "props": {"params": {"radius": r}}}, gesture="drag")
+    assert _layer(session).effects[0].params == {"radius": 0.04}
+    assert session.undo() and _layer(session).effects[0].params == {}
+    assert session.undo() and _layer(session).effects == []

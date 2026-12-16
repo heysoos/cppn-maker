@@ -33,6 +33,7 @@ from ..document.model import (
     Canvas,
     CPPNLayer,
     Document,
+    Effect,
     FillLayer,
     ImageInputSpec,
     Layer,
@@ -44,6 +45,7 @@ from ..document.model import (
     new_id,
     ImageLayer,
 )
+from ..effects import registry as effect_registry
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
 from ..factory import new_cppn_layer, new_image_layer
 from ..net.cppn import CPPNNet, NetRegistry, load_matching, seeded_z, shape_signature
@@ -70,6 +72,7 @@ _LAYER_LABELS = {
     "adjust": "Adjust colour",
     "target": "Use as target",
     "clip": "Clip to the layer below",
+    "effects_on": "Effects on/off",
 }
 
 
@@ -770,6 +773,61 @@ class Session:
                 setattr(layer, key, value)
         label = _LAYER_LABELS[next(iter(props))] if len(props) == 1 else "Edit layer"
         return label, None, {}
+
+    def _effect(self, layer, effect_id):
+        for e in layer.effects:
+            if e.id == effect_id:
+                return e
+        raise CommandError(f"no effect with id {effect_id!r}")
+
+    @staticmethod
+    def _effect_label(effect) -> str:
+        mod = effect_registry.effects().get(effect.kind)
+        return mod.SPEC.label if mod is not None else effect.kind
+
+    def _op_add_effect(self, doc, cmd):
+        layer, kind = _find(doc, cmd["id"]), cmd["kind"]
+        mod = effect_registry.effects().get(kind)
+        if mod is None:
+            raise CommandError(f"unknown effect {kind}")
+        params = cmd.get("params") or {}
+        if not isinstance(params, dict):
+            raise CommandError("effect params must be an object")
+        at = cmd.get("at")
+        if at is not None and not 0 <= int(at) <= len(layer.effects):
+            raise CommandError(f"effect position {at} is out of range")
+        effect = Effect(id=f"fx-{secrets.token_hex(3)}", kind=kind, params=dict(params))
+        layer.effects.insert(len(layer.effects) if at is None else int(at), effect)
+        return f"Add {mod.SPEC.label}", effect.id, {}
+
+    def _op_set_effect(self, doc, cmd):
+        effect = self._effect(_find(doc, cmd["id"]), cmd["effect"])
+        props = cmd["props"]
+        for key, value in props.items():
+            if key == "enabled":
+                effect.enabled = value
+            elif key == "params":
+                if not isinstance(value, dict):
+                    raise CommandError("effect params must be an object")
+                effect.params = {**effect.params, **value}
+            else:
+                raise CommandError(f"unknown effect property {key!r}")
+        return f"{self._effect_label(effect)} settings", None, {}
+
+    def _op_move_effect(self, doc, cmd):
+        layer = _find(doc, cmd["id"])
+        effect, to = self._effect(layer, cmd["effect"]), int(cmd["to"])
+        if not 0 <= to < len(layer.effects):
+            raise CommandError(f"effect position {to} is out of range")
+        layer.effects.remove(effect)
+        layer.effects.insert(to, effect)
+        return f"Move {self._effect_label(effect)}", None, {}
+
+    def _op_remove_effect(self, doc, cmd):
+        layer = _find(doc, cmd["id"])
+        effect = self._effect(layer, cmd["effect"])
+        layer.effects.remove(effect)
+        return f"Remove {self._effect_label(effect)}", None, {}
 
     def _op_set_net(self, doc, cmd):
         layer = _find(doc, cmd["id"])

@@ -116,6 +116,16 @@ def train_spec(d: dict | None) -> TrainSpec | None:
     return TrainSpec(**{**d, "objectives": [Objective(**o) for o in d.get("objectives", [])]})
 
 
+_EFFECT_FIELDS = ("id", "kind", "enabled", "params")
+
+
+def _effects(raw) -> list[Effect]:
+    # only the fields this version knows: a file from a newer one may carry more
+    if not isinstance(raw, list) or not all(isinstance(e, dict) for e in raw):
+        raise DocumentError("effects must be a list of objects")
+    return [Effect(**{k: e[k] for k in _EFFECT_FIELDS if k in e}) for e in raw]
+
+
 def _layer(d: dict) -> Layer:
     d = {k: v for k, v in d.items() if k != "mask_below"}  # a short-lived earlier form of clipping
     common = {
@@ -123,7 +133,7 @@ def _layer(d: dict) -> Layer:
         "transform": Transform(**d["transform"]),
         "mask": _mask(d["mask"]),
         "adjust": ColorAdjust(**d["adjust"]),
-        "effects": [Effect(**e) for e in d.get("effects", [])],
+        "effects": _effects(d.get("effects", [])),
     }
     if d["kind"] == "cppn":
         return CPPNLayer(**{**common, "net": _net(d["net"]), "train": train_spec(d.get("train"))})
