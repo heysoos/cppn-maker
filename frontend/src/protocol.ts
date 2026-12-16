@@ -248,8 +248,7 @@ export type TrainStatus = {
 export type CPPNLayer = LayerBase & { kind: "cppn"; net: NetworkSpec; z: number[]; train: TrainSpec | null; trained_steps: number };
 export type ImageLayer = LayerBase & { kind: "image"; asset: string; /** Made in the app to draw on. */ paint?: boolean };
 /** One colour or a gradient; colours are "#rrggbb" or "#rrggbbaa". A gradient is placed by the layer's transform. */
-export type FillLayer = LayerBase & { kind: "fill"; fill: "solid" | "linear" | "radial"; color: string; stops: [number, string][] };
-export type Layer = CPPNLayer | ImageLayer | FillLayer;
+export type Layer = CPPNLayer | ImageLayer;
 
 export type Canvas = { width_px: number; height_px: number; dpi: number; background: string | null };
 export type Doc = { canvas: Canvas; layers: Layer[] };
@@ -275,8 +274,6 @@ export type Command =
   | { op: "set_mask_props"; id: string; props: Partial<Omit<Mask, "transform">> & { transform?: Partial<Transform> } }
   | { op: "add_cppn"; seed?: number; preset?: string }
   | { op: "add_image"; asset: string }
-  | { op: "add_fill"; above?: string; props?: Partial<Pick<FillLayer, "fill" | "color" | "stops">> }
-  | { op: "set_fill"; id: string; props: Partial<Pick<FillLayer, "fill" | "color" | "stops">> }
   | { op: "remove_layer"; id: string }
   | { op: "duplicate_layer"; id: string }
   | { op: "rasterize_layer"; id: string }

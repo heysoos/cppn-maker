@@ -91,7 +91,7 @@ powershell -ExecutionPolicy Bypass -File scripts\make-shortcut.ps1 -Desktop
 
 Once the app has been started from the shortcut, double-clicking a `.cppn` file opens it.
 
-- **Layers**: CPPN, image, paint and fill (colour or gradient) layers with blend modes, opacity, masks and clipping.
+- **Layers**: CPPN, image and paint layers (brush, marquee, fill with a colour or gradient) with blend modes, opacity, masks and clipping.
 - **Network**: presets, seed, zoom, input formulas, layer widths and activations. Randomize, or lock what should stay.
 - **Train**: pull a layer toward an image, a style, or other layers marked as target, while keeping its original look.
 - **Export**: PNG or 16-bit TIFF at any size, whole or one file per layer.

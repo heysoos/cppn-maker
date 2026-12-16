@@ -19,7 +19,7 @@ const REPLACED: [RegExp, string][] = [
   [/New paint layer above/, "+ Layer"],
   [/Clip to the layer below|Release from the layer below/, "Clip / Release"],
   [/"(Move|Rotate|Scale) layer/, "Move, Rotate, Scale"],
-  [/"Add (a CPPN|image|a paint|a fill) layer/, "+ Noun: + CPPN layer, + Image, + Paint layer, + Fill"],
+  [/"Add (a CPPN|image|a paint|a fill) layer/, "+ Noun: + CPPN layer, + Image, + Paint layer"],
   [/Pan the view|Fit canvas in window/, "Hand, Fit to window"],
   [/Change the canvas|Save as a preset|Use the current picture instead|Show the target|Same as the grid/, "a one or two word label"],
 ];

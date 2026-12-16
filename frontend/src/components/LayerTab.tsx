@@ -18,7 +18,6 @@ import { adjustActive, adjustPixels, histogram } from "../gl/curves";
 import { helpAttrs, Setting } from "../kit";
 import { Button, Section, Select } from "./controls";
 import { CurveEditor, LevelsRow } from "./CurveEditor";
-import { FillSection } from "./FillSection";
 import { maskSource, maskSources } from "../layers/maskSources";
 
 type LayerProps = Extract<Command, { op: "set_layer" }>["props"];
@@ -96,7 +95,6 @@ export function LayerTab({ layer }: { layer: Layer }) {
 
   return (
     <>
-      {layer.kind === "fill" && <FillSection layer={layer} />}
       <Section
         title="Position"
         actions={

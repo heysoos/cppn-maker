@@ -2183,10 +2183,6 @@ input[type="range"]::-moz-range-thumb {
   --kind: var(--c-series-5);
 }
 
-.layer-row[data-kind="fill"] {
-  --kind: var(--c-series-1);
-}
-
 .layer-row[data-kind="target"] {
   --kind: var(--c-series-4);
   background: color-mix(in srgb, var(--kind) 9%, transparent);

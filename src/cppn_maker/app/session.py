@@ -45,7 +45,7 @@ from ..document.model import (
     ImageLayer,
 )
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
-from ..factory import new_cppn_layer, new_fill_layer, new_image_layer
+from ..factory import new_cppn_layer, new_image_layer
 from ..net.cppn import CPPNNet, NetRegistry, load_matching, seeded_z, shape_signature
 from ..train.sampling import to_document
 from ..train.trainer import Trainer
@@ -151,16 +151,6 @@ def _merge(obj, props: dict) -> None:
 def _training_grid(resolution: int, aspect: float) -> tuple[int, int]:
     """The even training grid's width and height, as the trainer lays it out."""
     return (resolution, max(8, round(resolution / aspect))) if aspect >= 1 else (max(8, round(resolution * aspect)), resolution)
-
-
-def _set_fill(layer: FillLayer, props: dict) -> None:
-    for key, value in props.items():
-        if key not in ("fill", "color", "stops"):
-            raise CommandError(f"unknown fill property {key!r}")
-        try:
-            setattr(layer, key, [(float(pos), str(colour)) for pos, colour in value] if key == "stops" else value)
-        except (TypeError, ValueError) as e:
-            raise CommandError(f"stops must be a list of [position, colour]: {e}") from e
 
 
 def apply_net_props(layer: CPPNLayer, props: dict, z=None) -> None:
@@ -1042,28 +1032,17 @@ class Session:
         doc.layers.append(layer)
         return "Add image", layer.id, {}
 
-    def _op_add_fill(self, doc, cmd):
-        """A layer of one colour or a gradient. `props` are the same as set_fill's."""
-        layer = new_fill_layer(f"Fill {len(doc.layers) + 1}")
-        _set_fill(layer, cmd.get("props", {}))
-        index = doc.layers.index(_find(doc, cmd["above"])) + 1 if cmd.get("above") else len(doc.layers)
-        doc.layers.insert(index, layer)
-        return "Add fill layer", layer.id, {}
-
-    def _op_set_fill(self, doc, cmd):
-        layer = _find(doc, cmd["id"])
-        if not isinstance(layer, FillLayer):
-            raise CommandError("only a fill layer has a fill")
-        _set_fill(layer, cmd["props"])
-        return "Change fill", None, {}
-
     def _op_rasterize_layer(self, doc, cmd):
-        """A live layer (CPPN, fill, an imported image) as pixels covering the canvas at its full
+        """A live layer (a CPPN, an imported image) as pixels covering the canvas at its full
         resolution, which the brush can paint. It looks the same: its transform is drawn into the
         pixels, and a mask that moved with it stays where it is. Everything else stays."""
         layer = _find(doc, cmd["id"])
         if isinstance(layer, ImageLayer) and layer.paint:
             raise CommandError(f"layer {layer.name!r} is already a layer of pixels")
+        doc.layers[doc.layers.index(layer)] = self._rasterized(doc, layer)
+        return "Rasterize layer", None, {}
+
+    def _rasterized(self, doc: Document, layer: Layer) -> ImageLayer:
         canvas = doc.canvas
         region = canvas_region(canvas, canvas.width_px, canvas.height_px)
         rgba = render_layer(layer, canvas, region, self.ctx)
@@ -1075,8 +1054,7 @@ class Session:
             id=layer.id, name=layer.name, asset=asset, visible=layer.visible, opacity=layer.opacity, blend=layer.blend,
             transform=Transform(), mask=mask, adjust=layer.adjust, target=layer.target, paint=True, clip=layer.clip,
         )
-        doc.layers[doc.layers.index(layer)] = pixels
-        return "Rasterize layer", None, {}
+        return pixels
 
     def _op_remove_layer(self, doc, cmd):
         doc.layers.remove(_find(doc, cmd["id"]))
@@ -1182,8 +1160,6 @@ class Session:
 
         for layer in doc.layers:
             e = refit(layer.asset) if isinstance(layer, ImageLayer) else 1.0
-            if isinstance(layer, FillLayer) and layer.fill == "linear":
-                e = a0 / a1  # a linear gradient spans the canvas's width, like an image as wide as the canvas
             t = layer.transform
             t.tx, t.ty, t.scale = t.tx * k, t.ty * k, t.scale * k * e
             if layer.mask is not None and not layer.mask.layer:  # a mask made from a layer follows that layer
@@ -1233,6 +1209,8 @@ class Session:
         self.ctx = RenderContext(self.device, assets, nets, self.ctx.chunk_px, find_layer=self.find_layer)
         self._read_events()
         self._adopt_painted(doc)
+        # fill layers are no longer a kind: an older project's become layers of pixels
+        doc.layers = [self._rasterized(doc, l) if isinstance(l, FillLayer) else l for l in doc.layers]
         self.path = Path(path)
         # keep versions moving forward so keys never repeat an earlier document's
         self._weights_version = {l.id: self._weights_version.get(l.id, 0) + 1 for l in doc.layers}

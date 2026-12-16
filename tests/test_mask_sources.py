@@ -19,8 +19,13 @@ def session(device, tmp_path):
     return s
 
 
-def _fill(s, **props):
-    return s.apply({"op": "add_fill", "props": props})
+def _fill(s, color="#ffffff", fill="solid"):
+    """A layer of pixels filled with a colour, or a black-to-white ramp from left to right."""
+    layer = s.apply({"op": "add_paint"})
+    aspect = s.doc.canvas.width_px / s.doc.canvas.height_px
+    how = {"colour": color} if fill == "solid" else {"gradient": {"kind": "linear", "from": [-aspect, 0], "to": [aspect, 0], "stops": [[0, "#000000"], [1, "#ffffff"]]}}
+    s.apply({"op": "fill", "id": layer, "on": "layer", **how})
+    return layer
 
 
 def _region(s):
@@ -68,7 +73,7 @@ def test_the_mask_key_changes_when_the_source_changes(session):
     red = _fill(session, color="#ff0000")
     session.apply({"op": "set_mask", "id": cppn, "mask": {"layer": red, "channel": "r"}})
     before = session.state()["maskKeys"][cppn]
-    session.apply({"op": "set_fill", "id": red, "props": {"color": "#000000"}})
+    session.apply({"op": "fill", "id": red, "on": "layer", "colour": "#000000"})
     assert session.state()["maskKeys"][cppn] != before
     assert _mask_of(session, cppn).max() < 1e-3
 

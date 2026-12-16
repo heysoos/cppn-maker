@@ -28,15 +28,15 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 
 ## Layers
 
-- Add CPPN, image (several at once), paint and fill layers. Drag to reorder, double-click to rename.
+- Add CPPN, image (several at once) and paint layers. Drag to reorder, double-click to rename.
 - **Solo**: each layer row has a solo dot between the eye and the target. Soloed layers are the only ones on the canvas, even if they are hidden or targets; solo several at once, or drag down the dots to solo a run of layers. Press Esc to end every solo. Solo is a way of looking: it changes nothing in the project or the export.
 - The layer being trained carries a Training tag, and Stop training appears at the top of the panel while a run is going, with an arrow beside it that selects the training layer and opens its Train tab. One layer trains at a time.
-- A fill layer is one colour or a gradient, set in its Layer tab. Each colour has its own opacity, so a gradient can fade out. A linear gradient runs across the canvas and a radial one spreads from the layer's centre; move, rotate and scale the layer to place it.
+- Colours and gradients are laid down with the **Fill** tool (G) on a paint layer. A project from an earlier version opens with its fill layers turned into paint layers that look the same.
 - Shift- or Ctrl-click selects several; moving, scaling, rotating and layer settings apply to all of them.
 - Drag down the eye or target column to switch many layers at once.
 - Right-click a layer for masks and clipping. A clipped layer shows only where the layer below it does.
 - A mask is **Made from** an image, another layer, or the layer itself (Layer tab, Mask), read through its **Alpha**, **Light**, **R**, **G** or **B**. A layer's mask stays live: a CPPN source follows its network as it trains. Painting on such a mask turns it into pixels first; undo brings the link back.
-- CPPN, fill and imported image layers are live: their pixels come from their settings, so the brush paints only their mask. **Rasterize** (right-click, or the brush bar when Pixels is picked) turns one into pixels you can paint, looking the same; undo brings the live layer back. **+ Layer above** paints on a new layer instead.
+- CPPN and imported image layers are live: their pixels come from their settings, so the brush paints only their mask. **Rasterize** (right-click, or the brush bar when Pixels is picked) turns one into pixels you can paint, looking the same; undo brings the live layer back. **+ Layer above** paints on a new layer instead.
 - What the brush paints follows the thumbnails: click a layer's picture to paint its pixels, its mask thumbnail to paint the mask (the one painted is outlined). Alt-click the mask thumbnail to see the mask alone; the overlay shows it in red over the artwork. B on a live layer paints its mask.
 - A target layer is left out of the artwork and the export; it is what other layers train toward.
 

@@ -8,6 +8,7 @@ import torch
 from cppn_maker.app.session import CommandError, Session
 from cppn_maker.composite.compositor import composite_region
 from cppn_maker.document.model import ImageLayer, Transform
+from cppn_maker.factory import new_fill_layer
 from cppn_maker.net.coords import canvas_region
 
 @pytest.fixture
@@ -44,8 +45,8 @@ def test_a_cppn_layer_becomes_pixels_that_look_the_same(session):
 
 
 def test_a_moved_fill_layer_keeps_where_it_was(session):
-    session.apply({"op": "add_fill", "props": {"fill": "linear"}})
-    fill = session.doc.layers[-1]
+    fill = new_fill_layer("fill", fill="linear")  # as an older project has them
+    session.doc.layers.append(fill)
     session.apply({"op": "set_layer", "id": fill.id, "props": {"transform": {"tx": 0.4, "rotation": 0.5, "scale": 0.6}}})
     before = _image(session)
     session.apply({"op": "rasterize_layer", "id": fill.id})

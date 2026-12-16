@@ -27,8 +27,6 @@ export function applyLocal(doc: Doc, cmd: Command): Doc {
       return mapLayer(doc, cmd.id, (l) => (l.kind === "cppn" ? { ...l, train: { ...(l.train ?? DEFAULT_TRAIN), ...cmd.props } } : l));
     case "set_net":
       return mapLayer(doc, cmd.id, (layer) => (layer.kind === "cppn" ? { ...layer, net: { ...layer.net, ...cmd.props } } : layer));
-    case "set_fill":
-      return mapLayer(doc, cmd.id, (layer) => (layer.kind === "fill" ? { ...layer, ...cmd.props } : layer));
     case "set_z":
       return mapLayer(doc, cmd.id, (layer) => (layer.kind === "cppn" ? { ...layer, z: cmd.z } : layer));
     case "set_mask_props": {

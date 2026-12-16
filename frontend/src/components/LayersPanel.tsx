@@ -13,7 +13,7 @@ import { hasPixels } from "../layers/kinds";
 import { rasterize } from "../actions";
 import { liveRun, trainingMark } from "../training";
 import { IconButton, pretty, Segmented, Select } from "./controls";
-import { BrushIcon, CopyIcon, EyeIcon, FillIcon, GoToIcon, ImageIcon, StopIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
+import { BrushIcon, CopyIcon, EyeIcon, GoToIcon, ImageIcon, StopIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
 
 const THUMB = 40;
 
@@ -86,7 +86,7 @@ function SweepButton({ kind, on, apply, title, className = "icon-button", childr
   );
 }
 
-const KIND_LABEL = { target: "Target", cppn: "CPPN", paint: "Paint", image: "Image", fill: "Fill" } as const;
+const KIND_LABEL = { target: "Target", cppn: "CPPN", paint: "Paint", image: "Image" } as const;
 
 /** The right-click menu of a layer row. */
 function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; at: { x: number; y: number }; onClose: () => void }) {
@@ -173,7 +173,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const setProp = (prop: "visible" | "target") => (value: boolean, gesture: string) => sendCmd({ op: "set_layer", id: layer.id, props: { [prop]: value } }, gesture);
   // what the layer is, shown as a coloured tag and stripe: a target is told apart from the artwork at a glance
-  const kind = layer.target ? "target" : layer.kind === "cppn" ? "cppn" : layer.kind === "fill" ? "fill" : layer.paint ? "paint" : "image";
+  const kind = layer.target ? "target" : layer.kind === "cppn" ? "cppn" : layer.paint ? "paint" : "image";
 
   return (
     <li
@@ -363,9 +363,6 @@ export function LayersPanel() {
             }}
           >
             <BrushIcon />
-          </IconButton>
-          <IconButton title="+ Fill (colour or gradient)" onClick={() => sendCmd({ op: "add_fill", above: selected?.id })}>
-            <FillIcon />
           </IconButton>
           <IconButton title="Duplicate (Ctrl+D)" disabled={!selected} onClick={() => selected && sendCmd({ op: "duplicate_layer", id: selected.id })}>
             <CopyIcon />

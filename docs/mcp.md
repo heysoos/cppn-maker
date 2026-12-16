@@ -74,10 +74,8 @@ Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight
 | `add_cppn` | `preset?` (a shape preset), `seed?` |
 | `add_image` | `asset` |
 | `add_paint` | `above?` |
-| `add_fill` | `above?`, `props?` (as `set_fill`) |
-| `set_fill` | `id`, `props`: `fill` (`solid`, `linear` or `radial`), `color` (the solid colour), `stops` (the gradient: a list of [position 0 to 1, colour]). Colours are `#rrggbb`, or `#rrggbbaa` when partly transparent. A gradient is placed by the layer's `transform` |
 | `duplicate_layer`, `remove_layer` | `id` |
-| `rasterize_layer` | `id`: a CPPN, fill or imported image becomes pixels at the canvas's full resolution, looking the same, ready to paint. Keeps name, blend, opacity, colour settings, mask and target. Stops training on it |
+| `rasterize_layer` | `id`: a CPPN layer or imported image becomes pixels at the canvas's full resolution, looking the same, ready to paint. Keeps name, blend, opacity, colour settings, mask and target. Stops training on it |
 | `move_layer` | `id`, `index` (0 is the bottom) |
 | `set_mask` | `id`, `mask`: {`asset` (an image) or `layer` (a layer's id, its own included: the mask is that layer's picture as it looks, live), `channel`: `alpha`, `luma`, `r`, `g` or `b`, `invert`, `linked`} or `null` to remove. Masks that would read each other in a loop are refused; painting on a layer's mask paints on an image copy of it |
 | `set_mask_props` | `id`, `props`: `invert`, `linked`, `transform` |

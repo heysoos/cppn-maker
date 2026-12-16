@@ -1,7 +1,7 @@
 // The brush's and the eraser's settings, along the top of the canvas while either is the tool.
 // On a layer's pixels: the paint bar (tips, colours, size, hardness, opacity, flow; the rest of the
 // tip folded away). On a mask: the mask bar (hide or reveal, a few tips, size, hardness, opacity, and
-// how the mask is shown). A live layer (CPPN, fill, an imported image) has no pixels until it is
+// how the mask is shown). A live layer (CPPN, an imported image) has no pixels until it is
 // rasterized: the bar offers that instead.
 import { useEffect, useRef, type ReactNode } from "react";
 import type { Layer } from "../protocol";
