@@ -241,7 +241,7 @@ describe("store reconciliation", () => {
   beforeEach(() => {
     sent = [];
     setSender((m) => sent.push(m));
-    useApp.setState({ doc: null, lastSeq: 0, selectedId: null, gestures: 0, message: null, needsFit: true });
+    useApp.setState({ doc: null, lastSeq: 0, selectedId: null, selectedIds: [], gestures: 0, message: null, needsFit: true });
     useApp.getState().receive(stateMsg(doc(cppn("a"), cppn("b"))));
   });
 
@@ -256,6 +256,19 @@ describe("store reconciliation", () => {
     const last = sent[sent.length - 1];
     expect(last).toMatchObject({ gesture, cmd: { op: "set_layer", id: "b", props: { transform: T0 } } });
     expect(useApp.getState().doc!.layers[1].transform).toEqual(T0);
+  });
+
+  it("jumps to the layer that trains: selects it alone and opens its Train tab", () => {
+    useApp.getState().select("b");
+    useApp.getState().setPanelTab("network");
+    useApp.setState({ training: { layer: "a", status: "running" } as any });
+    useApp.getState().showTraining();
+    expect(useApp.getState().selectedIds).toEqual(["a"]);
+    expect(useApp.getState().panelTab).toBe("train");
+    useApp.setState({ training: null });
+    useApp.getState().setPanelTab("layer");
+    useApp.getState().showTraining(); // nothing trains: nothing changes
+    expect(useApp.getState().panelTab).toBe("layer");
   });
 
   it("keeps the recent projects the engine lists, for File > Open recent", () => {

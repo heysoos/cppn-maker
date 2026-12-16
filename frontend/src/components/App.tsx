@@ -1,5 +1,5 @@
 // The window: top bar, tools, canvas, layers and properties, status line.
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useUi } from "../actions";
 import { onShortcut } from "../input/shortcuts";
 import { uploadAsset } from "../net/socket";
@@ -99,7 +99,8 @@ function Splitter({ kind }: { kind: "width" | "layers" }) {
 
 function Properties() {
   const layer = useApp(selectedLayer);
-  const [tab, setTab] = useState<"network" | "train" | "layer">("network");
+  const tab = useApp((s) => s.panelTab);
+  const setTab = useApp((s) => s.setPanelTab);
   const training = useApp((s) => s.training?.status === "running" && s.training.layer === s.selectedId);
   const count = useApp((s) => s.selectedIds.length);
   if (!layer) return <p className="empty">Select a layer to change it.</p>;

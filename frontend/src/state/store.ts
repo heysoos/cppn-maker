@@ -6,6 +6,9 @@ import { create } from "zustand";
 import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, RecentProject, ServerMessage, StateMessage, TrainEvent, TrainStatus, Transform, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
 
+/** The properties panel's tabs for a CPPN layer. */
+export type PanelTab = "network" | "train" | "layer";
+
 export type Tool = "move" | "rotate" | "scale" | "hand" | "brush";
 /** The brush: `size` is its diameter in document units (the canvas is 2 high); `on` is what it paints. */
 export type Brush = { size: number; feather: number; opacity: number; erase: boolean; on: "mask" | "layer"; colour: string };
@@ -87,6 +90,11 @@ export type AppState = {
   setBrush: (patch: Partial<Brush>) => void;
   /** The layer whose mask is shown on the canvas in place of the picture, if any. */
   maskView: string | null;
+  /** The tab the properties panel shows for a CPPN layer. */
+  panelTab: PanelTab;
+  setPanelTab: (tab: PanelTab) => void;
+  /** Select the layer that is training, alone, and show its Train tab. Nothing while none trains. */
+  showTraining: () => void;
   setMaskView: (layerId: string | null) => void;
   /** The layers shown on the canvas by themselves, if any (see solo.ts). */
   solo: string[];
@@ -268,6 +276,14 @@ export const useApp = create<AppState>()((set, get) => ({
   brush: { size: 0.3, feather: 0.5, opacity: 1, erase: true, on: "mask", colour: "#ffffff" }, // theme-ok: paint, not a UI colour
   setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
   maskView: null,
+  panelTab: "network",
+  setPanelTab: (panelTab) => set({ panelTab }),
+  showTraining: () =>
+    set((state) => {
+      const id = state.training?.layer;
+      if (!id || !state.doc?.layers.some((l) => l.id === id)) return {};
+      return { selectedIds: [id], selectedId: id, panelTab: "train" };
+    }),
   setMaskView: (maskView) => set({ maskView }),
   solo: [],
   setSolo: (solo) => set({ solo }),

@@ -11,7 +11,7 @@ import { isSoloing, toggleSolo } from "../solo";
 import { newGestureId, useApp } from "../state/store";
 import { liveRun, trainingMark } from "../training";
 import { IconButton, pretty, Segmented, Select } from "./controls";
-import { BrushIcon, CopyIcon, EyeIcon, FillIcon, ImageIcon, StopIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
+import { BrushIcon, CopyIcon, EyeIcon, FillIcon, GoToIcon, ImageIcon, StopIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
 
 const THUMB = 40;
 
@@ -294,6 +294,17 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
   );
 }
 
+/** Selects the layer that is training and opens its Train tab; its help names the layer. */
+function GoToTraining() {
+  const name = useApp((s) => s.doc?.layers.find((l) => l.id === s.training?.layer)?.name ?? "the training layer");
+  const showTraining = useApp((s) => s.showTraining);
+  return (
+    <IconButton title={`Go to ${name}`} help={`Selects ${name}, the layer that is training, and opens its Train tab.`} onClick={showTraining}>
+      <GoToIcon />
+    </IconButton>
+  );
+}
+
 export function LayersPanel() {
   const doc = useApp((s) => s.doc);
   const training = useApp((s) => liveRun(s.training));
@@ -317,6 +328,7 @@ export function LayersPanel() {
       <header className="panel-head">
         <h2>Layers</h2>
         <div className="panel-actions">
+          {training && <GoToTraining />}
           {training && (
             <button type="button" className="button stop-training" onClick={() => send({ type: "train", action: "stop" })} title="Stop all training. The layer keeps what it has learned and can carry on later.">
               <StopIcon /> Stop training

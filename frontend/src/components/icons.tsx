@@ -109,6 +109,12 @@ export const TargetIcon = () => (
     <path d="M8 1v2.500M8 12.500V15M1 8h2.500M12.500 8H15" />
   </Icon>
 );
+/** Go to: an arrow into a bar, for jumping to something elsewhere in the app. */
+export const GoToIcon = () => (
+  <Icon>
+    <path d="M2 8h8.500M7.500 4.500 11 8l-3.500 3.500M13.500 3v10" />
+  </Icon>
+);
 export const BrushIcon = () => (
   <Icon>
     <path d="M13.500 2.500 7 9l-1 2 2-1 6.500-6.500a.700.700 0 0 0-1-1Z" />
