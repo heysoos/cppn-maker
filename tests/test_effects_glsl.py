@@ -106,11 +106,11 @@ def _max_params(mod) -> dict:
     return out
 
 
-def _check(ctx, kind: str, space: Space) -> None:
+def _check(ctx, kind: str, space: Space, only: dict | None = None) -> None:
     mod = registry.effects()[kind]
     passes = registry.split_passes((registry.folder_of(kind) / "effect.glsl").read_text(encoding="utf-8"))
     x = ref_image()
-    for params in ({}, _max_params(mod)):
+    for params in ((only,) if only is not None else ({}, _max_params(mod))):
         want = mod.apply(x, resolve(mod.SPEC, params, space)).numpy()
         got = run_glsl(ctx, passes, x.numpy(), _uniforms(mod, params, space))
         err = float(np.abs(got - want).max())
@@ -155,3 +155,9 @@ def test_parity_large_radius_sharpen(ctx):
     sigma = resolve(mod.SPEC, {"radius": 0.05}, space)["radius"]
     assert math.ceil(3 * sigma) > 16
     _check(ctx, "sharpen", space)
+
+
+def test_parity_wide_edges(ctx):
+    """Edges at a width of about 0.05 on a scaled layer: the wide Sobel taps agree too."""
+    base = space_for()
+    _check(ctx, "edges", Space(base.region, Transform(scale=4.2)), {"width": 0.05})

@@ -74,8 +74,11 @@ def test_defaults_change_something(kind):
     mod = registry.effects()[kind]
     x = ref_image()
     base = space_for()
-    # the 64x48 test picture is far smaller than a real canvas: scale sizes up so a small default radius still shows
-    p = resolve(mod.SPEC, {}, Space(base.region, Transform(scale=4.0)))
+    # the 64x48 test picture is far smaller than a real canvas: scale sizes up so sharpen's small default radius still shows
+    scale = 4.0 if kind == "sharpen" else 1.0
+    # the test picture has no near-white pixels, so colour-to-alpha's default colour (white) would find nothing: aim it at the square
+    overrides = {"colour_to_alpha": {"colour": "#1999cc"}}.get(kind, {})
+    p = resolve(mod.SPEC, overrides, Space(base.region, Transform(scale=scale)))
     assert (mod.apply(x, p) - x).abs().max() > 1 / 255
 
 
