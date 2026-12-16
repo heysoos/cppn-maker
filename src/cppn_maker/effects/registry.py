@@ -110,8 +110,9 @@ def stack_reach(effects_list) -> float:
     return total if not math.isnan(total) else math.inf
 
 
+@lru_cache(maxsize=1)
 def catalogue() -> list[dict]:
-    """What the UI needs to know about every effect."""
+    """What the UI needs to know about every effect. Built once and shared: do not change it."""
     out = []
     for kind, mod in effects().items():
         s, d = mod.SPEC, folder_of(kind)

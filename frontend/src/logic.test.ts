@@ -282,6 +282,16 @@ describe("store reconciliation", () => {
     expect(useApp.getState().recent).toEqual([]); // an older engine lists none
   });
 
+  it("keeps the same effect catalogue object when meta comes again unchanged, so no shader is rebuilt", () => {
+    const spec = { kind: "blur", label: "Blur", passes: ["void main() {}"] } as never;
+    useApp.getState().receive({ type: "meta", presets: [], blendModes: [], effects: [spec] });
+    const first = useApp.getState().effectCatalogue;
+    useApp.getState().receive({ type: "meta", presets: [{ name: "new" } as never], blendModes: [], effects: [JSON.parse(JSON.stringify(spec))] });
+    expect(useApp.getState().effectCatalogue).toBe(first);
+    useApp.getState().receive({ type: "meta", presets: [], blendModes: [], effects: [{ ...(spec as object), passes: ["changed"] } as never] });
+    expect(useApp.getState().effectCatalogue).not.toBe(first);
+  });
+
   it("selects the top layer when a document arrives", () => {
     expect(useApp.getState().selectedId).toBe("b");
     expect(useApp.getState().renderKeys).toEqual({ a: "k-a", b: "k-b" });

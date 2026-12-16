@@ -240,9 +240,14 @@ export const useApp = create<AppState>()((set, get) => ({
       case "state":
         set((state) => applyState(state, msg));
         break;
-      case "meta":
-        set({ presets: msg.presets, blendModes: msg.blendModes, trainCaps: msg.train ?? { style: false, text: false }, recent: msg.recent ?? [], effectCatalogue: Object.fromEntries((msg.effects ?? []).map((e) => [e.kind, e])) });
+      case "meta": {
+        // meta comes again on every preset save or delete: an unchanged catalogue stays the same
+        // object, so nothing that holds it (the shaders built from it) is rebuilt
+        const catalogue: Record<string, EffectSpec> = Object.fromEntries((msg.effects ?? []).map((e) => [e.kind, e]));
+        const same = JSON.stringify(catalogue) === JSON.stringify(get().effectCatalogue);
+        set({ presets: msg.presets, blendModes: msg.blendModes, trainCaps: msg.train ?? { style: false, text: false }, recent: msg.recent ?? [], ...(same ? {} : { effectCatalogue: catalogue }) });
         break;
+      }
       case "train_status": {
         const { type: _type, history, reset, events, ...status } = msg;
         set((state) => ({

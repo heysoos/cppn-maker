@@ -245,3 +245,8 @@ def test_blur_kernel_rule(sigma):
     want = _conv_clamped(_conv_clamped(x, _blur_kernel(sigma), 1), _blur_kernel(sigma), 0)
     got = mod.apply(x, {"radius": sigma})
     assert (got - want).abs().max() < 1e-5
+
+
+def test_catalogue_is_built_once():
+    """The server sends it again on every preset save or delete: no rereading of every effect's files."""
+    assert registry.catalogue() is registry.catalogue()
