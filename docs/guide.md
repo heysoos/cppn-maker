@@ -59,7 +59,10 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 - **Inputs**: up to eight formulas over `x y r a`, with thumbnails, and the **input scale** (how far the coordinates reach). **+ Image** beside **+ Input** feeds a picture in too: an imported image or another layer as it looks, live. Read it as **Grey** (one input), **RGB** (three) or **RGBA** (four). Image inputs are coral, formulas teal, here and in the diagram.
 - **Layers**: one width per layer and an activation for each, drawn as its curve: tanh, sin, cos, abs,
   sigmoid, gauss (a bell: soft blobs), Gabor (a ripple under a bell) and FINER (a wave that speeds up
-  away from 0: fine detail), or linear. Fourier features show example waves. **Waves** picks how they are drawn: **Classic** (the original: mostly broad, a few very fine), or one set of waves with cos and sin of each, as in Tancik et al.: **Gauss** (every direction, around the scale), **Even** (spread evenly up to it), **Grid** (along each input: plaids) or **Octaves** (every direction, as many at each octave: natural texture). Outside Classic, **Feature scale** counts cycles across the canvas, and **First layer rate** (Train) sets how fast the waves themselves learn.
+  away from 0: fine detail), or linear. **Activation family** swaps them all for **Sine (SIREN)**
+  (First ω₀ starts at 15 in new layers) or **Filters (MFN)**, which multiplies a sine wave of the
+  inputs into every layer: crisp interference that grows finer with depth (**Frequency** sets how
+  fast). Fourier features show example waves. **Waves** picks how they are drawn: **Classic** (the original: mostly broad, a few very fine), or one set of waves with cos and sin of each, as in Tancik et al.: **Gauss** (every direction, around the scale), **Even** (spread evenly up to it), **Grid** (along each input: plaids) or **Octaves** (every direction, as many at each octave: natural texture). Outside Classic, **Feature scale** counts cycles across the canvas, and **First layer rate** (Train) sets how fast the waves themselves learn.
 - **Output** and **Latent**.
 
 ## Train

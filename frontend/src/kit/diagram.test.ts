@@ -80,6 +80,8 @@ describe("layer glyphs", () => {
   it("show a tanh network's chosen activations, and can be changed", () => {
     expect(layerGlyph({ activation: "tanh", activations: ["none", "sin"] }, 1)).toEqual({ name: "sin", cycles: true });
     expect(layerGlyph({ activation: "tanh", activations: null }, 0)).toEqual({ name: "none", cycles: true });
+    // a multiplicative filter network multiplies sine filters in on every layer, fixed
+    expect(layerGlyph({ activation: "mfn", activations: ["tanh"] }, 0)).toEqual({ name: "sin", cycles: false });
     expect(layerGlyph({ activation: "tanh", activations: null }, 2)).toEqual({ name: "tanh", cycles: true });
   });
   it("show a sine network as sine on every layer, fixed", () => {

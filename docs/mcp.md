@@ -103,7 +103,9 @@ Coordinates: the canvas spans x from −aspect to aspect and y from −1 to 1, w
 width divided by its height. `rotation` is in radians. Changing `widths` or other shape settings
 restarts a layer's weights from its seed.
 
-`activation` is `tanh` or `sine` (SIREN). On a tanh network, `activations` lists each layer's
+`activation` is `tanh`, `sine` (SIREN) or `mfn` (a multiplicative filter network: each layer
+times sin of a linear map of the inputs; `first_omega0` sets the filters' overall frequency). New
+networks start at `first_omega0` 15; a file without it reads 30, the old default. On a tanh network, `activations` lists each layer's
 activation, the input sum first; layers it does not reach are `none`, then `tanh`. Each is one of
 `none` (linear), `tanh`, `sin`, `cos`, `abs`, `sigmoid`, `gauss` (exp(−u²)), `gabor` (the real
 WIRE wavelet, cos(4u)·exp(−u²)) or `finer` (sin((|u|+1)·u)). Changing them keeps the weights.

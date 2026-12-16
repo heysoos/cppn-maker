@@ -190,7 +190,9 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
                   "Activation",
                   glyph.cycles
                     ? `Layer ${b.index + 1}'s activation, ${name}: ${activationHelp(glyph.name)}. The weights stay.`
-                    : `A sine network (SIREN) is sine on every layer. Pick Tanh under Activation family to choose each layer's activation.`,
+                    : net.activation === "mfn"
+                      ? `A filter network multiplies a sine wave of the inputs into every layer. Pick Tanh to choose activations.`
+                      : `A sine network (SIREN) is sine on every layer. Pick Tanh under Activation family to choose each layer's activation.`,
                   glyph.cycles ? "Click for the next one" : undefined,
                 )}
               >

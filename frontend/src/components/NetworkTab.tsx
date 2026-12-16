@@ -30,6 +30,7 @@ type NetProps = Extract<Command, { op: "set_net" }>["props"];
 const RGB_PICTURE = "radial-gradient(circle at 35% 40%, var(--c-chan-r) 0 27%, transparent 29%), radial-gradient(circle at 65% 40%, var(--c-chan-g) 0 27%, transparent 29%), radial-gradient(circle at 50% 70%, var(--c-chan-b) 0 27%, transparent 29%)";
 
 const newSeed = () => Math.floor(Math.random() * 1_000_000);
+const ACTIVATION_ICON: Record<string, string> = { tanh: "tanh", sine: "sin", mfn: "gabor" };
 
 export function NetworkTab({ layer }: { layer: CPPNLayer }) {
   const sendCmd = useApp((s) => s.sendCmd);
@@ -174,11 +175,13 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         <Setting
           spec={NETWORK.activation}
           value={net.activation}
-          columns={2}
-          options={NETWORK.activation.options.map((o) => ({ ...o, icon: <ActivationGlyph name={o.value === "sine" ? "sin" : "tanh"} width={48} height={20} /> }))}
-          onChange={(activation) => void restart(activation === "sine" ? { activation, fourier: false } : { activation })}
+          columns={3}
+          options={NETWORK.activation.options.map((o) => ({ ...o, icon: <ActivationGlyph name={ACTIVATION_ICON[o.value]} width={48} height={20} /> }))}
+          onChange={(activation) => void restart(activation === "tanh" ? { activation } : { activation, fourier: false })}
         />
-        {net.activation === "sine" ? (
+        {net.activation === "mfn" ? (
+          <Setting spec={NETWORK.mfn_omega} value={net.first_omega0} onChange={(first_omega0) => void restart({ first_omega0 })} />
+        ) : net.activation === "sine" ? (
           <>
             <Setting spec={NETWORK.first_omega0} value={net.first_omega0} onChange={(first_omega0) => void restart({ first_omega0 })} />
             <Setting spec={NETWORK.hidden_omega0} value={net.hidden_omega0} onChange={(hidden_omega0) => void restart({ hidden_omega0 })} />

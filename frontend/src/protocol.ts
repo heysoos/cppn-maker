@@ -25,7 +25,7 @@ export type GradientStop = [number, string];
 
 export type NetworkSpec = {
   widths: number[];
-  activation: "tanh" | "sine";
+  activation: "tanh" | "sine" | "mfn";
   /** tanh networks: each layer's activation, the input sum first. Layers it does not reach: none, then tanh. */
   activations: string[];
   first_omega0: number;
@@ -49,7 +49,7 @@ export type NetworkSpec = {
 
 /** The engine's defaults for a new network: what right-click reset goes back to. */
 export const DEFAULT_NET = {
-  first_omega0: 30,
+  first_omega0: 15,
   hidden_omega0: 30,
   fourier_dim: 128,
   fourier_scale: 3,

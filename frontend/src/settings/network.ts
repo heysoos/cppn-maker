@@ -7,6 +7,7 @@ export const NETWORK = {
   zoom: amount({ label: "Input scale", help: "How far the input coordinates reach. Higher shows more of the pattern, in smaller repeats.", min: 0.05, max: 40, log: true, suffix: "×", default: DEFAULT_NET.coord_scale }),
   z_scale: amount({ label: "Strength", help: "How strongly the latent values push the picture. 0 switches the latent off.", min: 0, max: 6, default: DEFAULT_NET.z_scale }),
   first_omega0: amount({ label: "First ω₀", help: "How fast the first layer's sines wiggle. Higher gives finer detail.", min: 1, max: 300, log: true, digits: 1, rebuilds: true, default: DEFAULT_NET.first_omega0 }),
+  mfn_omega: amount({ label: "Frequency", help: "How fast the filters' waves wiggle, all layers together. Higher gives finer detail.", min: 1, max: 300, log: true, digits: 1, rebuilds: true, default: DEFAULT_NET.first_omega0 }),
   hidden_omega0: amount({ label: "Hidden ω₀", help: "How fast the later layers' sines wiggle.", min: 1, max: 100, log: true, digits: 1, rebuilds: true, default: DEFAULT_NET.hidden_omega0 }),
   fourier: flag({ label: "Fourier features", help: "Feeds sine waves of the inputs in first, for finer detail.", default: false, rebuilds: true }),
   fourier_mode: choice<NetworkSpec["fourier_mode"]>({
@@ -31,13 +32,14 @@ export const NETWORK = {
   latent: amount({ label: "z", help: "One latent value. Changing it morphs the picture without changing its character.", min: -3, max: 3, default: 0 }),
   activation: choice<NetworkSpec["activation"]>({
     label: "Activation family",
-    help: "Tanh gives soft shapes; Sine (SIREN) gives fine repeating detail.",
+    help: "Tanh gives soft shapes; Sine (SIREN) fine repeating detail; Filters multiplies waves: crisp interference.",
     look: "tiles",
     rebuilds: true,
     default: "tanh",
     options: [
       { value: "tanh", label: "Tanh" },
       { value: "sine", label: "Sine (SIREN)" },
+      { value: "mfn", label: "Filters (MFN)", help: "Each layer multiplies in a wave of the inputs: detail grows with depth." },
     ],
   }),
   output: choice<NetworkSpec["output"]>({
