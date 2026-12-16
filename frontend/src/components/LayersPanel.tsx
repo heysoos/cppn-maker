@@ -1,9 +1,10 @@
 // The layer stack, top layer first. Everything here except adding a layer is instant: it only
 // changes how cached rasters are composited.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { chooseImages, onFrame, send } from "../net/socket";
 import { placeMenu } from "../place";
-import type { Layer } from "../protocol";
+import type { Command, Layer } from "../protocol";
+import { helpAttrs } from "../kit/help";
 import { canvasRect } from "../render/scheduler";
 import { drawOwnLook, lookKey, rawPicture, type RawPicture } from "../render/ownLook";
 import { thumbAsk } from "../render/thumbs";
@@ -20,6 +21,23 @@ const THUMB = 40;
 
 /** The layer's small picture. `view` names where it is shown, so two views of one layer are both drawn. */
 /** `painting`: the brush paints this picture (outlined). `onPick`: a click on it picks it to paint. */
+/** The fx marker's help and handlers: click turns the layer's effects on or off, right-click resets them to on. */
+export function fxMarkerProps(layer: Pick<Layer, "id" | "effects_on">, sendCmd: (cmd: Command) => void): ButtonHTMLAttributes<HTMLButtonElement> {
+  const set = (on: boolean) => sendCmd({ op: "set_layer", id: layer.id, props: { effects_on: on } });
+  return {
+    ...helpAttrs("Effects", layer.effects_on ? "Effects on: click to turn them all off." : "Effects off: click to turn them on.", "Click switches · right-click resets to on"),
+    onClick: (e) => {
+      e.stopPropagation();
+      set(!layer.effects_on);
+    },
+    onContextMenu: (e) => {
+      e.preventDefault();
+      e.stopPropagation(); // not the layer's own menu
+      set(true);
+    },
+  };
+}
+
 export function Thumb({ layer, view = "list", painting, onPick }: { layer: Layer; view?: string; painting?: boolean; onPick?: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const raw = useRef<RawPicture | null>(null);
@@ -293,13 +311,9 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
           className="icon-button fx-button"
           data-off={!layer.effects_on || undefined}
           aria-pressed={layer.effects_on}
-          title={layer.effects_on ? "Effects on: click to turn them all off." : "Effects off: click to turn them on."}
           aria-label="Layer effects"
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            sendCmd({ op: "set_layer", id: layer.id, props: { effects_on: !layer.effects_on } });
-          }}
+          {...fxMarkerProps(layer, sendCmd)}
         >
           <Icon name="fx" />
         </button>
