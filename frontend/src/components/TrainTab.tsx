@@ -622,8 +622,8 @@ function useThumb(o: Objective, layerId: string): string | undefined {
 }
 
 /** The goals as tiles: a picture, the name and a bar for its weight in its category's colour.
- * Clicking one shows its settings below; the last tile adds a goal. */
-function GoalTiles({ objectives, layerId, chosen, onChoose, onAdd, disabled }: { objectives: Objective[]; layerId: string; chosen: string | null; onChoose: (id: string) => void; onAdd: (item: AddItem) => void; disabled: (item: AddItem) => boolean }) {
+ * Clicking one shows its settings below, right-clicking removes it; the last tile adds a goal. */
+function GoalTiles({ objectives, layerId, chosen, onChoose, onRemove, onAdd, disabled }: { objectives: Objective[]; layerId: string; chosen: string | null; onChoose: (id: string) => void; onRemove: (id: string) => void; onAdd: (item: AddItem) => void; disabled: (item: AddItem) => boolean }) {
   const [menu, setMenu] = useState(false);
   const [method, setMethod] = useState<GoalMethod>("pixels");
   const ref = useRef<HTMLDivElement>(null);
@@ -655,7 +655,11 @@ function GoalTiles({ objectives, layerId, chosen, onChoose, onAdd, disabled }: {
             data-selected={o.id === chosen || undefined}
             data-off={!o.enabled || undefined}
             onClick={() => onChoose(o.id)}
-            {...helpAttrs(title(o), `${CATEGORIES[look.category].label}. ${look.help}`, `Bar: its ${look.anchor ? "strength" : "weight"} · click shows its settings below`)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              onRemove(o.id);
+            }}
+            {...helpAttrs(title(o), `${CATEGORIES[look.category].label}. ${look.help}`, `Bar: its ${look.anchor ? "strength" : "weight"} · click shows its settings · right-click removes it`)}
           >
             <GoalThumb o={o} layerId={layerId} />
             <span className="kit-goal-name">
@@ -947,6 +951,10 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const caps = useApp((s) => s.trainCaps);
   const spec: TrainSpec = layer.train ?? DEFAULT_TRAIN;
   const set = (props: Partial<TrainSpec>, gesture?: string) => sendCmd({ op: "set_train", id: layer.id, props }, gesture);
+  const removeGoal = (id: string) => {
+    setChosenId(afterRemove(spec.objectives.map((x) => x.id), id));
+    set({ objectives: spec.objectives.filter((x) => x.id !== id) });
+  };
   const setObjective = (id: string, patch: Partial<Objective>, gesture?: string) => set({ objectives: spec.objectives.map((o) => (o.id === id ? { ...o, ...patch } : o)) }, gesture);
   const run = (action: "start" | "pause" | "resume" | "stop") => send({ type: "train", action, layer: layer.id });
 
@@ -1055,7 +1063,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section title="Objectives" help="What this layer learns. Several goals are added together by their weights.">
-        <GoalTiles objectives={spec.objectives} layerId={layer.id} chosen={chosen} onChoose={setChosenId} onAdd={add} disabled={(item) => !!item.needs?.includes("other-layer") && others.length === 0} />
+        <GoalTiles objectives={spec.objectives} layerId={layer.id} chosen={chosen} onChoose={setChosenId} onRemove={removeGoal} onAdd={add} disabled={(item) => !!item.needs?.includes("other-layer") && others.length === 0} />
         {spec.objectives.length === 0 && <p className="caption">No goals yet</p>}
         {spec.objectives.map(
           (o, i) =>
@@ -1068,10 +1076,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
                 layerId={layer.id}
                 hasAlpha={layer.net.output === "rgba"}
                 onChange={(patch, gesture) => setObjective(o.id, patch, gesture)}
-                onRemove={() => {
-                  setChosenId(afterRemove(spec.objectives.map((x) => x.id), o.id));
-                  set({ objectives: spec.objectives.filter((x) => x.id !== o.id) });
-                }}
+                onRemove={() => removeGoal(o.id)}
               />
             ),
         )}

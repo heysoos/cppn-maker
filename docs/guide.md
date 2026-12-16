@@ -44,7 +44,7 @@ Every value is a one-line meter.
 
 ## Train
 
-- **+ Goal** asks what to match (**Image**, the layers marked as **Targets**, another **Layer**, or this layer's **Original** from before training) and, with the switch under it, how: **Pixels**, **Style** (texture and colour) or **Detail** (the spectrum). **Edge fade** and **Hold net** (keep the network near its starting weights) match nothing.
+- **+ Goal** asks what to match (**Image**, the layers marked as **Targets**, another **Layer**, or this layer's **Original** from before training) and, with the switch under it, how: **Pixels**, **Style** (texture and colour) or **Detail** (the spectrum). **Edge fade** and **Hold net** (keep the network near its starting weights) match nothing. Click a goal's tile to see its settings; right-click it to remove it.
 - **R G B A** on an objective chooses which of the layer's outputs it trains. Two objectives can aim different outputs at different things: colour at one picture, transparency at another.
 - A layer whose output is RGBA becomes opaque where its target is. **Outside target** sets what its alpha is trained to elsewhere: Ignore (unconstrained), Transparent, or Feathered (a fade around the target's outline, with a width and an edge shift). **Edge fade** trains transparency to fade out toward the canvas edges.
 - **Keep the original**: hold on to the layer's look from before training, by style, by weights, or both.
