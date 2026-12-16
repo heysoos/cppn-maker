@@ -36,3 +36,8 @@ export function panView(view: ChartView, first: number, last: number, steps: num
   const { x1 } = shownSteps(view, first, last);
   return settle(view.span, x1 + steps, first, last);
 }
+
+/** A plain wheel scrolls the panel the chart sits in; Ctrl (Cmd on a Mac) with the wheel zooms the chart. */
+export function wheelZooms(e: { ctrlKey: boolean; metaKey: boolean }): boolean {
+  return e.ctrlKey || e.metaKey;
+}

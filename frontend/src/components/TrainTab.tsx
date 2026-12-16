@@ -6,7 +6,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainEvent, type TrainSpec } from "../protocol";
 import { EVENT_KINDS, eventMarks, markHelp, type EventMark } from "../kit/events";
-import { panView, shownSteps, zoomView, type ChartView } from "../kit/chartView";
+import { panView, shownSteps, wheelZooms, zoomView, type ChartView } from "../kit/chartView";
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
@@ -86,7 +86,7 @@ function short(step: number): string {
  * Loss against step on a log scale: the total, and each objective's own (unweighted) loss.
  * Vertical marks show where the learning rate changed, by decay or by hand. Hover to read a step.
  * Under it, a strip marks where settings were changed during the run, coloured by kind.
- * The wheel zooms into the steps around the pointer, dragging moves along the run, and a middle- or
+ * Ctrl+wheel zooms into the steps around the pointer, dragging moves along the run, and a middle- or
  * right-click shows the whole run again. Zoomed at the end, the chart follows a run going on.
  */
 function LossChart({ history, objectives, events }: { history: HistoryRow[]; objectives: Objective[]; events: TrainEvent[] }) {
@@ -105,7 +105,7 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
   const { x0, x1, follow } = shownSteps(view, first, last);
   const shown = view ? events.filter((e) => e.step >= x0 && (follow || e.step <= x1)) : events;
   const marks = drawn ? eventMarks(shown, x0, x1, pad.l, stripWidth - pad.r) : [];
-  // the wheel zooms around the step under the pointer; it must not scroll the panel meanwhile
+  // Ctrl+wheel zooms around the step under the pointer; a plain wheel scrolls the panel
   const boxRef = useRef<HTMLDivElement>(null);
   const span = useRef({ first, last, x0, x1 });
   span.current = { first, last, x0, x1 };
@@ -115,7 +115,7 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
     const wheel = (e: WheelEvent) => {
       const canvas = ref.current;
       const { first, last, x0, x1 } = span.current;
-      if (!canvas || last - first < 2) return;
+      if (!canvas || last - first < 2 || !wheelZooms(e)) return;
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
       const t = Math.min(Math.max((e.clientX - r.left - pad.l) / Math.max(r.width - pad.l - pad.r, 1), 0), 1);
@@ -390,7 +390,7 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
           <span className="legend-hint">
             {zoomed
               ? `Steps ${short(Math.round(x0))}–${short(Math.round(x1))} of ${short(last)}${follow ? ", following the run" : ""}. Middle- or right-click to see it all.`
-              : "Point at the chart to read a step, wheel to zoom. Dashed lines mark learning-rate changes."}
+              : "Point at the chart to read a step, Ctrl+wheel to zoom. Dashed lines mark learning-rate changes."}
           </span>
         )}
       </div>

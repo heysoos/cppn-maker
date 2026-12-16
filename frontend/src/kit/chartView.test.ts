@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { panView, shownSteps, zoomView } from "./chartView";
+import { panView, shownSteps, wheelZooms, zoomView } from "./chartView";
 
 describe("shownSteps", () => {
   it("shows the whole run without a view, and follows a growing run when the view reaches its end", () => {
@@ -36,5 +36,13 @@ describe("panView", () => {
     expect(panView({ span: 100, end: 300 }, 1, 1001, -500)).toEqual({ span: 100, end: 101 });
     expect(panView({ span: 100, end: 300 }, 1, 1001, 5000)).toEqual({ span: 100, end: null });
     expect(panView(null, 1, 1001, -50)).toBeNull();
+  });
+});
+
+describe("wheelZooms", () => {
+  it("leaves a plain wheel to scroll the panel; Ctrl or Cmd with the wheel zooms", () => {
+    expect(wheelZooms({ ctrlKey: false, metaKey: false })).toBe(false);
+    expect(wheelZooms({ ctrlKey: true, metaKey: false })).toBe(true);
+    expect(wheelZooms({ ctrlKey: false, metaKey: true })).toBe(true);
   });
 });
