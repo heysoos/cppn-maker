@@ -328,7 +328,7 @@ svg [data-lit] {
   border-radius: 2px;
 }
 
-/* ------------------------------------------------------------ train: add grid, schedule */
+/* ------------------------------------------------------------ train: goals, schedule */
 .kit-series {
   display: inline-block;
   flex: none;
@@ -337,89 +337,157 @@ svg [data-lit] {
   border-radius: 1px;
 }
 
-/* A table: one row per category, the new kinds in two even columns, the anchor in the third.
-   Every button is the same width and height, and a row's label lines up with its first button. */
-.kit-addgrid {
+/* Goals as tiles, four to a row and a dashed + at the end; the chosen one's settings sit below. */
+.kit-goals {
+  position: relative;
   display: grid;
-  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
-  align-items: start;
-  margin-top: 8px;
+  margin: 2px 0 6px;
 }
 
-.kit-addgrid-head {
+.kit-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 3px 3px 4px;
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-1);
+  background: var(--c-bench-2);
+  color: var(--c-ink);
+  font: inherit;
+  font-size: var(--fs-small);
+  text-align: left;
+  cursor: pointer;
+}
+
+.kit-goal:hover,
+.kit-goal[data-lit] {
+  border-color: var(--c-line);
+}
+
+.kit-goal[data-selected] {
+  border-color: var(--c-accent);
+  box-shadow: inset 0 0 0 1px var(--c-accent);
+}
+
+.kit-goal[data-off] > * {
+  opacity: 0.45;
+}
+
+.kit-goal-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  border-radius: 2px;
+  background: var(--c-well);
+  background-size: cover !important;
+  background-position: center !important;
+}
+
+.kit-goal-name {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 2.3em;
+  line-height: 1.15; /* two short lines at most; never cut short */
+}
+
+.kit-goal-name .kit-anchor {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.kit-goal-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--c-field);
+}
+
+.kit-goal-bar i {
+  display: block;
+  height: 100%;
+}
+
+.kit-goal-add {
+  align-items: center;
+  justify-content: center;
+  min-height: 60px;
+  border-style: dashed;
+  background: none;
+  color: var(--c-ink-dim);
+  font-size: 18px;
+}
+
+.kit-goal-add[aria-expanded="true"] {
+  border-color: var(--c-accent);
+}
+
+.kit-goal-menu {
+  top: calc(100% + 2px);
+  right: 0;
+  left: auto;
+}
+
+.kit-goal-menu button:disabled {
+  opacity: 0.4;
+}
+
+.kit-goal-menu .kit-anchor {
+  width: 12px;
+  height: 12px;
+  color: var(--c-ink-faint);
+}
+
+.kit-goal-menu-head {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  padding: 6px var(--s-2) 2px;
   color: var(--c-ink-faint);
   font-size: 10.5px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
-.kit-addgrid-head .kit-anchor {
-  width: 11px;
-  height: 11px;
-}
-
-.kit-addgrid-head:nth-child(2) {
-  grid-column: span 2;
-}
-
-.kit-addgrid-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: var(--row);
-  padding-right: 4px;
-  color: var(--c-ink-dim);
-  font-size: var(--fs-small);
-}
-
-.kit-add-cell {
-  display: grid;
-  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
-  gap: 4px;
-  grid-column: span var(--cols);
-}
-
-.kit-add {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  height: var(--row);
-  padding: 0 4px;
-  border: 1px solid transparent;
-  border-radius: var(--r-1);
-  background: var(--c-field);
-  color: var(--c-ink);
-  font: inherit;
-  font-size: var(--fs-small);
-  cursor: pointer;
-}
-
-.kit-add:hover:not(:disabled) {
-  border-color: var(--c-accent);
-}
-
-.kit-add:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.kit-add span {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  line-height: 1.1; /* two short lines fit the row; never cut short */
-}
-
-.kit-addgrid-row i {
-  flex: none;
+.kit-goal-menu-head i {
   width: 7px;
   height: 7px;
   border-radius: 50%;
+}
+
+.kit-goal-settings {
+  margin: 0 0 4px;
+  padding: 0 8px 8px;
+  border: 1px solid var(--c-line-soft);
+  border-radius: var(--r-2);
+  background: var(--c-bench);
+}
+
+.kit-goal-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.kit-goal-settings[data-off] .kit-goal-head > :not(.toggle, button) {
+  opacity: 0.5;
+}
+
+.kit-goal-loss {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: var(--c-ink-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 
@@ -896,102 +964,6 @@ path.net-wire {
 .kit-wheel-mark {
   position: absolute; width: 12px; height: 12px; margin: -6px; border-radius: 50%; pointer-events: none;
   border: 2px solid var(--c-paper); box-shadow: 0 0 0 1px var(--c-well);
-}
-
-/* ------------------------------------------------------------ objective map */
-.kit-omap {
-  position: relative;
-  margin: 2px 0 8px;
-}
-.kit-omap-wires {
-  position: absolute;
-  inset: 0;
-  overflow: visible;
-}
-.kit-omap-wires path {
-  fill: none;
-}
-.kit-omap-feed {
-  stroke: var(--c-line);
-  stroke-width: 1;
-}
-.kit-omap-goal path {
-  opacity: 0.85;
-}
-.kit-omap-goal[data-off] path {
-  opacity: 0.12;
-}
-.kit-omap-goal[data-lit] path {
-  opacity: 1;
-}
-.kit-omap-layer {
-  position: absolute;
-  left: 0;
-  width: 64px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-}
-.kit-omap-layer canvas {
-  max-width: 64px;
-  max-height: 44px;
-  border-radius: 2px;
-}
-.kit-omap-chan {
-  position: absolute;
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--c-well);
-  background: var(--c-raised);
-}
-.kit-omap-chan[data-chan="r"] { background: var(--c-chan-r); }
-.kit-omap-chan[data-chan="g"] { background: var(--c-chan-g); }
-.kit-omap-chan[data-chan="b"] { background: var(--c-chan-b); }
-.kit-omap-chan[data-chan="a"] { background: var(--c-chan-a); }
-.kit-omap-chan[data-chan="w"] { border-radius: 4px; color: var(--c-ink-dim); }
-.kit-omap-tile {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: center;
-  gap: 6px;
-  padding: 0 6px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--r-1);
-  background: var(--c-bench-2);
-  color: var(--c-ink);
-  font: inherit;
-  font-size: 11px;
-  text-align: left;
-  cursor: pointer;
-}
-.kit-omap-tile:hover,
-.kit-omap-goal[data-lit] .kit-omap-tile {
-  border-color: var(--c-accent);
-}
-.kit-omap-goal[data-off] .kit-omap-tile {
-  opacity: 0.45;
-}
-.kit-omap-tile span {
-  min-width: 0;
-  line-height: 1.15;
-}
-.kit-omap-tile small {
-  display: block;
-  color: var(--c-ink-faint);
-  font-size: 10px;
-}
-.kit-omap-thumb {
-  width: 30px;
-  height: 22px;
-  border-radius: 2px;
-  background: var(--c-well);
 }
 
 /* ------------------------------------------------------------ target pictures on goal cards */

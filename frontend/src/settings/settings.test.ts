@@ -80,7 +80,7 @@ describe("train tab", () => {
     expect(Object.keys(OBJECTIVE)).toEqual(expect.arrayContaining(["weight", "detail", "outside", "feather", "edge", "size", "softness", "metric", "fit"]));
   });
 
-  it("the Add grid puts each goal in its own category's row and the anchors in their column", () => {
+  it("each + Goal entry has a category and says whether it is an anchor", () => {
     expect(ADD_ITEMS.length).toBeGreaterThanOrEqual(8);
     for (const item of ADD_ITEMS) {
       const d = describeObjective(item.make());

@@ -1,5 +1,5 @@
 // Training goals (losses), sorted by what they compare. The category gives a goal its colour on
-// the objective map, its dot on the card and its row in the Add grid; "anchor" marks a goal that
+// its tile's bar, its dot by its settings and its group in the + Goal menu; "anchor" marks a goal that
 // pulls toward where the layer started. A new kind of loss is one entry in KINDS, and a new kind
 // of comparison one entry in CATEGORIES (plus a --c-cat-* token in themes/tokens.css).
 import { newObjective, type Objective } from "../protocol";
@@ -143,7 +143,7 @@ export function weightBar(weight: number): number {
   return (Math.log10(Math.max(min, Math.min(max, weight))) - Math.log10(min)) / (Math.log10(max) - Math.log10(min));
 }
 
-/** One button of the Add grid: its row is its category, its column whether it is an anchor. */
+/** One entry of the + Goal menu: grouped by category, anchors after the new targets. */
 export type AddItem = {
   label: string;
   category: Category;

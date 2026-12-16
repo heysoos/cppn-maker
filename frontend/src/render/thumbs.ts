@@ -1,5 +1,5 @@
 // Small pictures of one layer, asked of the engine by several views at once: the layer list, the
-// Train tab's objective map and the Layer tab's before and after. The engine drops an older request
+// Train tab's goal tiles and the Layer tab's before and after. The engine drops an older request
 // when a newer one comes for the same slot, so each view names its own, or one would never be drawn.
 
 let lastReq = 1_000_000; // apart from the canvas's own render requests

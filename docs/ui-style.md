@@ -101,8 +101,8 @@ where the layer started). Both come from `frontend/src/settings/objectives.ts`:
 | Meaning  | `--c-cat-meaning` | what a picture shows                          | text                               |
 | Weights  | `--c-cat-weights` | the network itself                            | weight anchor (L2-SP)              |
 
-The category colours the goal's line on the objective map, its dot on its card and its row in
-the Add grid. Anchors carry the anchor icon. Names follow the literature: *Style anchor* (a style
+The category colours the bar on the goal's tile, the dot by its settings and its group in
+the + Goal menu. Anchors carry the anchor icon. Names follow the literature: *Style anchor* (a style
 loss against the layer's own starting picture), *Weight anchor* (L2-SP). A new loss is one entry
 in `KINDS`; a new kind of comparison is one entry in `CATEGORIES` plus a token in
 `themes/tokens.css`.

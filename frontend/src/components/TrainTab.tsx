@@ -18,11 +18,10 @@ import { maxPoints, othersKey, shownPoints, storedPoints } from "../training";
 import type { Patches } from "../patches";
 import { PatchStrip, usePatches } from "./PatchStrip";
 import { gridDots, samplingHint, type Samples } from "../kit/samples";
-import { mapChannels, wireWidth, type MapChannel } from "../kit/objMap";
-import { Thumb } from "./LayersPanel";
-import { AnchorIcon, Bars, Block, Card, CategoryLegend, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
+import { addMenu, afterRemove, selectedGoal } from "../kit/goals";
+import { AnchorIcon, Bars, Block, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
 import { TRAIN } from "../settings/train";
-import { ADD_ITEMS, CATEGORIES, describeObjective, OBJECTIVE, weightBar, type AddItem, type Category } from "../settings/objectives";
+import { ADD_ITEMS, CATEGORIES, describeObjective, OBJECTIVE, weightBar, type AddItem } from "../settings/objectives";
 
 const KIND_LABEL: Record<Objective["kind"], string> = { image: "An image", style: "A style image", spectral: "A spectrum", text: "A description", anchor: "Its weights" };
 
@@ -629,71 +628,93 @@ function useThumb(o: Objective, layerId: string): string | undefined {
   return undefined;
 }
 
-/** The goals at a glance: this layer, its channels, and a wire from each channel to every goal
- * that trains it, coloured by the goal's category and as thick as its weight. Clicking a goal
- * opens its card; hovering lights the card too (they share the goal's link). */
-function ObjectiveMap({ layer, objectives, hasAlpha, onOpen }: { layer: CPPNLayer; objectives: Objective[]; hasAlpha: boolean; onOpen: (id: string) => void }) {
-  const [ref, W] = useWidth<HTMLDivElement>(300);
-  const chans: MapChannel[] = [...(hasAlpha ? ["r", "g", "b", "a"] : ["r", "g", "b"]), ...(objectives.some((o) => o.kind === "anchor") ? ["w"] : [])] as MapChannel[];
-  const ROW = 26;
-  const TILE = 34;
-  const GAP = 6;
-  const H = Math.max(chans.length * ROW + 4, objectives.length * (TILE + GAP) - GAP, 72);
-  const cy = (k: number) => H / 2 + (k - (chans.length - 1) / 2) * ROW;
-  const DOT = 86;
-  const tileX = Math.max(DOT + 70, Math.round(W * 0.45));
-  const ty = (k: number) => H / 2 + (k - (objectives.length - 1) / 2) * (TILE + GAP);
-  const thumbH = 44;
+/** The goals as tiles: a picture, the name and a bar for its weight in its category's colour.
+ * Clicking one shows its settings below; the last tile adds a goal. */
+function GoalTiles({ objectives, layerId, chosen, onChoose, onAdd, disabled }: { objectives: Objective[]; layerId: string; chosen: string | null; onChoose: (id: string) => void; onAdd: (item: AddItem) => void; disabled: (item: AddItem) => boolean }) {
+  const [menu, setMenu] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setMenu(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
+    window.addEventListener("pointerdown", away);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("pointerdown", away);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [menu]);
   return (
-    <div ref={ref} className="kit-omap" style={{ height: H }}>
-      <svg className="kit-omap-wires" width={W} height={H}>
-        {chans.map((c, k) => (
-          <path key={c} className="kit-omap-feed" d={`M66 ${H / 2} C 76 ${H / 2}, 70 ${cy(k)}, ${DOT - 9} ${cy(k)}`} strokeDasharray={c === "w" ? "2 2" : undefined} />
-        ))}
-        {objectives.map((o, k) => (
-          <g key={o.id} data-link={`obj:${o.id}`} className="kit-omap-goal" data-off={!o.enabled || undefined}>
-            {mapChannels(o, hasAlpha).map((c) => {
-              const y0 = cy(chans.indexOf(c));
-              const x0 = DOT + 9;
-              return <path key={c} d={`M${x0} ${y0} C ${x0 + 40} ${y0}, ${tileX - 40} ${ty(k)}, ${tileX} ${ty(k)}`} style={{ stroke: describeObjective(o).colour, strokeWidth: wireWidth(o.weight) }} strokeDasharray={c === "w" ? "4 3" : undefined} />;
-            })}
-            <foreignObject x={tileX} y={ty(k) - TILE / 2} width={W - tileX} height={TILE}>
-              <button type="button" className="kit-omap-tile" onClick={() => onOpen(o.id)} {...helpAttrs(title(o), "Click to open this goal's settings below. Its wires show which of the layer's channels it trains; thicker is heavier.")}>
-                <i className="kit-dot" style={{ background: describeObjective(o).colour }} />
-                <GoalThumb o={o} layerId={layer.id} />
-                <span>
-                  {title(o)}
-                  <small>
-                    {describeObjective(o).anchor ? "strength" : "weight"} {fmt(o.weight)}
-                  </small>
-                </span>
-              </button>
-            </foreignObject>
-          </g>
-        ))}
-      </svg>
-      <div className="kit-omap-layer" style={{ top: H / 2 - thumbH / 2 }} {...helpAttrs("This layer", "The layer being trained. Its colours come out of the channels to the right.")}>
-        <Thumb layer={layer} view="train" />
-      </div>
-      {chans.map((c, k) => (
-        <span key={c} className="kit-omap-chan" data-chan={c} style={{ left: DOT - 9, top: cy(k) - 9 }} {...helpAttrs(c === "w" ? "Weights" : "Channel", c === "w" ? "The network's own weights: weight anchors act on these, not on the picture." : "One of the layer's channels. A wire goes to every goal that trains it.")}>
-          {c.toUpperCase()}
-        </span>
-      ))}
+    <div ref={ref} className="kit-goals">
+      {objectives.map((o) => {
+        const look = describeObjective(o);
+        return (
+          <button
+            key={o.id}
+            type="button"
+            className="kit-goal"
+            data-link={`obj:${o.id}`}
+            data-selected={o.id === chosen || undefined}
+            data-off={!o.enabled || undefined}
+            onClick={() => onChoose(o.id)}
+            {...helpAttrs(title(o), `${CATEGORIES[look.category].label}. ${look.help}`, `Bar: its ${look.anchor ? "strength" : "weight"} � click shows its settings below`)}
+          >
+            <GoalThumb o={o} layerId={layerId} />
+            <span className="kit-goal-name">
+              {look.anchor && <AnchorIcon />}
+              {title(o)}
+            </span>
+            <span className="kit-goal-bar">
+              <i style={{ width: `${weightBar(o.weight) * 100}%`, background: look.colour }} />
+            </span>
+          </button>
+        );
+      })}
+      <button type="button" className="kit-goal kit-goal-add" aria-expanded={menu} onClick={() => setMenu((m) => !m)} {...helpAttrs("+ Goal", "Something more for this layer to learn. Goals are added together by their weights.")}>
+        +
+      </button>
+      {menu && (
+        <div className="menu-list kit-goal-menu" role="menu" ref={(el) => el?.scrollIntoView({ block: "nearest" })}>
+          {addMenu(ADD_ITEMS).map((g) => (
+            <Fragment key={g.category}>
+              <span className="kit-goal-menu-head" {...helpAttrs(CATEGORIES[g.category].label, CATEGORIES[g.category].help)}>
+                <i style={{ background: CATEGORIES[g.category].colour }} />
+                {CATEGORIES[g.category].label}
+              </span>
+              {g.items.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  role="menuitem"
+                  disabled={disabled(item)}
+                  onClick={() => {
+                    setMenu(false);
+                    onAdd(item);
+                  }}
+                  {...helpAttrs(item.label, item.help)}
+                >
+                  <span>{item.label}</span>
+                  {item.anchor && <AnchorIcon />}
+                </button>
+              ))}
+            </Fragment>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 function GoalThumb({ o, layerId }: { o: Objective; layerId: string }) {
   const thumb = useThumb(o, layerId);
-  return <i className="kit-omap-thumb" style={thumb ? { background: thumb } : undefined} />;
+  return <i className="kit-goal-thumb" style={thumb ? { background: thumb } : undefined} />;
 }
 
-function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, onToggle, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; layerId: string; hasAlpha: boolean; open: boolean; onToggle: () => void; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
+/** The chosen goal's settings, always open under the tiles: its name and loss now, then its controls. */
+function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange, onRemove }: { objective: Objective; index: number; value: number | undefined; layerId: string; hasAlpha: boolean; onChange: (patch: Partial<Objective>, gesture?: string) => void; onRemove: () => void }) {
   const setTargetView = useApp((s) => s.setTargetView);
   const layers = useApp((s) => s.doc!.layers);
   const look = describeObjective(o);
-  const thumb = useThumb(o, layerId);
   const colours = o.kind === "image" ? trainedChannels(o.channels, hasAlpha).replace("a", "").length : 3;
   const fromFile = o.source === "image" && !!o.asset;
   // the target as it is, and as each Outside choice would make it: the pictures on the choices
@@ -705,33 +726,20 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
   };
   const anchored = look.anchor;
   return (
-    <Card
-      title={title(o)}
-      dot={look.colour}
-      thumb={thumb}
-      badge={
-        <>
-          <i className="kit-series" style={{ background: `var(--c-series-${(index % SERIES) + 1})` }} {...helpAttrs("Chart line", "This goal's line on the chart above.")} />
-          {anchored && <AnchorIcon />}
-        </>
-      }
-      bar={weightBar(o.weight)}
-      value={fmt(value)}
-      open={open}
-      onToggle={onToggle}
-      off={!o.enabled}
-      link={`obj:${o.id}`}
-      help={`${CATEGORIES[look.category].label}. ${look.help}`}
-      keys={`Bar: its ${anchored ? "strength" : "weight"} · number: its loss now · click to open`}
-      actions={
-        <>
-          <Toggle label="On" checked={o.enabled} onChange={(enabled) => onChange({ enabled })} />
-          <IconButton title="Remove this objective" onClick={onRemove}>
-            <TrashIcon />
-          </IconButton>
-        </>
-      }
-    >
+    <div className="kit-goal-settings" data-link={`obj:${o.id}`} data-off={!o.enabled || undefined}>
+      <div className="kit-goal-head" {...helpAttrs(title(o), `${CATEGORIES[look.category].label}. ${look.help}`)}>
+        <i className="kit-dot" style={{ background: look.colour }} />
+        <span className="kit-card-title">{title(o)}</span>
+        {anchored && <AnchorIcon />}
+        <span className="kit-goal-loss" {...helpAttrs("Loss", "How far this goal is from its aim now: lower is closer. The coloured mark is its line on the chart above.")}>
+          <i className="kit-series" style={{ background: `var(--c-series-${(index % SERIES) + 1})` }} />
+          loss {fmt(value)}
+        </span>
+        <Toggle label="On" checked={o.enabled} onChange={(enabled) => onChange({ enabled })} />
+        <IconButton title="Remove this goal" onClick={onRemove}>
+          <TrashIcon />
+        </IconButton>
+      </div>
       <div className="objective-body">
         {fromFile && (o.kind !== "spectral" || o.spectrum === "image") && <Placement objective={o} onReplace={replace} />}
         <div className="objective-fields">
@@ -842,40 +850,6 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
           {fromFile && (o.kind === "image" || o.kind === "style" || o.spectrum === "image") && <Setting spec={OBJECTIVE.fit} value={o.fit} onChange={(fit) => onChange({ fit })} />}
         </div>
       </div>
-    </Card>
-  );
-}
-
-/** Ways to add a goal: a row for each kind of comparison, new targets on the left, anchors to
- * where the layer started on the right. */
-function AddGrid({ onAdd, disabled }: { onAdd: (item: AddItem) => void; disabled: (item: AddItem) => boolean }) {
-  const rows = (Object.keys(CATEGORIES) as Category[]).filter((c) => ADD_ITEMS.some((i) => i.category === c));
-  const cell = (c: Category, anchor: boolean) => (
-    <div className="kit-add-cell" style={{ "--cols": anchor ? 1 : 2 } as React.CSSProperties}>
-      {ADD_ITEMS.filter((i) => i.category === c && i.anchor === anchor).map((item) => (
-        <button key={item.label} type="button" className="kit-add" disabled={disabled(item)} onClick={() => onAdd(item)} {...helpAttrs(item.label, item.help)}>
-          <span>{item.label}</span>
-        </button>
-      ))}
-    </div>
-  );
-  return (
-    <div className="kit-addgrid">
-      <span />
-      <span className="kit-addgrid-head">Toward something new</span>
-      <span className="kit-addgrid-head">
-        <AnchorIcon /> Anchors
-      </span>
-      {rows.map((c) => (
-        <Fragment key={c}>
-          <span className="kit-addgrid-row" data-link={`cat:${c}`} {...helpAttrs(CATEGORIES[c].label, CATEGORIES[c].help)}>
-            <i style={{ background: CATEGORIES[c].colour }} />
-            {CATEGORIES[c].label}
-          </span>
-          {cell(c, false)}
-          {cell(c, true)}
-        </Fragment>
-      ))}
     </div>
   );
 }
@@ -976,8 +950,9 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const run = (action: "start" | "pause" | "resume" | "stop") => send({ type: "train", action, layer: layer.id });
 
   const others = useApp((s) => s.doc!.layers).filter((l) => l.id !== layer.id);
-  // a card starts folded, except the one just added and a lone goal
-  const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  // the goal whose settings show under the tiles; the first while none is chosen
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const chosen = selectedGoal(spec.objectives.map((o) => o.id), chosenId);
   const add = async (item: AddItem) => {
     if (item.needs === "style" && !caps.style) notify("The style model (VGG19, 548 MB) will be downloaded the first time this objective runs.");
     if (item.needs === "alpha" && layer.net.output !== "rgba") notify("A fade needs transparency. Set this layer's output to RGBA in the Network tab first; that starts its network again.");
@@ -989,7 +964,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
     }
     // the newest other layer first
     const objective = item.make({ asset, layer: others[others.length - 1]?.id ?? null });
-    setOpenIds((ids) => ({ ...ids, [objective.id]: true }));
+    setChosenId(objective.id);
     set({ objectives: [...spec.objectives, objective] });
   };
 
@@ -1066,37 +1041,26 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section title="Objectives" help="What this layer learns. Several goals are added together by their weights.">
-        {spec.objectives.length === 0 ? (
-          <p className="caption">No objectives yet</p>
-        ) : (
-          <>
-            <ObjectiveMap
-              layer={layer}
-              objectives={spec.objectives}
-              hasAlpha={layer.net.output === "rgba"}
-              onOpen={(id) => {
-                setOpenIds((ids) => ({ ...ids, [id]: true }));
-                requestAnimationFrame(() => document.querySelector(`.kit-card[data-link="obj:${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
-              }}
-            />
-            <CategoryLegend only={[...new Set(spec.objectives.map((o) => describeObjective(o).category))]} />
-          </>
+        <GoalTiles objectives={spec.objectives} layerId={layer.id} chosen={chosen} onChoose={setChosenId} onAdd={add} disabled={(item) => item.needs === "other-layer" && others.length === 0} />
+        {spec.objectives.length === 0 && <p className="caption">No goals yet</p>}
+        {spec.objectives.map(
+          (o, i) =>
+            o.id === chosen && (
+              <GoalSettings
+                key={o.id}
+                objective={o}
+                index={i}
+                value={status?.losses.objectives[o.id]}
+                layerId={layer.id}
+                hasAlpha={layer.net.output === "rgba"}
+                onChange={(patch, gesture) => setObjective(o.id, patch, gesture)}
+                onRemove={() => {
+                  setChosenId(afterRemove(spec.objectives.map((x) => x.id), o.id));
+                  set({ objectives: spec.objectives.filter((x) => x.id !== o.id) });
+                }}
+              />
+            ),
         )}
-        {spec.objectives.map((o, i) => (
-          <ObjectiveCard
-            key={o.id}
-            objective={o}
-            index={i}
-            value={status?.losses.objectives[o.id]}
-            layerId={layer.id}
-            hasAlpha={layer.net.output === "rgba"}
-            open={openIds[o.id] ?? spec.objectives.length === 1}
-            onToggle={() => setOpenIds((ids) => ({ ...ids, [o.id]: !(ids[o.id] ?? spec.objectives.length === 1) }))}
-            onChange={(patch, gesture) => setObjective(o.id, patch, gesture)}
-            onRemove={() => set({ objectives: spec.objectives.filter((x) => x.id !== o.id) })}
-          />
-        ))}
-        <AddGrid onAdd={add} disabled={(item) => item.needs === "other-layer" && others.length === 0} />
       </Section>
 
       <Section title="Learning">
