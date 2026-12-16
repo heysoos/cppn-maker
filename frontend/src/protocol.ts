@@ -18,7 +18,9 @@ export type ColorAdjust = { exposure: number; contrast: number; saturation: numb
 export type MaskChannel = "alpha" | "luma" | "r" | "g" | "b";
 // `layer`: a layer's id (its own included) whose picture makes the mask, live; empty or missing: the image `asset`
 export type Mask = { asset: string; transform: Transform; invert: boolean; linked: boolean; channel: MaskChannel; fill?: number; layer?: string };
-export type ImageInput = { asset: string; gain: number };
+export type ImageChannels = "grey" | "rgb" | "rgba";
+/** `asset` is empty when the input is made from a layer (its id in `layer`). */
+export type ImageInput = { asset: string; gain: number; layer?: string; channels?: ImageChannels };
 export type GradientStop = [number, string];
 
 export type NetworkSpec = {

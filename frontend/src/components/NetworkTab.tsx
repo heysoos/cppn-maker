@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ask } from "../actions";
 import { chooseImage } from "../net/socket";
 import type { PresetRecipe } from "../presets";
-import type { Command, CPPNLayer, GradientStop, NetworkSpec } from "../protocol";
+import type { Command, CPPNLayer, GradientStop, ImageInput, NetworkSpec } from "../protocol";
 import { randomLatent, randomWidths } from "../randomize";
 import { newGestureId, useApp } from "../state/store";
 import { Bars } from "../kit/Bars";
@@ -15,6 +15,8 @@ import { NETWORK } from "../settings/network";
 import { Button, IconButton, LockButton, NumberField, Section } from "./controls";
 import { DiceIcon, TrashIcon } from "./icons";
 import { InputsEditor, rollInputs } from "./InputsEditor";
+import { ImageInputRow } from "./ImageInputRow";
+import { inputColumns } from "../layers/imageInputs";
 import { PresetGrid } from "./PresetGrid";
 import { NetDiagram } from "./NetDiagram";
 import { ActivationGlyph, defaultAct, nextAct, ShapeRows } from "./ShapeRows";
@@ -72,7 +74,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
     const props: NetProps = {};
     const fixed = new Map<number, number>();
     net.widths.forEach((w, i) => locked(`w${i}`) && fixed.set(i, w));
-    if (!locked("shape")) props.widths = randomWidths(net.inputs.length + net.image_inputs.length, net.z_dim, fixed);
+    if (!locked("shape")) props.widths = randomWidths(inputColumns(net), net.z_dim, fixed);
     const inputs = rollInputs(net.inputs, (i) => locked(`input${i}`) || locked("inputs"), net.normalize_inputs);
     if (inputs.join("\n") !== net.inputs.join("\n")) props.inputs = inputs;
     if (!locked("zoom")) props.coord_scale = +Math.exp(Math.log(0.6) + Math.random() * Math.log(8 / 0.6)).toFixed(2);
@@ -119,7 +121,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         title="Network"
         actions={
           <div className="row">
-            <IconButton title="Randomise the shape" help="A new random shape. Locked layers stay." onClick={() => void restart({ widths: randomWidths(net.inputs.length + net.image_inputs.length, net.z_dim, lockedWidths()) })}>
+            <IconButton title="Randomise the shape" help="A new random shape. Locked layers stay." onClick={() => void restart({ widths: randomWidths(inputColumns(net), net.z_dim, lockedWidths()) })}>
               <DiceIcon />
             </IconButton>
             <LockButton lockKey={`${id}/shape`} what="The whole shape" />
@@ -150,20 +152,21 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section title="Inputs" actions={<LockButton lockKey={`${id}/inputs`} what="All inputs" />}>
-        <InputsEditor layer={layer} setNet={set} mayRestart={mayRestart} />
-        {net.image_inputs.map((input, i) => (
-          <div className="row" key={`${input.asset}-${i}`} data-link={`image:${i}`}>
-            <Setting spec={NETWORK.gain} label={`Image ${i + 1}`} link={`image:${i}`} value={input.gain} onChange={(gain, g) => set({ image_inputs: net.image_inputs.map((x, j) => (j === i ? { ...x, gain } : x)) }, g)} />
-            <IconButton title="Remove this image input" onClick={() => void restart({ image_inputs: net.image_inputs.filter((_, j) => j !== i) })}>
-              <TrashIcon />
-            </IconButton>
-          </div>
-        ))}
-        <div className="row">
-          <Button onClick={addImageInput} help="Feed an image's brightness into the network as one more input.">
-            + Image
-          </Button>
-        </div>
+        <InputsEditor layer={layer} setNet={set} mayRestart={mayRestart} onAddImage={() => void addImageInput()}>
+          {net.image_inputs.map((_, i) => {
+            const replace = (input: ImageInput) => net.image_inputs.map((x, j) => (j === i ? input : x));
+            return (
+              <ImageInputRow
+                key={i}
+                layer={layer}
+                index={i}
+                onChange={(input, g) => set({ image_inputs: replace(input) }, g)}
+                onChannels={(channels) => void restart({ image_inputs: replace({ ...net.image_inputs[i], channels }) })}
+                onRemove={() => void restart({ image_inputs: net.image_inputs.filter((_, j) => j !== i) })}
+              />
+            );
+          })}
+        </InputsEditor>
       </Section>
 
       <Section title="Layers">

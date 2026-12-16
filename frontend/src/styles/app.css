@@ -1741,6 +1741,53 @@ input[type="range"]::-moz-range-thumb {
   font-size: var(--fs-small);
 }
 
+.inputs-editor .input-row {
+  border-left: 3px solid var(--c-input-formula);
+  padding-left: var(--s-1);
+}
+
+.inputs-editor .image-input-row {
+  align-items: center;
+  border-left-color: var(--c-input-image);
+}
+
+.image-input-row .layer-thumb,
+.image-input-thumb {
+  width: 34px;
+  height: 26px;
+  object-fit: cover;
+  margin-top: 0;
+}
+
+.image-input-source {
+  flex: 1;
+  min-width: 0;
+}
+
+.image-input-source .select {
+  width: 100%;
+}
+
+.image-input-gain {
+  width: 44px;
+  flex: none;
+}
+
+.input-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.input-dot[data-kind="formula"] {
+  background: var(--c-input-formula);
+}
+
+.input-dot[data-kind="image"] {
+  background: var(--c-input-image);
+}
+
 .input-row[data-bad] .input-text {
   border-color: var(--c-danger);
 }

@@ -12,6 +12,7 @@ import { netGeometry, OUT_X_FROM_RIGHT, PILL_W, type Bar } from "../kit/netGeome
 import { addLayer, dragUnits, MOST_LAYERS, nextOutput } from "../kit/netEdit";
 import { NETWORK } from "../settings/network";
 import { InputThumb } from "./InputsEditor";
+import { imagePills, inputColumns } from "../layers/imageInputs";
 
 const W = 376;
 const H = 196;
@@ -48,14 +49,14 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
   const net = layer.net;
   const [drag, setDrag] = useState<{ index: number; y: number; start: number; units: number } | null>(null);
   const widths = drag ? net.widths.map((w, i) => (i === drag.index ? drag.units : w)) : net.widths;
-  const g = netGeometry({ inputs: net.inputs, images: net.image_inputs.length, zDim: net.z_dim, widths, width: W, height: H });
+  const g = netGeometry({ inputs: net.inputs, images: imagePills(net.image_inputs), zDim: net.z_dim, widths, width: W, height: H });
   const setUnits = (i: number, units: number) => units !== net.widths[i] && onWidths(net.widths.map((w, j) => (j === i ? units : w)));
   const first = g.layers[0];
   const last = g.layers[g.layers.length - 1];
   const ox = W - OUT_X_FROM_RIGHT;
   const chans = net.output === "mono" ? null : OUT_CHANNELS[net.output];
   const out = chans ? { top: g.mid - (chans.length * 22 - 4) / 2, h: chans.length * 22 - 4 } : { top: g.mid - 34, h: 68 };
-  const weights = paramCount(net.widths, net.inputs.length + net.image_inputs.length, net.z_dim, net.output === "mono" ? 1 : net.output === "rgba" ? 4 : 3);
+  const weights = paramCount(net.widths, inputColumns(net), net.z_dim, net.output === "mono" ? 1 : net.output === "rgba" ? 4 : 3);
   const zMax = Math.max(1, ...layer.z.map(Math.abs));
 
   return (
@@ -74,7 +75,7 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
       </defs>
       {g.pills.map((p, k) => {
         const yb = first.top + (first.h * (k + 0.5)) / g.pills.length;
-        return <path key={p.link} className="net-wire" d={`M${PILL_W + 2} ${p.y} C ${PILL_W + 22} ${p.y}, ${PILL_W + 17} ${yb}, ${first.x - 9} ${yb}`} strokeDasharray={p.kind === "z" ? "2 2" : undefined} />;
+        return <path key={p.key} className="net-wire" d={`M${PILL_W + 2} ${p.y} C ${PILL_W + 22} ${p.y}, ${PILL_W + 17} ${yb}, ${first.x - 9} ${yb}`} strokeDasharray={p.kind === "z" ? "2 2" : undefined} />;
       })}
       {g.layers.slice(1).map((b, i) => band(g.layers[i], b, g.layers[i].x + 9, b.x - 9, `b${i}`))}
       {band(last, out, last.x + 9, ox, "out")}
@@ -111,11 +112,12 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
           p.kind === "z"
             ? helpAttrs("Latent", "Extra values fed to every pixel. Changing them morphs the picture without changing its character. Click to change them.")
             : p.kind === "image"
-              ? helpAttrs("Image input", "An image's brightness fed in as one more input, shown here as the network sees it: grey.")
+              ? helpAttrs("Image input", "A picture fed in: its brightness, or one of its channels. Click to change it.")
               : helpAttrs("Input", "A picture made from x, y and r that the network gets as one input. Click to edit its formula.");
-        const label = p.kind === "z" ? `latent ×${net.z_dim}` : p.kind === "image" ? `image ${p.index + 1}` : net.inputs[p.index];
+        const label = p.kind === "z" ? `latent ×${net.z_dim}` : p.kind === "image" ? `image ${p.index + 1}${p.tag && ` ${p.tag}`}` : net.inputs[p.index];
+        const image = p.kind === "image" ? net.image_inputs[p.index] : undefined;
         return (
-          <g key={p.link} className="net-pill" data-link={p.link} role="button" onClick={() => onPick(p.link)} {...help}>
+          <g key={p.key} className="net-pill" data-kind={p.kind} data-link={p.link} role="button" onClick={() => onPick(p.link)} {...help}>
             <rect className="net-pill-bg" x="2" y={p.y - 10} width={PILL_W} height="20" rx="3" />
             {p.kind === "input" && (
               <foreignObject x="4" y={p.y - 8} width="24" height="16">
@@ -125,8 +127,8 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
             {p.kind === "image" && (
               <>
                 <rect x="4" y={p.y - 8} width="24" height="16" rx="2" className="net-image" />
-                {net.image_inputs[p.index] && (
-                  <image className="net-image-pic" href={`/api/assets/${net.image_inputs[p.index].asset}/thumb?size=48`} x="4" y={p.y - 8} width="24" height="16" preserveAspectRatio="xMidYMid slice" />
+                {image && !image.layer && (
+                  <image className="net-image-pic" data-tag={p.tag || undefined} href={`/api/assets/${image.asset}/thumb?size=48`} x="4" y={p.y - 8} width="24" height="16" preserveAspectRatio="xMidYMid slice" />
                 )}
               </>
             )}

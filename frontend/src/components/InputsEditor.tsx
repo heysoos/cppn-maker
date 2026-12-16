@@ -1,7 +1,7 @@
 // What the network is fed: up to eight formulas over x, y, r and a, each with a thumbnail of what it
 // looks like across the canvas. Ported from the website's inputs page: type a formula, or roll
 // one; lock the ones you like before rolling the rest.
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { MAX_INPUTS } from "../expr/compile";
 import { evalProgram, makeVars } from "../expr/eval-js";
 import { canonical, GEN_PRESETS, generateExpression, type GenSettings } from "../expr/generator";
@@ -129,7 +129,8 @@ function InputRow({ layer, index, aspect, onCommit, onRemove, onFocus }: { layer
 
 const DEFAULT_INPUTS = ["x", "y", "r"] as const;
 
-export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; setNet: (props: { inputs?: string[]; normalize_inputs?: boolean }, gesture?: string) => void; mayRestart: () => Promise<boolean> }) {
+/** `children`: the image inputs' rows, listed after the formulas. */
+export function InputsEditor({ layer, setNet, mayRestart, onAddImage, children }: { layer: CPPNLayer; setNet: (props: { inputs?: string[]; normalize_inputs?: boolean }, gesture?: string) => void; mayRestart: () => Promise<boolean>; onAddImage: () => void; children?: ReactNode }) {
   const canvas = useApp((s) => s.doc!.canvas);
   const locks = useApp((s) => s.locks);
   const aspect = canvas.width_px / canvas.height_px;
@@ -206,15 +207,19 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
           }
         />
       ))}
+      {children}
       <div className="row">
         <Button
           disabled={inputs.length >= MAX_INPUTS}
           onClick={async () => {
             if (await mayRestart()) setNet({ inputs: [...inputs, generateExpression(generatorSettings(layer.net.normalize_inputs), new Set(inputs.map(canonical)))] });
           }}
-          title="Adding or removing an input starts the network again from its seed"
+          help="A formula over x, y, r and a. Adding or removing an input starts the network again."
         >
-          + Input
+          <i className="input-dot" data-kind="formula" /> + Input
+        </Button>
+        <Button onClick={onAddImage} help="An image, or another layer's picture, as one to four more inputs. Starts the network again.">
+          <i className="input-dot" data-kind="image" /> + Image
         </Button>
       </div>
       <div className="expr-palette" {...helpAttrs("Formulas", "Inserts a name or function where you are typing. Also + - * / ^, numbers, pi and e.")}>
@@ -237,7 +242,7 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
         ))}
       </div>
       <details className="fold">
-        <summary>What Randomise makes</summary>
+        <summary>Randomise picks from</summary>
         <Slider label="Complexity" value={gen.complexity} min={0} max={1} resetTo={0.5} onChange={(complexity) => updateGen({ ...gen, complexity })} />
         <Segmented
           label="Vocabulary"

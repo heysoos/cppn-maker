@@ -811,8 +811,16 @@ svg [data-lit] {
   fill: var(--c-raised);
 }
 
-.net-image-pic {
-  filter: grayscale(1); /* the network gets the image's brightness */
+.net-image-pic:not([data-tag]) {
+  filter: grayscale(1); /* a grey input: the network gets the image's brightness */
+}
+
+.net-pill[data-kind="input"] .net-pill-bg {
+  stroke: var(--c-input-formula);
+}
+
+.net-pill[data-kind="image"] .net-pill-bg {
+  stroke: var(--c-input-image);
 }
 
 .net-zbar {

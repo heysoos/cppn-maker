@@ -32,6 +32,8 @@
   --c-group-dynamic: #7cb87a;
   --c-group-smooth: #e4833f;
   --c-group-discrete: #5aa0d8;
+  --c-input-formula: #4fb7a5; /* network inputs: formulas and images, in lists and the diagram */
+  --c-input-image: #e0708a;
   --c-chan-r: #e2574c;
   --c-chan-g: #5cc46a;
   --c-chan-b: #4f8fe6;

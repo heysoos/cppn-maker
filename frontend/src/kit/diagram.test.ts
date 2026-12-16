@@ -63,6 +63,11 @@ describe("network diagram", () => {
     expect(g.layers[1].h).toBeGreaterThan(g.layers[0].h);
     expect(g.layers[2].h).toBeGreaterThan(g.layers[1].h);
   });
+  it("gives a colour image one pill per channel, each tagged", () => {
+    const rgb = netGeometry({ inputs: ["x"], images: [{ index: 0, tag: "R" }, { index: 0, tag: "G" }, { index: 0, tag: "B" }], zDim: 8, widths: [8], width: 376, height: 196 });
+    expect(rgb.pills.map((p) => [p.link, p.tag])).toEqual([["input:0", ""], ["image:0", "R"], ["image:0", "G"], ["image:0", "B"], ["z", ""]]);
+    expect(new Set(rgb.pills.map((p) => p.key)).size).toBe(5);
+  });
   it("spaces many inputs so they still fit", () => {
     const many = netGeometry({ inputs: Array(8).fill("x"), images: 2, zDim: 8, widths: [16], width: 376, height: 196 });
     const ys = many.pills.map((p) => p.y);
