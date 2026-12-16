@@ -171,9 +171,9 @@ def test_the_mask_key_changes_with_the_sources_effects(session):
     edge = _edge(session)
     session.apply({"op": "set_mask", "id": cppn, "mask": {"layer": edge, "channel": "luma"}})
     plain = session.mask_key(session.doc.layers[0])
-    fx = _blurred(session, edge, 0.1)
+    fx = _blurred(session, edge, 0.05)
     keys = [session.mask_key(session.doc.layers[0])]
-    session.apply({"op": "set_effect", "id": edge, "effect": fx, "props": {"params": {"radius": 0.2}}})
+    session.apply({"op": "set_effect", "id": edge, "effect": fx, "props": {"params": {"radius": 0.1}}})
     keys.append(session.mask_key(session.doc.layers[0]))
     session.apply({"op": "set_layer", "id": edge, "props": {"effects_on": False}})
     keys.append(session.mask_key(session.doc.layers[0]))
