@@ -1026,6 +1026,88 @@ input[type="range"]::-moz-range-thumb {
   border-color: var(--c-ink);
 }
 
+.patch-cell {
+  position: relative;
+}
+
+.patch-cell[data-drawn] {
+  border-color: var(--c-drawn);
+}
+
+.patch-remove {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-1);
+  background: var(--c-raised);
+  color: var(--c-ink);
+  font-size: 11px;
+  line-height: 14px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.patch-cell:hover .patch-remove,
+.patch-remove:focus-visible {
+  opacity: 1;
+}
+
+.patch-add {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  align-self: start;
+  padding: 0;
+  border: 1px dashed var(--c-drawn);
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--c-drawn);
+  cursor: pointer;
+}
+
+.patch-add:hover,
+.patch-add[aria-pressed="true"] {
+  border-style: solid;
+  background: var(--c-accent-soft);
+}
+
+.patch-foot {
+  align-items: baseline;
+  gap: var(--s-2);
+}
+
+.patch-foot .caption {
+  flex: 1;
+  margin: 0;
+}
+
+.patch-clear {
+  padding: 0 var(--s-1);
+  border: none;
+  background: none;
+  color: var(--c-ink-dim);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.patch-clear:hover {
+  color: var(--c-ink);
+}
+
+.patch-shape {
+  fill: none;
+  stroke: var(--c-drawn);
+  stroke-width: 1.5;
+}
+
+.kit-samples[data-drawing] {
+  cursor: crosshair;
+}
+
 .patch-picture {
   aspect-ratio: 1;
   background-repeat: no-repeat;

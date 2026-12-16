@@ -133,6 +133,11 @@ export const TRAIN = {
     suffix: " px",
     default: 0,
   }),
+  whole_canvas: flag({
+    label: "Whole canvas",
+    help: "Each step also compares the whole canvas, not only the patches. Off: only the patches count.",
+    default: true,
+  }),
   mask_aware: flag({
     label: "Train only where the layer's mask shows",
     help: "Leaves out what this layer's mask hides, for image goals. No effect without a mask.",

@@ -121,6 +121,10 @@ export type TrainSpec = {
   /** patches: how much of the canvas a patch covers, as a share of its short side; each picks a size between these. */
   patch_min: number;
   patch_max: number;
+  /** patches: shapes drawn by hand, each a list of [x, y] document points, looked at every step. */
+  drawn_patches: number[][][];
+  /** patches: whether every step also looks at the whole canvas; off, only the patches count. */
+  whole_canvas: boolean;
   max_steps: number;
   preview_every: number;
   snapshot_every: number;
@@ -148,6 +152,8 @@ export const DEFAULT_TRAIN: TrainSpec = {
   patch_size: 64,
   patch_min: 0.1,
   patch_max: 0.3,
+  drawn_patches: [],
+  whole_canvas: true,
   max_steps: 0,
   preview_every: 20,
   snapshot_every: 250,

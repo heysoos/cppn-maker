@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { cellsAcross, patchCaption, spriteAt, type Patches } from "./patches";
+import { cellsAcross, fromDoc, patchCaption, shapeFrom, spriteAt, type Patches } from "./patches";
 import { DEFAULT_TRAIN } from "./protocol";
 import { TRAIN } from "./settings/train";
 
-const live: Patches = { count: 8, size: 64, rows: 2, step: 1240, zoom: [1.52, 3.214], boxes: [], sheet: "data:image/png;base64,AAAA" };
+const live: Patches = { count: 8, drawn: 0, size: 64, rows: 2, step: 1240, zoom: [1.52, 3.214], boxes: [], sheet: "data:image/png;base64,AAAA" };
 
 describe("the picture of one patch, cut from the sheet of all of them", () => {
   it("shows the whole sheet scaled so that one patch fills the cell", () => {
@@ -56,5 +56,46 @@ describe("the patch settings", () => {
     expect(TRAIN.patch_min.suffix).toBe("%");
     expect(TRAIN.patch_max.suffix).toBe("%");
     expect(TRAIN.patch_size.label).toBe("Patch resolution");
+  });
+});
+
+describe("a patch drawn on the picture", () => {
+  const aspect = 1.5; // the picture spans x -1.5..1.5, y -1 (top)..1
+
+  it("turns the pointer's trail into document points, and back", () => {
+    const shape = shapeFrom([[0, 0], [1, 0], [1, 1], [0, 1]], aspect)!;
+    expect(shape).toEqual([[-1.5, -1], [1.5, -1], [1.5, 1], [-1.5, 1]]);
+    expect(fromDoc(shape, aspect)).toEqual([[0, 0], [1, 0], [1, 1], [0, 1]]);
+  });
+
+  it("drops a trail too small to be a shape", () => {
+    expect(shapeFrom([[0.5, 0.5], [0.6, 0.5]], aspect)).toBeNull(); // two points
+    expect(shapeFrom([[0.5, 0.5], [0.6, 0.5], [0.7, 0.5]], aspect)).toBeNull(); // a line: no height
+    expect(shapeFrom([[0.5, 0.5], [0.5004, 0.5], [0.5, 0.5004]], aspect)).toBeNull(); // a dot
+  });
+
+  it("keeps at most a couple of hundred points, the first and the last among them", () => {
+    const trail = Array.from({ length: 2000 }, (_, i) => [0.5 + 0.3 * Math.cos(i / 300), 0.5 + 0.3 * Math.sin(i / 300)] as [number, number]);
+    const shape = shapeFrom(trail, aspect)!;
+    expect(shape.length).toBeLessThanOrEqual(200);
+    expect(shape.length).toBeGreaterThan(20);
+    expect(shape[0]).toEqual(shapeFrom([trail[0], trail[1], trail[2]].concat([[0.9, 0.9]]), aspect)![0]);
+  });
+
+  it("rounds points so the project stays small, and keeps them inside the picture", () => {
+    const shape = shapeFrom([[-0.2, 0.123456], [1.3, 0.1], [0.5, 0.9]], aspect)!;
+    for (const [x, y] of shape) {
+      expect(Math.abs(x)).toBeLessThanOrEqual(1.5);
+      expect(Math.abs(y)).toBeLessThanOrEqual(1);
+      expect(String(x).replace(/^-?\d+\.?/, "").length).toBeLessThanOrEqual(4);
+    }
+  });
+});
+
+describe("training settings for drawn patches", () => {
+  it("start with none and the whole canvas on", () => {
+    expect(DEFAULT_TRAIN.drawn_patches).toEqual([]);
+    expect(DEFAULT_TRAIN.whole_canvas).toBe(true);
+    expect(TRAIN.whole_canvas.default).toBe(true);
   });
 });
