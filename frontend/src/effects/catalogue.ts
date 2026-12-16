@@ -27,3 +27,10 @@ export function settingFor(p: EffectParam): SettingSpec | null {
 export function settingsFor(spec: EffectSpec): SettingSpec[] {
   return spec.params.flatMap((p) => settingFor(p) ?? []);
 }
+
+/** Whether training reads the whole grid because an effect it goes through looks at neighbouring pixels. */
+export function needsGrid(layer: { effects?: { kind: string; enabled: boolean }[]; effects_on?: boolean; train?: { through_effects: boolean } | null }, catalogue: Record<string, EffectSpec>): boolean {
+  if (!layer.effects_on || layer.train?.through_effects === false) return false;
+  const used = (layer.effects ?? []).flatMap((e) => (e.enabled && catalogue[e.kind] && catalogue[e.kind].training !== "skip" ? [catalogue[e.kind]] : []));
+  return used.some((s) => !s.local);
+}

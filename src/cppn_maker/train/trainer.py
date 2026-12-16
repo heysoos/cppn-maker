@@ -16,7 +16,10 @@ import torch.nn.functional as F
 
 from ..device import memory_limit
 from ..document.model import CPPNLayer, Document, Objective
+from ..composite.adjust import adjust_alpha, apply_adjust
 from ..composite.compositor import composite_region, groups
+from ..effects.base import Space
+from ..effects.registry import active_effects, apply_stack, effects as effect_modules
 from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import CPPNNet, fourier_window
 from ..render.layer import RenderContext, build_inputs, render_mask, to_rgba
@@ -44,6 +47,41 @@ def _on_cpu(value):
     if isinstance(value, (list, tuple)):
         return type(value)(_on_cpu(v) for v in value)
     return copy.deepcopy(value)
+
+
+def _trained_effects(layer: CPPNLayer) -> list:
+    """The layer's active effects that training sees: all but those whose kind leaves them out."""
+    known = effect_modules()
+    return [e for e in active_effects(layer) if e.kind in known and known[e.kind].SPEC.training != "skip"]
+
+
+def through(layer: CPPNLayer) -> bool:
+    """Whether training compares the layer after its colour settings and effects."""
+    return bool(layer.train and layer.train.through_effects and _trained_effects(layer))
+
+
+def needs_grid(layer: CPPNLayer) -> bool:
+    """Whether some effect training goes through reads neighbouring pixels, so it needs a whole grid."""
+    known = effect_modules()
+    return through(layer) and any(not known[e.kind].SPEC.local for e in _trained_effects(layer))
+
+
+def sampling_of(layer: CPPNLayer) -> str:
+    """How training samples: the layer's setting, but the even grid for scatter and patches when effects read neighbours."""
+    s = layer.train.sampling
+    return "grid" if s in ("scatter", "patches") and needs_grid(layer) else s
+
+
+def through_effects(rgba: torch.Tensor, layer: CPPNLayer, region: Region) -> torch.Tensor:
+    """Straight-alpha (H, W, 4) pixels as the canvas shows the layer: its colour settings, then its effects
+    (the way layer_rgba does), in their training form. Straight alpha in and out, as the losses take it."""
+    if not through(layer):
+        return rgba
+    rgb = apply_adjust(rgba[..., :3], layer.adjust)
+    alpha = adjust_alpha(rgba[..., 3], layer.adjust).unsqueeze(-1)
+    out = apply_stack(torch.cat([rgb * alpha, alpha], dim=-1), _trained_effects(layer), Space(region, layer.transform), training=True)
+    a = out[..., 3:4]
+    return torch.cat([torch.where(a > 1e-8, out[..., :3] / a.clamp_min(1e-8), torch.zeros_like(out[..., :3])), a], dim=-1)
 
 
 def learning_rate(spec, step: int, start_step: int) -> float:
@@ -101,6 +139,7 @@ class Trainer:
         # positions on, (N, 2) positions). None without scattered points.
         self.spots: tuple | None = None
         self.start_step = 0  # the step this run began at: a step limit counts from here
+        self._told_grid = False  # whether this run has said that effects made it train on the grid
         self.fits: int | None = None  # when it stopped for want of video memory: a resolution that fits
         self._resume = resume
         # Smoothing (spec.ema): the average of the weights, and, between slices while the network
@@ -215,7 +254,7 @@ class Trainer:
             return (json.dumps(dataclasses.asdict(other) if other else None, sort_keys=True, default=str), weights)
         if o.source == "original":  # the layer's kept weights, seen through its current settings
             layer = s["layer"]
-            settings = json.dumps([dataclasses.asdict(layer.net), layer.z, dataclasses.asdict(layer.transform)], sort_keys=True, default=str)
+            settings = json.dumps([dataclasses.asdict(layer.net), layer.z, dataclasses.asdict(layer.transform), layer.effects_on, [dataclasses.asdict(e) for e in layer.effects], dataclasses.asdict(layer.adjust), layer.train.through_effects], sort_keys=True, default=str)
             return (self.ctx.nets.anchor_version(layer), settings)
         return (o.asset, o.fit)
 
@@ -243,7 +282,8 @@ class Trainer:
             original.load_state_dict(ctx.nets.ensure_anchor(layer))
             original.to(ctx.device)
             z = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
-            return to_rgba(original(build_inputs(layer.net, self._flat(), ctx, s["aspect"], s["px"]), z), layer.net).reshape(height, width, 4)
+            kept = to_rgba(original(build_inputs(layer.net, self._flat(), ctx, s["aspect"], s["px"]), z), layer.net).reshape(height, width, 4)
+            return through_effects(kept, layer, s["region"])  # seen as the layer is, so it compares like with like
         return self._part(lambda w, h: L.fit_target(ctx.assets, o.asset, w, h, o.fit, ctx.device), width, height)
 
     def _part(self, make, width: int, height: int) -> torch.Tensor:
@@ -333,6 +373,7 @@ class Trainer:
         with torch.no_grad():
             z = torch.tensor(layer.z, dtype=torch.float32, device=device)
             made = to_rgba(self.ctx.nets.get(layer)(build_inputs(layer.net, flat, self.ctx, self._slice["aspect"], self._slice["px"]), z), layer.net).reshape(height, width, 4)
+            made = through_effects(made, layer, region)  # the layer as the canvas shows it, as training compares it
             if o.kind == "spectral":
                 target = self._target(o, width, height)
                 if target.dim() == 2:  # in colour: their brightness's shape is what the chart shows
@@ -376,7 +417,7 @@ class Trainer:
         whole = canvas_region(canvas, width, height)
         objectives = [o for o in spec.objectives if o.enabled and o.weight > 0]
         pictures = [o for o in objectives if o.kind == "image"]
-        scattered = [o for o in pictures if spec.sampling == "scatter" and pointwise(o)]
+        scattered = [o for o in pictures if sampling_of(layer) == "scatter" and pointwise(o)]
         keys: dict = {}
         with torch.no_grad():
             if scattered:
@@ -533,7 +574,7 @@ class Trainer:
         height = spec.resolution if aspect < 1 else max(8, round(spec.resolution / aspect))
         whole = canvas_region(canvas, width, height)
         pictures = [o for o in spec.objectives if o.enabled and o.weight > 0 and o.kind == "image"]
-        if spec.sampling != "patches" or not pictures:
+        if sampling_of(layer) != "patches" or not pictures:
             return None
         keys: dict = {}
         with torch.no_grad():
@@ -621,8 +662,12 @@ class Trainer:
         height = spec.resolution if aspect < 1 else max(8, round(spec.resolution / aspect))
         whole = canvas_region(canvas, width, height)  # the even grid over the whole canvas
         pictures = [o for o in objectives if o.kind == "image"]
-        scattered = [o for o in pictures if spec.sampling == "scatter" and pointwise(o)]
-        patched = pictures if spec.sampling == "patches" else []  # these are also compared on close-up patches
+        sampling = sampling_of(layer)
+        if sampling != spec.sampling and not self._told_grid:  # effects that read neighbours need the whole grid
+            self._told_grid = True
+            self.message = "Effects that read neighbours train on the full grid."
+        scattered = [o for o in pictures if sampling == "scatter" and pointwise(o)]
+        patched = pictures if sampling == "patches" else []  # these are also compared on close-up patches
         on_grid = [o for o in objectives if o not in scattered]
         if not patched:
             self.look = None
@@ -719,16 +764,16 @@ class Trainer:
 
                 values = {}
                 if scattered:
-                    out = made["points"].unsqueeze(1)
+                    out = through_effects(made["points"].unsqueeze(1), layer, cloud["region"])
                     there = S.read(cloud["planes"], points).unsqueeze(1)
                     shown = there[..., -1] if cloud["masked"] else None
                     for i, o in enumerate(scattered):
                         values[o.id] = self._loss(o, out, shown, net, target=there[..., 5 * i : 5 * i + 5])
-                rgba = made["grid"].reshape(region.height, region.width, 4) if grid_picture else None
+                rgba = through_effects(made["grid"].reshape(region.height, region.width, 4), layer, region) if grid_picture else None
                 for o in this_grid:
                     values[o.id] = self._loss(o, rgba, weight, net)
                 if cut is not None:  # the whole canvas and the close-ups count the same
-                    close = self._close_up(cloud, cut, made["patches"], patched, net)
+                    close = self._close_up(cloud, cut, through_effects(made["patches"].unsqueeze(1), layer, whole).squeeze(1), patched, net)
                     for o in patched:
                         values[o.id] = 0.5 * (values[o.id] + close[o.id]) if o.id in values else close[o.id]
                 total = sum(o.weight * values[o.id] for o in objectives)
@@ -946,11 +991,11 @@ def step_floor(doc: Document, layer: CPPNLayer, resolution: int) -> int:
     spec = layer.train
     objectives = [o for o in spec.objectives if o.enabled and o.weight > 0]
     w, h = grid_size(resolution, doc.canvas.width_px / doc.canvas.height_px)
-    scattered = [o for o in objectives if o.kind == "image" and spec.sampling == "scatter" and pointwise(o)]
+    scattered = [o for o in objectives if o.kind == "image" and sampling_of(layer) == "scatter" and pointwise(o)]
     on_grid = [o for o in objectives if o not in scattered]
     draws = any(o.kind != "anchor" for o in on_grid)
     points = (w * h if draws else 0) + ((spec.points or w * h) if scattered else 0)
-    if spec.sampling == "patches" and any(o.kind == "image" for o in objectives):
+    if sampling_of(layer) == "patches" and any(o.kind == "image" for o in objectives):
         points += spec.patches * spec.patch_size**2
     pictures = picture_bytes(on_grid) * w * h if draws else 0
     return int(MARGIN * min(points, chunk_points(layer.net)) * point_bytes(layer.net) + pictures)

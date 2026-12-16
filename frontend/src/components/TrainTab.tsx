@@ -22,6 +22,7 @@ import { gridDots, samplingHint, type Samples } from "../kit/samples";
 import { afterRemove, selectedGoal } from "../kit/goals";
 import { AnchorIcon, Bars, Block, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
 import { TRAIN } from "../settings/train";
+import { needsGrid } from "../effects/catalogue";
 import { CATEGORIES, describeObjective, goalItem, goalName, METHODS, OBJECTIVE, OTHER_GOALS, SOURCES, weightBar, type AddItem, type GoalMethod, type GoalSource } from "../settings/objectives";
 
 const title = goalName;
@@ -962,6 +963,7 @@ function LrGroup({ children, chart }: { children: ReactNode; chart: ReactNode })
 export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const sendCmd = useApp((s) => s.sendCmd);
   const notify = useApp((s) => s.notify);
+  const effectCatalogue = useApp((s) => s.effectCatalogue);
   const status = useApp((s) => (s.training && s.training.layer === layer.id ? s.training : null));
   const other = useApp((s) => (s.training && s.training.layer !== layer.id && s.training.status === "running" ? s.training.layer : null));
   const live = useApp((s) => (s.training?.layer === layer.id ? s.trainHistory : null));
@@ -1180,6 +1182,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
           </>
         )}
+        {(spec.sampling === "scatter" || spec.sampling === "patches") && needsGrid(layer, effectCatalogue) && <p className="caption">Effects that read neighbours train on the full grid.</p>}
         {spec.sampling === "scatter" && (
           <>
             <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
