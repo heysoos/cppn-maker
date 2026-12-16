@@ -128,3 +128,14 @@ def test_rasterize_keeps_effects_and_the_look(session, kind, params):
     layer = session.doc.layers[0]
     assert isinstance(layer, ImageLayer) and [e.kind for e in layer.effects] == [kind] and layer.effects_on
     assert (_inside(after) - _inside(before)).abs().max() <= 2 / 255
+
+
+def test_rasterize_wraps_a_mirror_axis_turned_past_its_range(session):
+    # Mirror's axis repeats every full turn, which is its angle range: past it, the angle wraps round
+    layer = session.doc.layers[0]
+    session.apply({"op": "set_layer", "id": layer.id, "props": {"transform": {"tx": 0.1, "rotation": 3.0, "scale": 1.2}}})
+    session.apply({"op": "add_effect", "id": layer.id, "kind": "mirror", "params": {"centre": [0.2, 0.1], "angle": 4.0, "segments": 2}})
+    before = _image(session)
+    session.apply({"op": "rasterize_layer", "id": layer.id})
+    assert session.doc.layers[0].effects[0].params["angle"] == pytest.approx(7.0 - 2 * 3.14159265, abs=1e-3)
+    assert (_inside(_image(session)) - _inside(before)).abs().max() <= 2 / 255

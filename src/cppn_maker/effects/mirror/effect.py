@@ -22,7 +22,7 @@ SPEC = EffectSpec(
             "Which way the mirror line leans. At 0 it stands upright and the right side is reflected over the left.",
             0.0,
             0.0,
-            3.1416,
+            6.2832,
             unit="angle",
         ),
         Param(

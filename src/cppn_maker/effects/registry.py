@@ -50,7 +50,7 @@ def rebase_params(effect: Effect, transform: Transform) -> Effect:
     """The effect as it must be set once `transform` is baked into the pixels (the layer then sits
     at the identity): sizes grow with its scale, angles turn with its rotation, points move to where
     the transform put them, so the picture is unchanged. Each is held to its range afterwards, so a
-    big scale can clamp a size. Settings left at their default are written out, as they too change."""
+    big scale can clamp a size. An angle wraps round its range instead: an angle param's range must be one full period of the effect (Mirror's is a full turn). Settings left at their default are written out, as they too change."""
     mod = effects().get(effect.kind)
     if mod is None:
         return effect
@@ -61,7 +61,10 @@ def rebase_params(effect: Effect, transform: Transform) -> Effect:
         if p.kind == "amount" and p.unit == "size":
             params[p.name] = clamp_amount(p, float(v) * transform.scale)
         elif p.kind == "amount" and p.unit == "angle":
-            params[p.name] = clamp_amount(p, float(v) + transform.rotation)
+            turned = float(v) + transform.rotation
+            if p.min is not None and p.max is not None and p.max > p.min:  # the range is one period of the angle
+                turned = p.min + (turned - p.min) % (p.max - p.min)
+            params[p.name] = clamp_amount(p, turned)
         elif p.kind == "point":
             x, y = float(v[0]), float(v[1])
             params[p.name] = [transform.tx + transform.scale * (c * x - s * y), transform.ty + transform.scale * (s * x + c * y)]
