@@ -149,6 +149,8 @@ class Objective:
     fit: str = "cover"  # how the image is fitted to the canvas: "cover" | "contain" | "stretch"
     metric: str = "mse"  # image: "mse" | "luma" | "ssim"
     match_contrast: bool = False  # image: standardise output and target before comparing
+    error: str = "squared"  # image: "squared" | "absolute" (Charbonnier: sharper edges, kinder to outliers)
+    scales: int = 1  # image: also compare copies blurred to 1/2, 1/4 ... (this many sizes in all)
     style_weights: list[float] = field(default_factory=lambda: [1.0, 1.0, 1.0, 1.0, 1.0])  # relu1_1 .. relu5_1
     spectrum: str = "image"  # spectral: match the reference image, or a 1/f^beta "slope"
     beta: float = 2.0
@@ -178,6 +180,9 @@ class TrainSpec:
     lr_end: float = 0.1
     grad_norm: bool = False  # every tensor's gradient rescaled to unit size ("Equalise gradients")
     clip_norm: float = 1.0  # the whole gradient clipped to this length (clip_grad_norm_); 0 = off
+    # Previews and the kept result use an average of the weights over recent steps (EMA): each step
+    # moves it 1 - ema of the way. 0 = off; 0.99 averages about the last hundred steps.
+    ema: float = 0.0
     first_lr: float = 1.0  # the Fourier features' and the first layer's rate, times the learning rate
     # Fourier waves (not classic) fade in coarsest first over this many steps (BARF); 0 = all at once
     fourier_anneal: int = 0

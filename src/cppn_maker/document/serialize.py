@@ -338,6 +338,8 @@ def _validate_train(spec: TrainSpec, fail) -> None:
         bad(f"the schedule must be step or cosine, got {spec.schedule!r}")
     if not _finite(spec.lr_end) or not 0 <= spec.lr_end <= 1:
         bad("the end rate must be between 0 and 1")
+    if not _finite(spec.ema) or not 0 <= spec.ema < 1:
+        bad("smoothing (ema) must be at least 0 and below 1")
     if not _finite(spec.clip_norm) or spec.clip_norm < 0:
         bad("gradient clipping must be a number of at least 0, 0 for none")
     if not _finite(spec.first_lr) or not 0 < spec.first_lr <= 10:
@@ -403,6 +405,10 @@ def _validate_train(spec: TrainSpec, fail) -> None:
             bad(f"fit must be one of {FITS}, got {o.fit!r}")
         if o.kind == "image" and o.metric not in IMAGE_METRICS:
             bad(f"image metric must be one of {IMAGE_METRICS}, got {o.metric!r}")
+        if o.error not in ("squared", "absolute"):
+            bad(f"errors must be squared or absolute, got {o.error!r}")
+        if not isinstance(o.scales, int) or isinstance(o.scales, bool) or not 1 <= o.scales <= 4:
+            bad("scales must be a whole number from 1 to 4")
         if o.kind == "style" and (len(o.style_weights) != 5 or not _finite(*o.style_weights) or min(o.style_weights) < 0):
             bad("style needs five layer weights of at least 0")
         if o.kind == "spectral" and (o.spectrum not in ("image", "slope") or not _finite(o.beta)):

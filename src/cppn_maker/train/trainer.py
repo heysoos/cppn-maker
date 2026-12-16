@@ -103,6 +103,10 @@ class Trainer:
         self.start_step = 0  # the step this run began at: a step limit counts from here
         self.fits: int | None = None  # when it stopped for want of video memory: a resolution that fits
         self._resume = resume
+        # Smoothing (spec.ema): the average of the weights, and, between slices while the network
+        # shows that average, the raw weights the steps carry on from. Lists in parameter order.
+        self._average: list[torch.Tensor] | None = None
+        self._raw: list[torch.Tensor] | None = None
         if resume is not None:
             self.step = self.start_step = int(resume["step"])
             self.history = [list(row) for row in resume["history"]]
@@ -561,14 +565,14 @@ class Trainer:
             pixel_weight = inside if weight is None else inside * weight
             loss = rgba.new_zeros(())
             if len(colours) == 3:
-                loss = loss + L.image_loss(rgb, target[..., :3], o.metric, o.match_contrast, pixel_weight, o.detail)
+                loss = loss + L.image_loss(rgb, target[..., :3], o.metric, o.match_contrast, pixel_weight, o.detail, o.error, o.scales)
             elif colours:  # some of the colours: each against the same colour of the target
-                loss = loss + L.image_loss(rgba[..., colours], target[..., colours], "mse", o.match_contrast, pixel_weight, o.detail)
+                loss = loss + L.image_loss(rgba[..., colours], target[..., colours], "mse", o.match_contrast, pixel_weight, o.detail, o.error, o.scales)
             if "a" in chosen:
                 # Where the target is empty it asks for nothing, of the transparency as of the
                 # colour, unless the objective says to clear those places.
                 alpha_weight = pixel_weight if o.outside == "free" else weight
-                loss = loss + L.image_loss(rgba[..., 3], target[..., 4], "mse", False, alpha_weight, o.detail)
+                loss = loss + L.image_loss(rgba[..., 3], target[..., 4], "mse", False, alpha_weight, o.detail, o.error, o.scales)
             return loss
         if o.kind == "spectral":
             return L.spectral_loss(rgb, target, o.band_low, o.band_high, o.spectrum_colour)
@@ -625,8 +629,10 @@ class Trainer:
         if not scattered:
             self.spots = None
         started = time.perf_counter()
+        net = None
         try:
             net = ctx.nets.get(layer)
+            self._unsmooth(net)
             ctx.nets.ensure_anchor(layer)  # the original is whatever the layer was when training first began
             opt = self._optimizer(net, spec)
             self._anneal(net, spec)
@@ -753,6 +759,7 @@ class Trainer:
                     torch.nn.utils.clip_grad_norm_([p for p in net.parameters() if p.grad is not None], spec.clip_norm)
                 self._set_lr(spec)
                 opt.step()
+                self._smooth(net, spec)
 
                 self.step += 1
                 self._anneal(net, spec)
@@ -772,6 +779,8 @@ class Trainer:
             self._out_of_memory(doc, layer, step_floor(doc, layer, spec.resolution), None)
         except Exception as e:  # a bad target, a missing model file: say so instead of dying silently
             self._stop(f"Training stopped: {e}")
+        if net is not None:
+            self._show_average(net)
         elapsed = time.perf_counter() - started
         if result["steps"]:
             rate = result["steps"] / max(elapsed, 1e-6)
@@ -779,6 +788,39 @@ class Trainer:
             if self.status == "stopped":
                 result["preview"] = True
         return result
+
+    def _unsmooth(self, net) -> None:
+        """Back to the raw weights, which the steps work on: between slices the network showed their average."""
+        raw, self._raw = self._raw, None
+        params = list(net.parameters())
+        if raw is not None and [r.shape for r in raw] == [p.shape for p in params]:
+            with torch.no_grad():
+                for p, r in zip(params, raw):
+                    p.copy_(r)
+
+    def _smooth(self, net, spec) -> None:
+        """After a step: move the average of the weights toward them."""
+        params = list(net.parameters())
+        if spec.ema <= 0:
+            self._average = None
+            return
+        with torch.no_grad():
+            if self._average is None or [a.shape for a in self._average] != [p.shape for p in params]:
+                self._average = [p.detach().clone() for p in params]
+            else:
+                for a, p in zip(self._average, params):
+                    a.lerp_(p.detach(), 1.0 - spec.ema)
+
+    def _show_average(self, net) -> None:
+        """At the end of a slice: the network shows the average, and keeps it once the run has stopped."""
+        params = list(net.parameters())
+        if self._average is None or [a.shape for a in self._average] != [p.shape for p in params]:
+            return
+        with torch.no_grad():
+            if self.status != "stopped":
+                self._raw = [p.detach().clone() for p in params]
+            for p, a in zip(params, self._average):
+                p.copy_(a)
 
     def _record(self) -> None:
         if self.step % self._keep_every == 0:
@@ -945,7 +987,7 @@ def room(device) -> int:
 def pointwise(o: Objective) -> bool:
     """Whether an objective compares pixel with pixel, so that it can be trained on scattered
     points. The others compare whole pictures and keep the even grid."""
-    return o.kind == "image" and o.metric != "ssim" and o.detail >= 1.0
+    return o.kind == "image" and o.metric != "ssim" and o.detail >= 1.0 and o.scales == 1
 
 
 def spec_defaults() -> dict:

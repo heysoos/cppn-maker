@@ -131,7 +131,17 @@ def coarsen(img: torch.Tensor, detail: float) -> torch.Tensor:
     return small[0, 0] if img.dim() == 2 else small[0].permute(1, 2, 0)
 
 
-def image_loss(out, target, metric: str = "mse", match_contrast: bool = False, weight=None, detail: float = 1.0) -> torch.Tensor:
+CHARBONNIER_EPS = 1e-3
+
+
+def image_loss(
+    out, target, metric: str = "mse", match_contrast: bool = False, weight=None, detail: float = 1.0, error: str = "squared", scales: int = 1
+) -> torch.Tensor:
+    """`error` "absolute" is Charbonnier's smooth |d|. `scales` above 1 also compares copies
+    blurred to half, a quarter ... of the size (pictures only, not scattered points), averaged."""
+    if scales > 1:
+        sizes = [detail * 0.5**s for s in range(scales)]
+        return sum(image_loss(out, target, metric, match_contrast, weight, d, error) for d in sizes) / scales
     if detail < 1.0:  # compare the layout only: fine texture is averaged away on both sides
         out, target = coarsen(out, detail), coarsen(target, detail)
         weight = None if weight is None else coarsen(weight, detail)
@@ -141,7 +151,10 @@ def image_loss(out, target, metric: str = "mse", match_contrast: bool = False, w
         out, target = luma(out), luma(target)
     if match_contrast:
         out, target = _standardise(out), _standardise(target)
-    return _mean((out - target) ** 2, weight)
+    d = out - target
+    if error == "absolute":
+        return _mean(torch.sqrt(d * d + CHARBONNIER_EPS**2) - CHARBONNIER_EPS, weight)
+    return _mean(d * d, weight)
 
 
 def radial_spectrum(img: torch.Tensor, bins: int = 48, colour: bool = False) -> torch.Tensor:
