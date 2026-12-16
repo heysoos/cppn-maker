@@ -271,7 +271,7 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
         onPointerCancel={onUp}
         onContextMenu={onContext}
         onDoubleClick={onDouble}
-        {...helpAttrs("Curve", HELP.curve)}
+        {...helpAttrs("Tone curve", HELP.curve)}
       >
         <rect className="kit-curve-bg" width={W} height={H} />
         {[1, 2, 3].map((k) => (
@@ -360,7 +360,7 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
             y={Y(p[1]) - 4.5}
             width={9}
             height={9}
-            {...helpAttrs("Curve point", HELP.node)}
+            {...helpAttrs("Tone curve point", HELP.node)}
           />
         ))}
       </svg>

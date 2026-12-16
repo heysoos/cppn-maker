@@ -11,6 +11,7 @@ const REPLACED: [RegExp, string][] = [
   [/Add an input/, "+ Input: adding is always + Noun"],
   [/Import mask/, "+ Mask: adding is always + Noun"],
   [/Show only this layer/, "the solo dot on the layer row"],
+  [/helpAttrs\("Curve/, "Tone curve: the curve is always named for what it does"],
 ];
 
 describe("the UI's words", () => {
