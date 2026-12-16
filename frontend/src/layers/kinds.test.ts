@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Layer } from "../protocol";
-import { brushTarget, hasPixels } from "./kinds";
+import { brushOnPick, brushTarget, hasPixels } from "./kinds";
 
 const base = { id: "a", name: "a", visible: true, opacity: 1, blend: "normal", mask: null } as unknown as Layer;
 const cppn = { ...base, kind: "cppn" } as Layer;
@@ -18,5 +18,12 @@ describe("layer kinds", () => {
     expect(brushTarget(cppn, "mask")).toBe("mask");
     expect(brushTarget(cppn, "layer")).toBe("locked");
     expect(brushTarget(imported, "layer")).toBe("locked");
+  });
+  it("picking the brush on a live layer paints its mask; on a layer of pixels it keeps what it painted", () => {
+    expect(brushOnPick(cppn, "layer")).toBe("mask");
+    expect(brushOnPick(imported, "layer")).toBe("mask");
+    expect(brushOnPick(pixels, "layer")).toBe("layer");
+    expect(brushOnPick(pixels, "mask")).toBe("mask");
+    expect(brushOnPick(null, "layer")).toBe("layer");
   });
 });

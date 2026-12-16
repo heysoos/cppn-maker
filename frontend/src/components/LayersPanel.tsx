@@ -18,7 +18,8 @@ import { BrushIcon, CopyIcon, EyeIcon, FillIcon, GoToIcon, ImageIcon, StopIcon, 
 const THUMB = 40;
 
 /** The layer's small picture. `view` names where it is shown, so two views of one layer are both drawn. */
-export function Thumb({ layer, view = "list" }: { layer: Layer; view?: string }) {
+/** `painting`: the brush paints this picture (outlined). `onPick`: a click on it picks it to paint. */
+export function Thumb({ layer, view = "list", painting, onPick }: { layer: Layer; view?: string; painting?: boolean; onPick?: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const raw = useRef<RawPicture | null>(null);
   const [got, setGot] = useState(0);
@@ -49,7 +50,7 @@ export function Thumb({ layer, view = "list" }: { layer: Layer; view?: string })
   // the layer's colour settings are added here, as the canvas adds them: a colour edit shows at once
   useEffect(() => drawOwnLook(ref.current, raw.current, layer.adjust), [got, look]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <canvas ref={ref} className="layer-thumb" width={width} height={height} />;
+  return <canvas ref={ref} className="layer-thumb" width={width} height={height} data-painting={painting || undefined} onClick={onPick} />;
 }
 
 // Press on an eye, solo dot or target and drag over the others: every row passed takes the first one's new state.
@@ -159,6 +160,9 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
   const setTool = useApp((s) => s.setTool);
   const setBrush = useApp((s) => s.setBrush);
   const maskShown = useApp((s) => s.maskView === layer.id);
+  const brushOn = useApp((s) => s.brush.on);
+  // which of this layer's pictures the brush paints: outlined while the brush is the tool
+  const paintingOn = useApp((s) => (s.tool === "brush" && s.selectedId === layer.id && layer.mask ? s.brush.on : null));
   const training = useApp((s) => trainingMark(s.training, layer.id));
   const soloing = useApp((s) => !!s.doc && isSoloing(s.doc, s.solo));
   const soloed = useApp((s) => s.solo.includes(layer.id));
@@ -239,7 +243,13 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       >
         <TargetIcon />
       </SweepButton>
-      <Thumb layer={layer} />
+      <Thumb
+        layer={layer}
+        painting={paintingOn === "layer"}
+        onPick={() => {
+          if (brushOn !== "layer") setBrush({ on: "layer", erase: false });
+        }}
+      />
       <div className="layer-text">
         {renaming ? (
           <input
@@ -280,6 +290,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
           type="button"
           className="icon-button mask-button"
           data-active={maskShown || undefined}
+          data-painting={paintingOn === "mask" || undefined}
           title="This layer has a mask. Click to paint on it; Alt-click to look at the mask itself."
           aria-label="Layer mask"
           onClick={(e) => {

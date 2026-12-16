@@ -771,6 +771,12 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid var(--c-line);
 }
 
+.layer-thumb[data-painting],
+.mask-button[data-painting] {
+  outline: 2px solid var(--c-ink);
+  outline-offset: 1px;
+}
+
 .mask-thumb {
   display: block;
   width: 100%;

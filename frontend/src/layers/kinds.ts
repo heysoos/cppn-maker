@@ -12,3 +12,9 @@ export function brushTarget(layer: Layer, on: "mask" | "layer"): "mask" | "layer
   if (on === "mask") return "mask";
   return hasPixels(layer) ? "layer" : "locked";
 }
+
+/** What the brush paints when it is picked (B, or the tool button): a live layer's mask, since it
+ * has no pixels; otherwise what it painted last. */
+export function brushOnPick(layer: Layer | null, on: "mask" | "layer"): "mask" | "layer" {
+  return layer && on === "layer" && !hasPixels(layer) ? "mask" : on;
+}

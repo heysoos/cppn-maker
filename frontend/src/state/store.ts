@@ -5,6 +5,7 @@ import type { TargetView } from "../targetView";
 import { create } from "zustand";
 import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, RecentProject, ServerMessage, StateMessage, TrainEvent, TrainStatus, Transform, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
+import { brushOnPick } from "../layers/kinds";
 
 /** The properties panel's tabs for a CPPN layer. */
 export type PanelTab = "network" | "train" | "layer";
@@ -272,7 +273,12 @@ export const useApp = create<AppState>()((set, get) => ({
   setViewport: (viewport) => set({ viewport, settleAt: Date.now() + SETTLE_MS, needsFit: false }),
   setViewSize: (width, height) => set({ viewSize: { width, height }, settleAt: Date.now() + SETTLE_MS }),
   requestFit: () => set({ needsFit: true }),
-  setTool: (tool) => set({ tool, transforming: false, transformEdit: null }), // choosing a tool leaves transform mode
+  setTool: (tool) =>
+    set((s) => {
+      // choosing a tool leaves transform mode; the brush picked on a live layer paints its mask
+      const on = tool === "brush" ? brushOnPick(selectedLayer(s), s.brush.on) : s.brush.on;
+      return { tool, transforming: false, transformEdit: null, brush: on === s.brush.on ? s.brush : { ...s.brush, on, erase: on === "mask" } };
+    }),
   brush: { size: 0.3, feather: 0.5, opacity: 1, erase: true, on: "mask", colour: "#ffffff" }, // theme-ok: paint, not a UI colour
   setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
   maskView: null,
