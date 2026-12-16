@@ -87,7 +87,7 @@ class NetworkSpec:
     widths: list[int] = field(default_factory=lambda: [512, 128, 64, 32, 16, 16, 3])
     activation: str = "tanh"  # "tanh" | "sine"
     # tanh networks only: the activation of each layer, first to last ("none", "tanh", "sin", "cos",
-    # "abs", "sigmoid"). Layers the list does not reach keep the original behaviour: none on the
+    # "abs", "sigmoid", "gauss", "gabor", "finer"; see net/cppn.py). Layers the list does not reach keep the original behaviour: none on the
     # first (the input sum), tanh on the rest. Changing an entry keeps the weights.
     activations: list[str] = field(default_factory=list)
     first_omega0: float = 30.0

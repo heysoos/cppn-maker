@@ -25,7 +25,35 @@ from ..document.model import CPPNLayer, NetworkSpec
 _OUT_CHANNELS = {"rgb": 3, "hsv": 3, "mono": 1, "rgba": 4}
 
 
-_ACTS = {"none": lambda u: u, "tanh": torch.tanh, "sin": torch.sin, "cos": torch.cos, "abs": torch.abs, "sigmoid": torch.sigmoid}
+# Fixed constants for the parametrised ones: a Gabor ripple has about two cycles under its bell.
+GABOR_OMEGA = 4.0  # WIRE's real form, cos(omega u) exp(-(s u)^2)
+GABOR_S = 1.0
+FINER_OMEGA = 1.0  # FINER, sin(omega (|u| + 1) u): faster waves the further from 0
+
+
+def _gauss(u: torch.Tensor) -> torch.Tensor:
+    return torch.exp(-u * u)
+
+
+def _gabor(u: torch.Tensor) -> torch.Tensor:
+    return torch.cos(GABOR_OMEGA * u) * torch.exp(-(GABOR_S * u) ** 2)
+
+
+def _finer(u: torch.Tensor) -> torch.Tensor:
+    return torch.sin(FINER_OMEGA * (u.abs() + 1) * u)
+
+
+_ACTS = {
+    "none": lambda u: u,
+    "tanh": torch.tanh,
+    "sin": torch.sin,
+    "cos": torch.cos,
+    "abs": torch.abs,
+    "sigmoid": torch.sigmoid,
+    "gauss": _gauss,
+    "gabor": _gabor,
+    "finer": _finer,
+}
 
 
 def layer_activation(spec: NetworkSpec, index: int) -> str:

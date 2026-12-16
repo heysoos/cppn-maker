@@ -31,7 +31,7 @@ from .model import (
 SCHEMA_VERSION = 3
 
 ACTIVATIONS = ("tanh", "sine")
-LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid")
+LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid", "gauss", "gabor", "finer")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
 MASK_CHANNELS = ("alpha", "luma")
 OBJECTIVE_KINDS = ("image", "style", "spectral", "text", "anchor")
