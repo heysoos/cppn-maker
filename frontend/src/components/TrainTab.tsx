@@ -17,6 +17,7 @@ import { coarseSize, trainingGrid } from "../kit/coarse";
 import { maxPoints, othersKey, shownPoints, storedPoints } from "../training";
 import { fromDoc, shapeFrom, type Frac, type Patches } from "../patches";
 import { PatchStrip, usePatches } from "./PatchStrip";
+import { GoalChart } from "./GoalChart";
 import { gridDots, samplingHint, type Samples } from "../kit/samples";
 import { afterRemove, selectedGoal } from "../kit/goals";
 import { AnchorIcon, Bars, Block, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
@@ -865,6 +866,7 @@ function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange,
             </Block>
           )}
           {fromFile && (o.kind === "image" || o.kind === "style" || o.spectrum === "image") && <Setting spec={OBJECTIVE.fit} value={o.fit} onChange={(fit) => onChange({ fit })} />}
+          {o.kind !== "text" && <GoalChart layerId={layerId} objective={o} onChange={onChange} />}
         </div>
       </div>
     </div>

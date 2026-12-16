@@ -1169,3 +1169,120 @@ path.net-wire {
   height: 18px;
   color: var(--c-ink-dim);
 }
+
+/* ------------------------------------------------------------ goal charts */
+.goal-chart {
+  margin: 4px 0 8px;
+}
+
+.goal-chart .kit-label {
+  margin-bottom: 3px;
+}
+
+.goal-chart .kit-label span {
+  display: inline-flex;
+  align-items: center;
+}
+
+.goal-chart-plot {
+  display: block;
+  background: var(--c-well);
+  border-radius: 3px;
+}
+
+.goal-chart-plot text {
+  font-size: 10px;
+  fill: var(--c-ink-faint);
+  pointer-events: none;
+}
+
+.goal-chart-target,
+.goal-chart-layer {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.goal-chart-target {
+  stroke: var(--c-ink-dim);
+  stroke-dasharray: 3 2;
+}
+
+.goal-chart-layer {
+  stroke: var(--c-accent);
+}
+
+.goal-chart-fill {
+  fill: var(--c-ink-dim);
+  opacity: 0.3;
+}
+
+.goal-chart-bar {
+  fill: var(--c-accent);
+}
+
+.goal-chart-base,
+.goal-chart-mark {
+  stroke: var(--c-line);
+}
+
+.goal-chart-mark {
+  stroke-dasharray: 2 3;
+}
+
+.goal-chart-dim {
+  fill: var(--c-well);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.goal-chart-handle {
+  cursor: ew-resize;
+}
+
+.goal-chart-handle line {
+  stroke: var(--c-accent);
+  opacity: 0.5;
+}
+
+.goal-chart-handle rect {
+  fill: var(--c-accent);
+}
+
+.goal-chart-handle .goal-chart-grip {
+  fill: transparent;
+}
+
+.goal-chart-swatch {
+  display: inline-block;
+  width: 10px;
+  margin: 0 3px 0 8px;
+}
+
+.goal-chart-swatch-target {
+  border-top: 2px dashed var(--c-ink-dim);
+}
+
+.goal-chart-swatch-fill {
+  height: 6px;
+  background: var(--c-ink-dim);
+  opacity: 0.5;
+}
+
+.goal-chart-swatch-layer {
+  border-top: 2px solid var(--c-accent);
+}
+
+.goal-chart-palette {
+  margin-top: 6px;
+}
+
+.goal-chart-strip {
+  display: flex;
+  height: 6px;
+  margin-top: 2px;
+}
+
+.goal-chart-strip i {
+  flex: 1;
+}
