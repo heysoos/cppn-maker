@@ -179,6 +179,7 @@ export function LayerTab({ layer }: { layer: Layer }) {
 
       <Section
         title="Mask"
+        help="A greyscale image, or a picture's transparency, that chooses where this layer shows. Canvas-sized lines up exactly."
         actions={
           layer.mask ? (
             <Button
@@ -217,11 +218,7 @@ export function LayerTab({ layer }: { layer: Layer }) {
             <Button onClick={importMask}>Replace image</Button>
           </>
         ) : (
-          <p className="hint">
-            Import a greyscale image, or a PNG or TIFF with transparency, to
-            choose where this layer shows. A mask the size of the canvas lines
-            up exactly.
-          </p>
+          <p className="caption">No mask</p>
         )}
       </Section>
     </>

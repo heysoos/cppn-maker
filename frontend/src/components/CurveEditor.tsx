@@ -364,18 +364,18 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
           />
         ))}
       </svg>
-      <p className="hint kit-curve-hint">{curveHint(points, sel)}</p>
+      <p className="caption kit-curve-caption">{curveCaption(points, sel)}</p>
     </>
   );
 }
 
 /** Where the selected point is, in the 0..255 numbers people know from photo editors. */
-function curveHint(
+function curveCaption(
   points: CurvePoint[] | undefined,
   selected: number | null,
 ): string {
   const p = selected !== null ? points?.[selected] : undefined;
   return p
-    ? `Point: in ${Math.round(p[0] * 255)} → out ${Math.round(p[1] * 255)}. Drag its handles to shape the bend; double-click for a corner.`
-    : "Across is the input, up is the output. Click the curve to add a point; drag one out of the box to remove it. The round dots are exposure (left) and contrast (right).";
+    ? `Point: in ${Math.round(p[0] * 255)} → out ${Math.round(p[1] * 255)}`
+    : "";
 }

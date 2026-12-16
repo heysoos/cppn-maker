@@ -41,17 +41,16 @@ function useOriginalVersion(layerId: string): string | null {
 }
 
 /** The layer's "original": the picture it made when training first began (until replaced), shown so it is clear what is being kept. */
-function Original({ layerId, children }: { layerId: string; children: ReactNode }) {
+function Original({ layerId, help }: { layerId: string; help: string }) {
   const version = useOriginalVersion(layerId);
   return (
     <div className="original">
       {version ? (
-        <img className="original-thumb" src={`/api/layers/${layerId}/original?size=220&v=${version}`} alt="The original picture of this layer" title="The original: what this layer looked like before training" />
+        <img className="original-thumb" src={`/api/layers/${layerId}/original?size=220&v=${version}`} alt="The original picture of this layer" {...helpAttrs("Original", help)} />
       ) : (
         <div className="original-thumb original-empty">The original is taken when training starts</div>
       )}
       <div className="original-text">
-        <p className="hint">{children}</p>
         <Button onClick={() => send({ type: "train", action: "anchor", layer: layerId })} title="Replace the original with the picture as it is right now. Pausing, resuming, undoing and reopening the project all keep the original; only this button, a new seed or a preset change it.">
           Use current
         </Button>
@@ -352,7 +351,7 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
           e.preventDefault();
           setView(null);
         }}
-        {...helpAttrs("Losses", "The loss of each goal over the run: lower is closer to the target.", "Wheel zooms · drag moves along the run · right-click shows it all")}
+        {...helpAttrs("Losses", "The loss of each goal over the run: lower is closer. Dashed lines mark learning-rate changes.", "Point to read a step · Ctrl+wheel zooms · drag moves along the run · right-click shows it all")}
       />
       <div ref={stripRef} className="kit-events" {...helpAttrs("Changes", "Where settings were changed during the run. Point at a mark to read what changed.")}>
         {marks.map((m) => {
@@ -387,11 +386,7 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
             {readout[3] !== undefined && <span>lr {fmt(readout[3])}</span>}
           </>
         ) : (
-          <span className="legend-hint">
-            {zoomed
-              ? `Steps ${short(Math.round(x0))}–${short(Math.round(x1))} of ${short(last)}${follow ? ", following the run" : ""}. Middle- or right-click to see it all.`
-              : "Point at the chart to read a step, Ctrl+wheel to zoom. Dashed lines mark learning-rate changes."}
-          </span>
+          zoomed && <span className="legend-caption">{`Steps ${short(Math.round(x0))}–${short(Math.round(x1))} of ${short(last)}${follow ? ", following the run" : ""}`}</span>
         )}
       </div>
       {kinds.length > 0 && (
@@ -453,7 +448,7 @@ function Placement({ objective: o, onReplace }: { objective: Objective; onReplac
   const boxH = 76;
   const boxW = Math.min(132, Math.max(40, Math.round(boxH * aspect)));
   return (
-    <div className="placement">
+    <div className="placement" {...helpAttrs("Placement", `The frame is your canvas. The image ${FIT_TEXT[o.fit]}.`)}>
       <button type="button" className="placement-canvas" style={{ width: boxW, height: Math.round(boxW / aspect) }} onClick={onReplace} title="Choose a different image">
         <img src={`/api/assets/${o.asset}/thumb?size=256`} alt="Target on the canvas" style={{ objectFit: FIT_CSS[o.fit] }} />
       </button>
@@ -469,7 +464,6 @@ function Placement({ objective: o, onReplace }: { objective: Objective; onReplac
           {gridW} × {gridH}
         </dd>
       </dl>
-      <p className="hint">The frame is your canvas. The image {FIT_TEXT[o.fit]}.</p>
     </div>
   );
 }
@@ -741,9 +735,8 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
         {fromFile && (o.kind !== "spectral" || o.spectrum === "image") && <Placement objective={o} onReplace={replace} />}
         <div className="objective-fields">
           {o.source === "layers" && (
-            <div className="objective-note">
+            <div className="objective-note" {...helpAttrs("Target layers", "Trains toward the layers marked as target, as arranged. Where they leave the canvas empty, this layer is free.")}>
               <TargetPicture layerId={layerId} objective={o} />
-              <p className="hint">Trains toward the layers marked as target (the target icon in the layer list), as you arranged them. Where they leave the canvas empty, this layer is free.</p>
               <Button onClick={() => setTargetView("target")} title="Show only the target layers on the canvas">
                 Show target
               </Button>
@@ -762,31 +755,25 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
             />
           )}
           {o.kind === "image" && o.source === "layer" && (
-            <div className="objective-note">
+            <div className="objective-note" {...helpAttrs("Target layer", "Trains toward that layer as it looks now, whether or not it is showing.")}>
               <TargetPicture layerId={layerId} objective={o} />
-              <p className="hint">Trains toward that layer as it looks now, whether or not it is showing.</p>
             </div>
           )}
-          {o.kind === "image" && o.source === "original" && <Original layerId={layerId}>The picture this layer made before training. Unlike keeping its look, this holds every pixel in place.</Original>}
+          {o.kind === "image" && o.source === "original" && <Original layerId={layerId} help="The picture this layer made before training. Unlike keeping its look, this holds every pixel in place." />}
           {o.kind === "image" && o.source === "vignette" && (
             <>
-              <div className="placement">
+              <div className="placement" {...helpAttrs("Vignette", "Light is where the layer stays, dark where it fades. The network learns the fade, so its edge follows the picture.")}>
                 <VignettePreview size={o.size} softness={o.softness} />
-                <p className="hint">Light is where the layer stays, dark is where it fades away. The network learns the fade, so its edge follows the picture rather than a clean oval.</p>
               </div>
               <Setting spec={OBJECTIVE.size} value={o.size} onChange={(size, g) => onChange({ size }, g)} />
               <Setting spec={OBJECTIVE.softness} value={o.softness} onChange={(softness, g) => onChange({ softness }, g)} />
             </>
           )}
           {o.kind !== "image" && o.source === "original" && (
-            <Original layerId={layerId}>
-              This is the picture being kept. Its textures and colours are compared with the layer as it trains, not where things are, so the layout can follow your target while the look stays. The number above is how far the look has drifted: 0 is identical.
-            </Original>
+            <Original layerId={layerId} help="The picture kept: its textures and colours are compared, not where things are. The number is the drift; 0 is identical." />
           )}
           {o.kind === "anchor" && (
-            <Original layerId={layerId}>
-              This is the picture being kept. Here the network itself is held: the further its weights move from the ones that made this picture, the more it costs. The number above is how far they have moved: 0 is untouched.
-            </Original>
+            <Original layerId={layerId} help="The picture kept: the further the weights move from the ones that made it, the more it costs. 0 is untouched." />
           )}
           <Setting spec={OBJECTIVE.weight} label={anchored ? "Strength" : "Weight"} value={o.weight} onChange={(weight, g) => onChange({ weight }, g)} />
           {o.kind === "image" && <ChannelChips channels={o.channels} hasAlpha={hasAlpha} onChange={(channels) => onChange({ channels })} />}
@@ -802,7 +789,7 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
               )}
             </>
           )}
-          {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="hint">This layer has no transparency to train. Set its output to RGBA in the Network tab; that starts its network again.</p>}
+          {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="caption">This layer has no transparency to train. Set its output to RGBA in the Network tab; that starts its network again.</p>}
           {o.kind === "image" && (
             <div className="kit-with-pic">
               <Setting spec={OBJECTIVE.detail} value={o.detail} onChange={(detail, g) => onChange({ detail }, g)} />
@@ -1049,8 +1036,8 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
           )}
         </span>
       </div>
-      <Section title="Run">
-        {status?.message && <p className="hint run-message">{status.message}</p>}
+      <Section title="Run" help="Each run is one undo step. Everything below can be changed while it runs.">
+        {status?.message && <p className="caption run-message">{status.message}</p>}
         {state === "stopped" && status?.fitsResolution && spec.resolution > status.fitsResolution && (
           <div className="run-row">
             <Button
@@ -1065,7 +1052,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             </Button>
           </div>
         )}
-        {other && <p className="hint">Another layer is training. Starting here stops that run.</p>}
+        {other && <p className="caption">Another layer is training. Starting here stops that run.</p>}
         <LossChart history={history} objectives={spec.objectives} events={events} />
         <div className="legend">
           <span>
@@ -1074,12 +1061,11 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
           </span>
           {status && <span>Learning rate {fmt(status.lr)}</span>}
         </div>
-        <p className="hint">Each run is one undo step. Everything below can be changed while it runs.</p>
       </Section>
 
-      <Section title="Objectives">
+      <Section title="Objectives" help="What this layer learns. Several goals are added together by their weights.">
         {spec.objectives.length === 0 ? (
-          <p className="hint">Choose what this layer should learn. Several goals are added together by their weights.</p>
+          <p className="caption">No objectives yet</p>
         ) : (
           <>
             <ObjectiveMap
@@ -1171,7 +1157,7 @@ function PointsPerStep({ layer, spec, onChange }: { layer: CPPNLayer; spec: Trai
         <Button onClick={() => onChange(0)} disabled={spec.points === 0} help="Use as many points as the even grid has pixels at this resolution, and keep following it when the resolution changes.">
           Match grid
         </Button>
-        <span className="hint">
+        <span className="caption">
           {spec.points === 0 ? `${evenGrid.toLocaleString()} points, as many as the ${g.w} × ${g.h} grid` : `${times >= 10 ? times.toFixed(0) : times.toFixed(1)}× the grid's ${evenGrid.toLocaleString()}`}
         </span>
       </div>
@@ -1259,7 +1245,7 @@ function SamplingView({ layer, spec, src, boxes, hot }: { layer: CPPNLayer; spec
           )}
         </svg>
       </div>
-      {patchy ? <p className="hint">{`Every step looks at the whole canvas at ${g.w} × ${g.h} pixels, and at the patches drawn here.`}</p> : samples && <p className="hint">{samplingHint(samples, every, masked)}</p>}
+      {patchy ? <p className="caption">{`Every step looks at the whole canvas at ${g.w} × ${g.h} pixels, and at the patches drawn here.`}</p> : samples && <p className="caption">{samplingHint(samples, every, masked)}</p>}
     </div>
   );
 }

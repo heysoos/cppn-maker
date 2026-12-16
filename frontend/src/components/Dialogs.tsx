@@ -98,7 +98,7 @@ export function CanvasSizeDialog() {
           Turn it: {px(width) >= px(height) ? "make it tall" : "make it wide"}
         </Button>
       </div>
-      <p className="hint">
+      <p className="caption">
         Now {canvas.width_px} × {canvas.height_px} px. It becomes {px(width)} × {px(height)} px, {(px(width) / dpi).toFixed(1)} × {(px(height) / dpi).toFixed(1)} in at {dpi} dpi.
       </p>
       <Segmented
@@ -109,13 +109,8 @@ export function CanvasSizeDialog() {
           { value: "keep", label: "Keep their size" },
         ]}
         onChange={setLayers}
+        help="Scale to fit keeps the arrangement whole; Keep their size keeps pixels and crops or adds room."
       />
-      <p className="hint">
-        {layers === "fit"
-          ? "Your arrangement stays exactly as it is and is scaled, as one piece, to fit inside the new canvas. Nothing is cropped; a different shape leaves room above and below, or at the sides."
-          : "Every layer stays the size in pixels it is now, around the centre: a bigger canvas adds room around the arrangement, a smaller one crops it."}{" "}
-        CPPN layers fill any new room. You can undo this.
-      </p>
     </Dialog>
   );
 }
@@ -182,8 +177,8 @@ export function NewDocDialog() {
         />
         <NumberField label="Resolution" value={dpi} digits={0} suffix=" dpi" onCommit={(v) => setDpi(Math.max(1, v))} />
       </div>
-      <p className="hint">
-        {px(width)} × {px(height)} pixels. CPPN layers have no fixed resolution: you can export larger than this without losing detail.
+      <p className="caption">
+        {px(width)} × {px(height)} pixels
       </p>
       <Toggle label="Transparent background" checked={transparent} onChange={setTransparent} />
       {!transparent && (
@@ -254,7 +249,7 @@ export function ExportDialog() {
       {busy ? (
         <div className="progress">
           <progress value={exporting?.done ?? 0} max={exporting?.total ?? 1} />
-          <p className="hint">
+          <p className="caption">
             {exporting ? `${exporting.stage === "layers" ? "Layer files" : "Image"}: tile ${exporting.done} of ${exporting.total}` : "Starting…"}
           </p>
         </div>
@@ -284,7 +279,7 @@ export function ExportDialog() {
               }}
             />
           </div>
-          <p className="hint">
+          <p className="caption">
             {widthPx} × {heightPx} pixels, about {megabytes >= 1024 ? `${(megabytes / 1024).toFixed(1)} GB` : `${Math.round(megabytes)} MB`} before compression.
           </p>
           <Select

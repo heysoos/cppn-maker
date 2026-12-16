@@ -886,7 +886,7 @@ path.net-wire {
 .kit-curve-knob { fill: var(--c-accent); stroke: var(--c-accent-ink); stroke-width: 1.5; cursor: ns-resize; }
 .kit-curve-knob:hover, [data-lit] > .kit-curve-knob { fill: var(--c-accent-strong); r: 7; }
 .kit-curve text { font-size: 10px; fill: var(--c-ink-faint); pointer-events: none; user-select: none; }
-.kit-curve-hint { margin: 4px 0 6px; min-height: 2.6em; }
+.kit-curve-caption { margin: 4px 0 6px; min-height: 1.4em; }
 
 .kit-wheelrow { display: grid; grid-template-columns: 100px 1fr; gap: 10px; align-items: center; margin-top: 10px; }
 .kit-wheel {
@@ -1058,7 +1058,7 @@ path.net-wire {
   stroke: var(--c-accent);
   stroke-dasharray: 4 3;
 }
-.kit-samples-wrap > .hint {
+.kit-samples-wrap > .caption {
   align-self: stretch;
   margin: 0;
 }

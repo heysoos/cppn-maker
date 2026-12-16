@@ -385,12 +385,13 @@ export function LockButton({ lockKey, what }: { lockKey: string; what: string })
 }
 
 /** A titled part of a panel. The heading folds it; rarely used sections start folded. */
-export function Section({ title, children, actions, folded = false }: { title: string; children: ReactNode; actions?: ReactNode; folded?: boolean }) {
+/** `help` says what the section is for; it shows in the help bar when the heading is pointed at. */
+export function Section({ title, children, actions, folded = false, help }: { title: string; children: ReactNode; actions?: ReactNode; folded?: boolean; help?: string }) {
   const [open, toggle] = useFold(title, folded);
   return (
     <section className="section" data-folded={!open || undefined}>
       <header className="section-head">
-        <button type="button" className="section-fold" aria-expanded={open} onClick={toggle} {...helpAttrs(title, open ? "Click to fold this section away." : "Click to open this section.")}>
+        <button type="button" className="section-fold" aria-expanded={open} onClick={toggle} {...(help ? helpAttrs(title, help, open ? "Click folds it away" : "Click opens it") : helpAttrs(title, open ? "Click to fold this section away." : "Click to open this section."))}>
           <svg className="section-chev" viewBox="0 0 10 10" aria-hidden>
             <path d="M3 1.5 7 5 3 8.5" />
           </svg>

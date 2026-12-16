@@ -652,7 +652,7 @@ input[type="range"]::-moz-range-thumb {
   grid-template-columns: 66px minmax(0, 1fr);
 }
 
-.hint,
+.caption,
 .empty {
   color: var(--c-ink-faint);
   font-size: var(--fs-small);
@@ -949,7 +949,7 @@ input[type="range"]::-moz-range-thumb {
   margin-top: var(--s-1);
 }
 
-.section > .hint {
+.section > .caption {
   margin-top: var(--s-1);
 }
 
@@ -1004,7 +1004,7 @@ input[type="range"]::-moz-range-thumb {
   min-height: 24px;
 }
 
-.patch-strip > .hint {
+.patch-strip > .caption {
   margin: 0;
 }
 
@@ -1036,7 +1036,7 @@ input[type="range"]::-moz-range-thumb {
   gap: var(--s-2);
 }
 
-.points-note .hint {
+.points-note .caption {
   margin: 0;
 }
 
@@ -1135,7 +1135,7 @@ input[type="range"]::-moz-range-thumb {
   overflow-y: auto;
 }
 
-.dialog-body .hint {
+.dialog-body .caption {
   margin: var(--s-1) 0;
 }
 
@@ -1318,7 +1318,7 @@ input[type="range"]::-moz-range-thumb {
   padding: var(--s-1) 0;
 }
 
-.placement .hint {
+.placement .caption {
   grid-column: 1 / -1;
 }
 
@@ -1354,7 +1354,7 @@ input[type="range"]::-moz-range-thumb {
   margin: 0;
 }
 
-.legend-hint {
+.legend-caption {
   color: var(--c-ink-faint);
 }
 
@@ -1420,7 +1420,7 @@ input[type="range"]::-moz-range-thumb {
   margin-bottom: var(--s-1);
 }
 
-.objective-note .hint {
+.objective-note .caption {
   margin: 0;
 }
 
@@ -1933,7 +1933,7 @@ input[type="range"]::-moz-range-thumb {
   min-width: 0;
 }
 
-.original-text .hint {
+.original-text .caption {
   margin: 0;
 }
 

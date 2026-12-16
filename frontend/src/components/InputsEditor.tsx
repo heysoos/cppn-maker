@@ -13,6 +13,7 @@ import type { CPPNLayer } from "../protocol";
 import { useApp } from "../state/store";
 import { Button, IconButton, LockButton, Segmented, Slider, Toggle } from "./controls";
 import { DiceIcon, TrashIcon } from "./icons";
+import { helpAttrs } from "../kit";
 
 const VAR_HINTS: [string, string][] = [
   ["x", "across, 0 at the centre"],
@@ -165,7 +166,7 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
   return (
     <div className="inputs-editor">
       <div className="row inputs-head">
-        <span className="hint">
+        <span className="caption">
           {inputs.length} of {MAX_INPUTS}
         </span>
         <Toggle label="Normalise" checked={layer.net.normalize_inputs} onChange={(normalize_inputs) => setNet({ normalize_inputs })} resetTo={false} />
@@ -206,7 +207,7 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
           + Input
         </Button>
       </div>
-      <div className="expr-hints">
+      <div className="expr-hints" {...helpAttrs("Formulas", "Inserts a function where you are typing. Also + - * / ^, numbers, pi and e.")}>
         {VAR_HINTS.map(([name, desc]) => (
           <button type="button" key={name} className="expr-chip" style={{ borderColor: GROUP_COLORS.spatial }} title={desc} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(name)}>
             {name}
@@ -220,7 +221,6 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
           )),
         )}
       </div>
-      <p className="hint">Click a formula, then a name to insert it. Also + - * / ^, numbers, pi and e. Thumbnails show each input across the canvas at the current zoom.</p>
       <details className="fold">
         <summary>What Randomise makes</summary>
         <Slider label="Complexity" value={gen.complexity} min={0} max={1} resetTo={0.5} onChange={(complexity) => updateGen({ ...gen, complexity })} />
@@ -239,8 +239,8 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
             for (const k of ["t", "px", "py"] as const) weights[k] = 0;
             updateGen({ ...gen, weights });
           }}
+          help="Smooth leaves out the hard-edged functions (mod, sign, floor, step); Everything uses them as often as the rest."
         />
-        <p className="hint">Smooth leaves out the hard-edged functions (mod, sign, floor, step). Everything uses them as often as the rest.</p>
       </details>
     </div>
   );

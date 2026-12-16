@@ -1,7 +1,7 @@
 // Every kit control and every registered setting on one page: open the app with ?kit.
 // Use it to check a new control or setting against the others before putting it in a tab.
 import { useState } from "react";
-import { ANCHOR_HELP, CATEGORIES } from "../settings/objectives";
+import { CATEGORIES } from "../settings/objectives";
 import { ALL_SETTINGS } from "../settings/registry";
 import type { SettingSpec } from "../settings/spec";
 import { AnchorIcon, CategoryLegend } from "./bits";
@@ -26,11 +26,10 @@ export function Gallery() {
           <Section title="Cards">
             {Object.entries(CATEGORIES).map(([k, c], i) => (
               <Card key={k} title={c.label} dot={c.colour} thumb="var(--checker)" badge={i === 0 ? <AnchorIcon /> : undefined} bar={0.2 + i * 0.2} value={String(i + 1)} open={open && i === 0} onToggle={() => setOpen((o) => !o)} help={c.help} link={`cat:${k}`}>
-                <p className="hint">A card folds to one line; its settings go inside.</p>
+                <p className="caption">Its settings go here.</p>
               </Card>
             ))}
             <CategoryLegend />
-            <p className="hint">{ANCHOR_HELP}</p>
           </Section>
           <Section title="Chips that toggle">
             <Block label="Trains" help="Several can be on at once.">

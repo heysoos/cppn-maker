@@ -56,7 +56,7 @@ export function PatchStrip({ patches, hot, onHot }: { patches: Patches | null; h
           ))}
         </div>
       )}
-      <p className="hint">{patchCaption(patches)}</p>
+      <p className="caption">{patchCaption(patches)}</p>
     </div>
   );
 }

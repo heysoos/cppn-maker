@@ -31,6 +31,12 @@ describe("help text", () => {
     expect(long).toEqual([]);
   });
 
+  // Text that stays on screen reports something live; how-to sentences go in help (docs/ui-style.md, rule 17).
+  it("is never a hint paragraph on screen", () => {
+    const hints = Object.entries(SOURCES).flatMap(([file, text]) => text.split("\n").flatMap((line, i) => (/className="[^"]*\b(hint|legend-hint)\b/.test(line) ? [`${file}:${i + 1}`] : [])));
+    expect(hints).toEqual([]);
+  });
+
   it("leaves the gestures to the keys line", () => {
     const told = [...specs, ...literals].filter(([, help]) => GESTURES.test(help)).map(([where, help]) => `${where}: ${help}`);
     expect(told).toEqual([]);

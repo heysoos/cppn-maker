@@ -5,6 +5,7 @@ import type { CPPNLayer } from "../protocol";
 import { drawOwnLook, rawPicture, type RawPicture } from "../render/ownLook";
 import { useApp } from "../state/store";
 import { Button, Segmented, Slider } from "./controls";
+import { helpAttrs } from "../kit";
 
 const COUNT = 9;
 const SIZE = 96;
@@ -71,7 +72,7 @@ export function Variations({ layer, mayRestart }: { layer: CPPNLayer; mayRestart
         </Button>
       </div>
       {mode === "z" && <Slider label="How far" value={scale} min={0.02} max={3} log commitOnRelease resetTo={DEFAULT_SCALE} onChange={setScale} />}
-      <div className="variation-grid">
+      <div className="variation-grid" {...helpAttrs("Variations", mode === "seed" ? "Each tile is the same network started from a different seed." : "Each tile nudges the latent vector; picking one moves the grid on. How far sets the nudge.")}>
         {Array.from({ length: COUNT }, (_, i) => (
           <button type="button" key={i} className="variation" onClick={() => void choose(items[i])} title={mode === "seed" ? "Use this seed" : "Move the latent here"}>
             <canvas
@@ -82,7 +83,6 @@ export function Variations({ layer, mayRestart }: { layer: CPPNLayer; mayRestart
           </button>
         ))}
       </div>
-      <p className="hint">{mode === "seed" ? "Each tile is the same network started from a different seed." : "Each tile nudges this layer's latent vector. Pick one and the grid moves on from there; \"How far\" sets the size of the nudge."}</p>
     </div>
   );
 }

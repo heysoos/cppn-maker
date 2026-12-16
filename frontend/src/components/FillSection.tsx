@@ -37,6 +37,7 @@ export function FillSection({ layer }: { layer: FillLayer }) {
           { value: "radial", label: "Radial" },
         ]}
         onChange={(fill) => set({ fill })}
+        help="Linear runs left to right; Radial spreads from the layer's centre. Move, rotate and scale the layer to place it."
       />
       {layer.fill === "solid" ? (
         <div className="gradient">
@@ -73,9 +74,6 @@ export function FillSection({ layer }: { layer: FillLayer }) {
               Reverse
             </Button>
           </div>
-          <p className="hint">
-            {layer.fill === "linear" ? "Runs left to right across the canvas." : "Spreads from the layer's centre to the canvas's top and bottom edges."} Move, rotate and scale the layer to place it.
-          </p>
         </div>
       )}
     </Section>
