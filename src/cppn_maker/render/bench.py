@@ -7,7 +7,6 @@ measured by `bench_table`, turns that into pixels per second for any network.
 from __future__ import annotations
 
 import json
-import os
 import statistics
 import time
 from pathlib import Path
@@ -15,6 +14,7 @@ from pathlib import Path
 import torch
 
 from ..document.model import NetworkSpec
+from ..home import app_home  # noqa: F401  (re-exported: the app imports it from here)
 from ..net.cppn import build_network, n_inputs, out_channels
 
 BENCH_SHAPES: dict[str, list[int]] = {
@@ -70,11 +70,6 @@ def bench_table(device, n_px: int = 262144) -> dict[str, float]:
 
 def mads_per_sec_from(table: dict[str, float]) -> float:
     return statistics.median(rate * cost_units(NetworkSpec(widths=list(BENCH_SHAPES[name]))) for name, rate in table.items())
-
-
-def app_home() -> Path:
-    override = os.environ.get("CPPN_MAKER_HOME")
-    return Path(override) if override else Path.home() / ".cppn-maker"
 
 
 def save_calibration(home: Path, mads_per_sec: float) -> None:

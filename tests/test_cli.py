@@ -3,6 +3,7 @@ import json
 import tifffile
 
 import cppn_maker.cli as cli
+import cppn_maker.render.bench
 from cppn_maker.cli import main
 from cppn_maker.render.bench import load_calibration
 
@@ -88,7 +89,7 @@ def test_bad_export_size_is_a_user_error(tmp_path, capsys):
 
 def test_bench_prints_rates_and_save_writes_calibration(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("CPPN_MAKER_HOME", str(tmp_path))
-    monkeypatch.setattr(cli, "bench_table", lambda device: {"preset": 3.0e6, "wide": 2.0e5, "small": 4.0e7})
+    monkeypatch.setattr(cppn_maker.render.bench, "bench_table", lambda device: {"preset": 3.0e6, "wide": 2.0e5, "small": 4.0e7})
     assert main(["bench"]) == 0
     assert load_calibration(tmp_path) is None
     out = capsys.readouterr().out

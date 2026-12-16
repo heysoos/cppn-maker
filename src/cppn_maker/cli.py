@@ -17,27 +17,32 @@ import tempfile
 import time
 from pathlib import Path
 
-import torch
-
+# PyTorch and the engine load inside each command, so `cppn-maker app` can open its launch screen
+# before they do.
 from . import __version__
-from .assets.store import AssetStore
-from .composite.compositor import thumbnail
-from .device import get_device
 from .document.model import CPPNLayer
-from .document.serialize import DocumentError, validate
-from .export.export import export_document, export_layers
 from .export.options import FORMATS, SUPERSAMPLES, ExportOptions, size_from_print
-from .factory import random_document
-from .net.cppn import NetRegistry
+from .home import app_home
 from .net.presets import PRESETS
-from .project.file import ProjectError, load_project, save_project
-from .render.bench import app_home, bench_table, mads_per_sec_from, save_calibration
-from .render.layer import RenderContext
 
-USER_ERRORS = (ProjectError, DocumentError, ValueError, FileNotFoundError)
+
+def _user_errors() -> tuple[type[Exception], ...]:
+    from .document.serialize import DocumentError
+    from .project.file import ProjectError
+
+    return (ProjectError, DocumentError, ValueError, FileNotFoundError)
 
 
 def _cmd_new(args) -> None:
+    from .assets.store import AssetStore
+    from .composite.compositor import thumbnail
+    from .device import get_device
+    from .document.serialize import validate
+    from .factory import random_document
+    from .net.cppn import NetRegistry
+    from .project.file import save_project
+    from .render.layer import RenderContext
+
     doc = random_document(args.width, args.height, args.layers, args.seed, dpi=args.dpi, preset=args.preset)
     validate(doc)
     device = get_device()
@@ -48,6 +53,9 @@ def _cmd_new(args) -> None:
 
 
 def _cmd_info(args) -> None:
+    from .device import get_device
+    from .project.file import load_project
+
     with tempfile.TemporaryDirectory() as work:
         doc, _, _ = load_project(Path(args.path), get_device(), Path(work))
     c = doc.canvas
@@ -78,6 +86,11 @@ def _export_size(args, canvas) -> tuple[int, int, float]:
 
 
 def _cmd_export(args) -> None:
+    from .device import get_device
+    from .export.export import export_document, export_layers
+    from .project.file import load_project
+    from .render.layer import RenderContext
+
     device = get_device()
     with tempfile.TemporaryDirectory() as work:
         doc, nets, assets = load_project(Path(args.path), device, Path(work))
@@ -100,6 +113,11 @@ def _cmd_export(args) -> None:
 
 
 def _cmd_bench(args) -> None:
+    import torch
+
+    from .device import get_device
+    from .render.bench import bench_table, mads_per_sec_from, save_calibration
+
     device = get_device()
     print(f"device  {device}" + (f" ({torch.cuda.get_device_name(0)})" if device.type == "cuda" else ""))
     table = bench_table(device)
@@ -177,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
         args.func(args)
-    except USER_ERRORS as e:
+    except _user_errors() as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     return 0

@@ -1,4 +1,7 @@
-"""Start the engine and show the UI: `cppn-maker app`."""
+"""Start the engine and show the UI: `cppn-maker app`.
+
+The window opens first, on the launch screen (splash.py), and the engine starts behind it. So this
+module imports nothing heavy at the top: PyTorch and the server load inside `start_engine`."""
 
 from __future__ import annotations
 
@@ -10,15 +13,20 @@ import threading
 import time
 import traceback
 import webbrowser
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import uvicorn
+from .. import __version__
+from ..home import app_home
+from .splash import BACKGROUND, SPLASH_SIZE, Splash, splash_html
 
-from ..device import get_device
-from ..render.bench import app_home
-from .server import create_app
-from .session import Session
-from .worker import Worker
+if TYPE_CHECKING:
+    import uvicorn
+
+    from .session import Session
+    from .worker import Worker
 
 STATIC_DIR = Path(__file__).parent / "static"
 ICON = Path(__file__).parent / "cppn-maker.ico"
@@ -33,6 +41,8 @@ def free_port() -> int:
 
 def start_server(app, port: int) -> tuple[uvicorn.Server, threading.Thread]:
     """Serve `app` on 127.0.0.1 only, in a background thread; returns once it accepts connections."""
+    import uvicorn
+
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, name="cppn-maker-server", daemon=True)
     thread.start()
@@ -70,70 +80,154 @@ def _relaunch_command() -> str:
     return f'"{launcher}"' if launcher.is_file() else f'"{sys.executable}" -m cppn_maker.cli app'
 
 
-def _show_window(url: str, session: Session) -> None:
+# What the launch screen says, in order. Opening a project names it in place of the third.
+STAGES = ("Loading PyTorch", "Finding the graphics card", "Preparing the canvas", "Starting the engine")
+LAST_STAGE = "Opening the interface"
+
+
+@dataclass
+class Engine:
+    session: Session
+    app: object
+    server: uvicorn.Server
+    thread: threading.Thread
+    saver: Autosaver
+    workdir: Path
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server.config.port}"
+
+    def stop(self) -> None:
+        self.saver.stop()
+        self.server.should_exit = True
+        self.thread.join(10)
+        shutil.rmtree(self.workdir, ignore_errors=True)
+
+
+def start_engine(
+    port: int | None = None, project: str | None = None, report: Callable[[str], None] = lambda text: None, device=None
+) -> Engine:
+    """Load PyTorch, make the session and serve it; `report` hears each stage as it begins."""
+    report(STAGES[0])
+    from ..device import get_device
+    from .server import create_app
+    from .session import Session
+
+    report(STAGES[1])
+    device = device if device is not None else get_device()
+    report(f"Opening {Path(project).name}" if project else STAGES[2])
+    workdir = Path(tempfile.mkdtemp(prefix="cppn-maker-"))
+    try:
+        session = Session(device, workdir, app_home())
+        if project:
+            session.open(Path(project))
+        report(STAGES[3])
+        app = create_app(session, STATIC_DIR)
+        server, thread = start_server(app, port or free_port())
+    except BaseException:
+        shutil.rmtree(workdir, ignore_errors=True)
+        raise
+    saver = Autosaver(session, app.state.worker)
+    saver.start()
+    return Engine(session, app, server, thread, saver, workdir)
+
+
+def _window_icon(window) -> None:
+    """Windows shows Python's icon for the window and taskbar button unless the form is given ours."""
+    try:
+        from System import Action
+        from System.Drawing import Icon
+
+        from . import taskbar
+
+        form = window.native
+
+        def give_icon():
+            form.Icon = Icon(str(ICON))
+            taskbar.set_window_identity(form.Handle.ToInt64(), ICON, _relaunch_command(), "CPPN Maker")
+
+        form.Invoke(Action(give_icon))
+    except Exception as e:  # cosmetic only; other platforms have no WinForms form
+        print(f"window icon not set: {e}", flush=True)
+
+
+def _run_window(port: int | None, project: str | None) -> None:
+    """A small launch card at once; the engine starts behind it; the main window shows when the UI has loaded."""
     import webview
 
-    window = webview.create_window("CPPN Maker", url, width=1500, height=950, min_size=(900, 600))
+    x = y = None
+    try:  # centred on the main screen; pywebview would put it in the corner
+        screen = webview.screens[0]
+        x, y = screen.x + (screen.width - SPLASH_SIZE[0]) // 2, screen.y + (screen.height - SPLASH_SIZE[1]) // 2
+    except Exception:
+        pass
+    card = webview.create_window(
+        "CPPN Maker", html=splash_html(__version__), width=SPLASH_SIZE[0], height=SPLASH_SIZE[1], x=x, y=y,
+        frameless=True, resizable=False, background_color=BACKGROUND,
+    )  # fmt: skip
+    started: dict = {}
 
-    def closing():
-        if session.dirty:
-            return window.create_confirmation_dialog("CPPN Maker", "Close without saving your changes?")
-        return True
+    def open_main(url: str) -> None:
+        window = webview.create_window(
+            "CPPN Maker", url=url, width=1500, height=950, min_size=(900, 600), hidden=True, background_color=BACKGROUND
+        )
 
-    def shown():
-        # Windows shows Python's icon for the window and taskbar button unless the form is given ours.
+        def loaded():
+            window.show()
+            card.destroy()
+
+        def closing():
+            if started["engine"].session.dirty:
+                return window.create_confirmation_dialog("CPPN Maker", "Close without saving your changes?")
+            return True
+
+        window.events.loaded += loaded
+        window.events.closing += closing
+        if ICON.is_file() and sys.platform == "win32":
+            window.events.shown += lambda: _window_icon(window)
+
+    def boot():
+        splash = Splash(card, total=len(STAGES) + 1)
         try:
-            from System import Action
-            from System.Drawing import Icon
+            started["engine"] = start_engine(port, project, report=splash.step)
+        except BaseException as e:
+            started["error"] = e
+            card.destroy()
+            return
+        splash.step(LAST_STAGE)
+        open_main(started["engine"].url)
 
-            from . import taskbar
-
-            form = window.native
-
-            def give_icon():
-                form.Icon = Icon(str(ICON))
-                taskbar.set_window_identity(form.Handle.ToInt64(), ICON, _relaunch_command(), "CPPN Maker")
-
-            form.Invoke(Action(give_icon))
-        except Exception as e:  # cosmetic only; other platforms have no WinForms form
-            print(f"window icon not set: {e}", flush=True)
-
-    window.events.closing += closing
     if ICON.is_file() and sys.platform == "win32":
         from . import taskbar
 
-        taskbar.set_process_app_id()  # before the window opens, so it gets a taskbar button of its own
-        window.events.shown += shown
-    webview.start()
+        taskbar.set_process_app_id()  # before any window opens, so the app gets a taskbar button of its own
+    try:
+        webview.start(boot)
+        if "engine" in started:
+            started["engine"].session.end()  # the window closed normally, so the autosave is not needed
+    finally:
+        if "engine" in started:
+            started["engine"].stop()
+    if "error" in started:
+        raise started["error"]
 
 
 def run(browser: bool = False, window: bool = True, port: int | None = None, project: str | None = None) -> None:
-    workdir = Path(tempfile.mkdtemp(prefix="cppn-maker-"))
-    session = Session(get_device(), workdir, app_home())
-    if project:
-        session.open(Path(project))
-    app = create_app(session, STATIC_DIR)
-    server, thread = start_server(app, port or free_port())
-    url = f"http://127.0.0.1:{server.config.port}"
-    saver = Autosaver(session, app.state.worker)
-    saver.start()
+    if window and not browser:
+        _run_window(port, project)
+        return
+    engine = start_engine(port, project, report=lambda text: print(f"{text} …", flush=True))
     try:
-        if window and not browser:
-            _show_window(url, session)
-            session.end()  # the window closed normally, so the autosave is not needed
-        else:
-            print(f"CPPN Maker is running at {url}  (Ctrl+C to stop)", flush=True)
-            if browser:
-                webbrowser.open(url)
-            while thread.is_alive():
-                thread.join(0.5)
+        print(f"CPPN Maker is running at {engine.url}  (Ctrl+C to stop)", flush=True)
+        if browser:
+            webbrowser.open(engine.url)
+        while engine.thread.is_alive():
+            engine.thread.join(0.5)
     except KeyboardInterrupt:
         pass
     finally:
-        saver.stop()
-        server.should_exit = True
-        thread.join(10)
-        shutil.rmtree(workdir, ignore_errors=True)
+        engine.stop()
 
 
 def _show_error(text: str) -> None:
