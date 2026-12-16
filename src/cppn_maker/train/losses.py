@@ -144,8 +144,11 @@ def image_loss(out, target, metric: str = "mse", match_contrast: bool = False, w
     return _mean((out - target) ** 2, weight)
 
 
-def radial_spectrum(img: torch.Tensor, bins: int = 48) -> torch.Tensor:
-    """Log power of the luminance by spatial frequency (DC dropped, mean removed), so only its shape counts."""
+def radial_spectrum(img: torch.Tensor, bins: int = 48, colour: bool = False) -> torch.Tensor:
+    """Log power of the luminance by spatial frequency (DC dropped, mean removed), so only its shape
+    counts: (bins - 1,). With `colour`, one for each of red, green and blue: (3, bins - 1)."""
+    if colour:
+        return torch.stack([radial_spectrum(img[..., c : c + 1].expand(*img.shape[:2], 3), bins) for c in range(3)])
     y = luma(img)
     h, w = y.shape
     power = torch.fft.fftshift(torch.fft.fft2(y - y.mean()).abs() ** 2)
@@ -166,8 +169,37 @@ def slope_spectrum(beta: float, bins: int = 48, device=None) -> torch.Tensor:
     return spec - spec.mean()
 
 
-def spectral_loss(out: torch.Tensor, target_spectrum: torch.Tensor) -> torch.Tensor:
-    return ((radial_spectrum(out, target_spectrum.numel() + 1) - target_spectrum) ** 2).mean()
+def spectral_loss(out: torch.Tensor, target_spectrum: torch.Tensor, low: float = 0.0, high: float = 1.0, colour: bool = False) -> torch.Tensor:
+    """How far the spectrum's shape is from the target's, over the frequencies from `low` to `high`
+    (fractions of the range; only the shape within it counts). A (3, n) target compares in colour."""
+    n = target_spectrum.shape[-1]
+    if colour and target_spectrum.dim() == 1:
+        target_spectrum = target_spectrum.expand(3, n)  # a falloff: the same for each colour
+    spec = radial_spectrum(out, n + 1, colour=target_spectrum.dim() == 2)
+    if (low, high) != (0.0, 1.0):
+        a = min(int(low * n), n - 2)
+        b = max(round(high * n), a + 2)
+        spec, target_spectrum = spec[..., a:b], target_spectrum[..., a:b]
+        spec = spec - spec.mean(-1, keepdim=True)
+        target_spectrum = target_spectrum - target_spectrum.mean(-1, keepdim=True)
+    return ((spec - target_spectrum) ** 2).mean()
+
+
+def with_colour(img: torch.Tensor, amount: float) -> torch.Tensor:
+    """The picture with its colour turned down toward its brightness: 1 leaves it, 0 is grey."""
+    if amount >= 1.0:
+        return img
+    y = luma(img)[..., None]
+    return y + amount * (img - y)
+
+
+def scaled(img: torch.Tensor, scale: float, least: int = 16) -> torch.Tensor:
+    """(H, W, C) resized by `scale`, never below `least` pixels on its short side."""
+    if scale == 1.0:
+        return img
+    h, w = img.shape[:2]
+    k = max(scale, least / min(h, w))
+    return _resize(img.permute(2, 0, 1)[None], max(1, round(h * k)), max(1, round(w * k)))[0].permute(1, 2, 0)
 
 
 class VGGFeatures(nn.Module):

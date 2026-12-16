@@ -837,6 +837,17 @@ function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange,
               {o.spectrum === "slope" && <Setting spec={OBJECTIVE.beta} value={o.beta} onChange={(beta, g) => onChange({ beta }, g)} />}
             </>
           )}
+          {o.kind === "spectral" && (
+            <>
+              <p className="caption">Compares how much detail there is at each size, coarse to fine, wherever it falls.</p>
+              <Setting spec={OBJECTIVE.band_low} value={o.band_low} onChange={(band_low, g) => onChange({ band_low: Math.min(band_low, o.band_high - 0.05) }, g)} />
+              <Setting spec={OBJECTIVE.band_high} value={o.band_high} onChange={(band_high, g) => onChange({ band_high: Math.max(band_high, o.band_low + 0.05) }, g)} />
+              <Setting spec={OBJECTIVE.spectrum_colour} value={o.spectrum_colour} onChange={(spectrum_colour) => onChange({ spectrum_colour })} />
+            </>
+          )}
+          {o.kind === "style" && <p className="caption">Matches texture and colour, not layout: what features occur together, as an image network sees them.</p>}
+          {o.kind === "style" && <Setting spec={OBJECTIVE.style_scale} value={o.style_scale} onChange={(style_scale, g) => onChange({ style_scale }, g)} />}
+          {o.kind === "style" && <Setting spec={OBJECTIVE.style_colour} value={o.style_colour} onChange={(style_colour, g) => onChange({ style_colour }, g)} />}
           {o.kind === "style" && (
             <Block label="Texture sizes" help="Five sizes of detail, finest grain to largest shapes: how much each counts. 0 leaves that size out.">
               <Bars

@@ -90,6 +90,13 @@ export type Objective = {
   style_weights: number[];
   spectrum: "image" | "slope";
   beta: number;
+  /** style: how big the reference's texture comes out; style_colour: how much colour counts (0: brightness only). */
+  style_scale: number;
+  style_colour: number;
+  /** spectral: the detail compared, from coarsest (0) to finest (1); spectrum_colour: each colour, not only brightness. */
+  band_low: number;
+  band_high: number;
+  spectrum_colour: boolean;
   prompt: string;
   z_batch: number;
   novelty: number;
@@ -181,6 +188,11 @@ export function newObjective(kind: Objective["kind"], asset: string | null, sour
     style_weights: [1, 1, 1, 1, 1],
     spectrum: asset ? "image" : "slope",
     beta: 2,
+    style_scale: 1,
+    style_colour: 1,
+    band_low: 0,
+    band_high: 1,
+    spectrum_colour: false,
     prompt: "",
     z_batch: 1,
     novelty: 0,

@@ -295,7 +295,8 @@ class Trainer:
             key = (o.kind, o.beta)
         else:
             fade = (o.feather, o.edge) if o.kind == "image" and o.outside == "fade" else None
-            key = (o.kind, o.source, self._slice["keys"].setdefault(o.id, self._source_key(o)), self._slice["region"], fade)
+            look = (o.style_scale, o.style_colour) if o.kind == "style" else (o.spectrum_colour,) if o.kind == "spectral" else ()
+            key = (o.kind, o.source, self._slice["keys"].setdefault(o.id, self._source_key(o)), self._slice["region"], fade, look)
         if key not in self._targets:
             if len(self._targets) >= MAX_TARGETS:  # a long session of moving things about: start over
                 self._targets.clear()
@@ -314,12 +315,12 @@ class Trainer:
                         aim = L.feathered_alpha(image[..., 3], o.feather, o.edge)
                     value = torch.cat([image, aim[..., None]], dim=-1)
                 elif o.kind == "spectral":
-                    value = L.radial_spectrum(image[..., :3])
+                    value = L.radial_spectrum(image[..., :3], colour=o.spectrum_colour)
                 else:
                     if self._vgg is None:
                         self._vgg = L.load_vgg(device)
                     with torch.no_grad():
-                        value = [L.gram(f) for f in self._vgg(image[..., :3])]
+                        value = [L.gram(f) for f in self._vgg(L.with_colour(L.scaled(image[..., :3], o.style_scale), o.style_colour))]
             if len(self._targets) > 32:
                 self._targets.clear()
             self._targets[key] = value
@@ -465,9 +466,9 @@ class Trainer:
                 loss = loss + L.image_loss(rgba[..., 3], target[..., 4], "mse", False, alpha_weight, o.detail)
             return loss
         if o.kind == "spectral":
-            return L.spectral_loss(rgb, target)
+            return L.spectral_loss(rgb, target, o.band_low, o.band_high, o.spectrum_colour)
         if o.kind == "style":
-            return L.style_loss(self._vgg(rgb), target, o.style_weights)
+            return L.style_loss(self._vgg(L.with_colour(rgb, o.style_colour)), target, o.style_weights)
         raise ValueError(f"the {o.kind} objective is not available yet")
 
     # -------------------------------------------------------------------- run

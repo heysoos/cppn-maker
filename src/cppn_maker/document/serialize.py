@@ -381,6 +381,10 @@ def _validate_train(spec: TrainSpec, fail) -> None:
             bad("style needs five layer weights of at least 0")
         if o.kind == "spectral" and (o.spectrum not in ("image", "slope") or not _finite(o.beta)):
             bad("spectral needs a reference image or a finite slope")
+        if not _finite(o.style_scale, o.style_colour) or not 0.1 <= o.style_scale <= 4 or not 0 <= o.style_colour <= 1:
+            bad("style scale must be from 0.1 to 4 and its colour from 0 to 1")
+        if not _finite(o.band_low, o.band_high) or not 0 <= o.band_low < o.band_high <= 1 or not isinstance(o.spectrum_colour, bool):
+            bad("the range of detail must run from 0 to 1, its start below its end")
         if o.kind == "text" and (not isinstance(o.prompt, str) or not o.prompt.strip()):
             bad("the text objective needs a prompt")
         if o.kind == "text" and (not _whole(o.z_batch, 1) or o.z_batch > 16 or not _finite(o.novelty) or o.novelty < 0):

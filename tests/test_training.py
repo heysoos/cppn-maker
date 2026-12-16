@@ -157,6 +157,22 @@ def test_spectral_and_style_objectives_train(session, monkeypatch):
     assert set(session.trainer.last["objectives"]) == {"sp", "st"}
 
 
+def test_style_and_detail_settings_train(session, monkeypatch):
+    layer = session.doc.layers[0].id
+    asset = session.doc.layers[0].train.objectives[0].asset
+    monkeypatch.setattr(L, "load_vgg", lambda device: L.VGGFeatures().eval().to(device))
+    objectives = [
+        {"id": "sp", "kind": "spectral", "spectrum": "image", "asset": asset, "band_low": 0.2, "band_high": 0.8, "spectrum_colour": True},
+        {"id": "fa", "kind": "spectral", "spectrum": "slope", "beta": 1.5, "spectrum_colour": True},
+        {"id": "st", "kind": "style", "asset": asset, "style_scale": 2.0, "style_colour": 0.0},
+    ]
+    session.apply({"op": "set_train", "id": layer, "props": {"objectives": objectives}})
+    session.train_start(layer)
+    session.train_run(0.3)
+    assert session.trainer.status == "running", session.trainer.message
+    assert set(session.trainer.last["objectives"]) == {"sp", "fa", "st"}
+
+
 def test_training_over_the_socket_reports_progress_and_stays_responsive(session):
     app = create_app(session, None, mads_per_sec=1e15)
     layer = session.doc.layers[0].id

@@ -141,6 +141,11 @@ class Objective:
     style_weights: list[float] = field(default_factory=lambda: [1.0, 1.0, 1.0, 1.0, 1.0])  # relu1_1 .. relu5_1
     spectrum: str = "image"  # spectral: match the reference image, or a 1/f^beta "slope"
     beta: float = 2.0
+    style_scale: float = 1.0  # style: how big the reference's texture comes out (the reference is resized by this)
+    style_colour: float = 1.0  # style: how much colour counts beside texture; 0 matches brightness only
+    band_low: float = 0.0  # spectral: the coarsest and finest detail compared, as fractions of the
+    band_high: float = 1.0  # frequencies a picture holds (0 coarsest, 1 the finest a pixel can show)
+    spectrum_colour: bool = False  # spectral: compare red, green and blue each, not only brightness
     prompt: str = ""
     z_batch: int = 1  # text: latent samples per step
     novelty: float = 0.0  # text: push those samples apart

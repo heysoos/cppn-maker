@@ -46,9 +46,10 @@ describe("+ Goal: a source, then a method", () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it("the other goals are a fade at the edges and holding the network", () => {
+  it("the other goals are a vignette, a falloff of detail and holding the network", () => {
     const made = OTHER_GOALS.map((g) => g.make());
-    expect(made.map((o) => [o.kind, o.source])).toEqual([["image", "vignette"], ["anchor", "image"]]);
+    expect(made.map((o) => [o.kind, o.source])).toEqual([["image", "vignette"], ["spectral", "image"], ["anchor", "image"]]);
+    expect(made[1].spectrum).toBe("slope");
     expect(OTHER_GOALS.map((g) => goalName(g.make()))).toEqual(OTHER_GOALS.map((g) => g.label));
   });
 
