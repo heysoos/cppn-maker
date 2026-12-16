@@ -4,6 +4,9 @@ How a layer effect is written in CPPN Maker, so a new one looks and behaves like
 there. An effect is one folder; adding one should touch nothing else. `docs/ui-style.md` has the
 rules for the settings controls themselves.
 
+An effect runs here in a layer's pipeline: content, colour settings, the enabled effects in stack
+order, mask, opacity, blend.
+
 ## The folder
 
 ```
@@ -25,9 +28,9 @@ an effect is written in the frontend unless it needs a control of its own. The b
   Stylise), `help`, `params`, `training`, `local`, `picture` and, for soft and skip, a
   `training_note`.
 - `REACH`: how far a pixel reads from, in canvas units, as a function of the settings: `0` for a
-  local effect, `"inf"` for one that reads anywhere (Twirl, Mirror), or
+  local effect, `"inf"` for one that reads anywhere (Mirror), or
   `{"param": name, "factor": f, "plus": name}` (`factor` times that setting, plus the size of
-  another). The engine pads a region by the stack's total reach and crops afterwards.
+  another; Twirl's is `{"param": "radius", "factor": 2}`). The engine pads a region by the stack's total reach and crops afterwards.
 - `apply(rgba, p, soft=False)`: `rgba` is an (H, W, 4) float32 tensor of premultiplied colour, and
   the result is the same shape and also premultiplied. `p` holds resolved settings (below).
   Use torch operations that keep gradients, so training can go through it.
@@ -133,4 +136,3 @@ help bar. Gestures never go in the help.
 5. `docs/mcp.md` needs nothing new: `add_effect` and `set_effect` take any kind and any settings.
    Saved files with an unknown kind keep it and skip it with a warning; missing settings take their
    defaults.
-
