@@ -129,6 +129,19 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
     - Show two or three directions as mockups (icon style, how sections are set apart), then apply
       the chosen one tab by tab.
 
+12. **Loss chart pinned while scrolling Train** (asked 16 December; not asked before): as the
+    Train tab scrolls, the loss chart shrinks to a minimum height, then sticks under the pinned
+    Start/Stop bar. Scrolling back up grows it again.
+13. **Inputs section, and image inputs** (asked 16 December):
+    - The fold "What Randomise makes" (`InputsEditor.tsx`) gets a plain header (e.g. "Randomise
+      picks from").
+    - **+ Image** moves up beside **+ Input**, on its right, and image inputs get their own colour
+      so they read apart from formula inputs, in the chip row and the diagram.
+    - Checked: an image input today feeds only its brightness (one grey channel).
+    - Each image input gets a source: an imported image or a layer on the canvas (live, like the
+      mask sources in item 8), and a channel mode: grey, colour (R, G, B as three inputs), or
+      colour with alpha. Tests first; old saves load as grey image inputs. Mockup before building.
+
 ## 3. Decisions for the user
 
 - Thumbnails: in-app only (Open Recent, open dialog), no Explorer shell extension.
