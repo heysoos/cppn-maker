@@ -152,6 +152,9 @@ def main_gui() -> int:
     if sys.stdout is None or sys.stderr is None:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = open(log_path, "w", encoding="utf-8", buffering=1)
+    from .fileassoc import register_this_app
+
+    register_this_app()  # double-clicking a .cppn file opens it here
     try:
         run(project=sys.argv[1] if len(sys.argv) > 1 else None)
     except Exception as e:

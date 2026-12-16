@@ -89,6 +89,8 @@ On Windows, this makes a desktop shortcut to double-click:
 powershell -ExecutionPolicy Bypass -File scripts\make-shortcut.ps1 -Desktop
 ```
 
+Once the app has been started from the shortcut, double-clicking a `.cppn` file opens it.
+
 - **Layers**: CPPN, image, paint and fill (colour or gradient) layers with blend modes, opacity, masks and clipping.
 - **Network**: presets, seed, zoom, input formulas, layer widths and activations. Randomize, or lock what should stay.
 - **Train**: pull a layer toward an image, a style, or other layers marked as target, while keeping its original look.
