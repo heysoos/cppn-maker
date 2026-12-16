@@ -2159,13 +2159,24 @@ input[type="range"]::-moz-range-thumb {
 }
 
 /* Train: Start, Pause and Stop stay at the top of the tab while the settings scroll under them. */
-.run-bar {
+.run-top {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: var(--s-2) var(--s-3);
   background: var(--c-bench);
   border-bottom: 1px solid var(--c-line-soft);
+}
+
+.run-bar {
+  padding: var(--s-2) var(--s-3);
+}
+
+.run-chart {
+  padding: 0 var(--s-3) var(--s-2);
+}
+
+.run-chart .loss-chart {
+  margin-top: 0;
 }
 
 .menu-list button:disabled {

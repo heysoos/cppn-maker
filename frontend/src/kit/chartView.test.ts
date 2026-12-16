@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { panView, shownSteps, wheelZooms, zoomView } from "./chartView";
+import { panView, shownSteps, wheelZooms, zoomView, CHART_FULL, CHART_LEAST, pinnedHeight } from "./chartView";
 
 describe("shownSteps", () => {
   it("shows the whole run without a view, and follows a growing run when the view reaches its end", () => {
@@ -44,5 +44,15 @@ describe("wheelZooms", () => {
     expect(wheelZooms({ ctrlKey: false, metaKey: false })).toBe(false);
     expect(wheelZooms({ ctrlKey: true, metaKey: false })).toBe(true);
     expect(wheelZooms({ ctrlKey: false, metaKey: true })).toBe(true);
+  });
+});
+
+describe("the loss chart as the Train tab scrolls", () => {
+  it("shrinks by as much as the panel scrolled, down to its smallest, and grows back", () => {
+    expect(pinnedHeight(0)).toBe(CHART_FULL);
+    expect(pinnedHeight(40)).toBe(CHART_FULL - 40);
+    expect(pinnedHeight(10_000)).toBe(CHART_LEAST);
+    expect(pinnedHeight(-20)).toBe(CHART_FULL); // overscroll at the top
+    expect(CHART_LEAST).toBeLessThan(CHART_FULL);
   });
 });

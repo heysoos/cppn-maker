@@ -41,3 +41,13 @@ export function panView(view: ChartView, first: number, last: number, steps: num
 export function wheelZooms(e: { ctrlKey: boolean; metaKey: boolean }): boolean {
   return e.ctrlKey || e.metaKey;
 }
+
+/** The loss chart's height in CSS pixels at the top of the Train tab, and the least it shrinks to. */
+export const CHART_FULL = 176;
+export const CHART_LEAST = 64;
+
+/** How tall the loss chart is once the Train tab has scrolled `scrolled` pixels: it gives up the
+ * height scrolled away until it reaches CHART_LEAST, then stays pinned at that. */
+export function pinnedHeight(scrolled: number): number {
+  return Math.round(Math.min(CHART_FULL, Math.max(CHART_LEAST, CHART_FULL - Math.max(0, scrolled))));
+}

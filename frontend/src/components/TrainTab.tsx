@@ -1,12 +1,12 @@
 // Training a CPPN layer: what to aim for, how fast to learn, and a live view of the losses.
 // Settings are ordinary document edits; the engine re-reads them every few milliseconds, so
 // everything here can be changed while a run is going.
-import type { PointerEvent as RPointerEvent, ReactNode } from "react";
+import type { PointerEvent as RPointerEvent, ReactNode, RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainEvent, type TrainSpec } from "../protocol";
 import { EVENT_KINDS, eventMarks, markHelp, type EventMark } from "../kit/events";
-import { panView, shownSteps, wheelZooms, zoomView, type ChartView } from "../kit/chartView";
+import { CHART_FULL, panView, pinnedHeight, shownSteps, wheelZooms, zoomView, type ChartView } from "../kit/chartView";
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
@@ -81,7 +81,7 @@ function short(step: number): string {
  * Ctrl+wheel zooms into the steps around the pointer, dragging moves along the run, and a middle- or
  * right-click shows the whole run again. Zoomed at the end, the chart follows a run going on.
  */
-function LossChart({ history, objectives, events }: { history: HistoryRow[]; objectives: Objective[]; events: TrainEvent[] }) {
+function LossChart({ history, objectives, events, height }: { history: HistoryRow[]; objectives: Objective[]; events: TrainEvent[]; height: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const theme = useApp((s) => s.theme);
   const [hover, setHover] = useState<number | null>(null); // x in CSS pixels
@@ -310,7 +310,7 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
       }
       setReadout(best);
     } else setReadout(null);
-  }, [history, objectives, theme, hover, pointed, x0, x1]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [history, objectives, theme, hover, pointed, x0, x1, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomed = view !== null && drawn;
   return (
@@ -318,6 +318,7 @@ function LossChart({ history, objectives, events }: { history: HistoryRow[]; obj
       <canvas
         ref={ref}
         className="loss-chart"
+        style={{ height }}
         data-zoomed={zoomed || undefined}
         data-dragging={drag.current ? true : undefined}
         onPointerDown={(e) => {
@@ -996,8 +997,12 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   };
   const patches = usePatches(layer.id, patchKey, spec.sampling === "patches", state === "running");
   const ready = spec.objectives.some((o) => o.enabled && o.weight > 0);
+  // the run bar and the loss chart stay at the top; the chart shrinks as the tab scrolls
+  const topRef = useRef<HTMLDivElement>(null);
+  const scrolled = useScrolled(topRef);
   return (
     <>
+      <div ref={topRef} className="run-top">
       <div className="row run-row run-bar">
         {state === "running" ? (
           <Button kind="primary" onClick={() => run("pause")}>
@@ -1035,6 +1040,12 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
           )}
         </span>
       </div>
+        <div className="run-chart">
+          <LossChart history={history} objectives={spec.objectives} events={events} height={pinnedHeight(scrolled)} />
+        </div>
+      </div>
+      {/* what the chart gave up, kept in the page so its length (and the scroll) stays put */}
+      <div className="run-spacer" style={{ height: CHART_FULL - pinnedHeight(scrolled) }} aria-hidden />
       <Section title="Run" help="Each run is one undo step. Everything below can be changed while it runs.">
         {status?.message && <p className="caption run-message">{status.message}</p>}
         {state === "stopped" && status?.fitsResolution && spec.resolution > status.fitsResolution && (
@@ -1052,7 +1063,6 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
           </div>
         )}
         {other && <p className="caption">Another layer is training. Starting here stops that run.</p>}
-        <LossChart history={history} objectives={spec.objectives} events={events} />
         <div className="legend">
           <span>
             <span className="series-dot" style={{ background: "var(--c-ink)" }} />
@@ -1290,6 +1300,22 @@ function SamplingView({ layer, spec, src, boxes, hot, draw }: { layer: CPPNLayer
       {patchy ? <p className="caption">{spec.whole_canvas === false ? "Every step looks only at the patches drawn here." : `Every step looks at the whole canvas at ${g.w} × ${g.h} pixels, and at the patches drawn here.`}</p> : samples && <p className="caption">{samplingHint(samples, every, masked)}</p>}
     </div>
   );
+}
+
+/** How far the scrolling panel around `ref` has scrolled, in CSS pixels. */
+function useScrolled(ref: RefObject<HTMLElement | null>): number {
+  const [top, setTop] = useState(0);
+  useEffect(() => {
+    let box = ref.current?.parentElement ?? null;
+    while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+    if (!box) return;
+    const scroller = box;
+    const read = () => setTop(scroller.scrollTop);
+    read();
+    scroller.addEventListener("scroll", read, { passive: true });
+    return () => scroller.removeEventListener("scroll", read);
+  }, [ref]);
+  return top;
 }
 
 const KEPT_NONE: { history: HistoryRow[]; events: TrainEvent[] } = { history: [], events: [] };
