@@ -554,6 +554,28 @@ class Session:
             raise CommandError(str(e)) from e
         return (rgba.clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()
 
+    def objective_chart(self, layer_id: str, objective_id: str, long_side: int = 128) -> dict:
+        """What a goal's chart draws: the layer as it is now beside what the goal aims at (see
+        Trainer.chart). Asked of a trainer kept for charts, so their targets are worked out once;
+        it borrows the running trainer's feature network rather than load a second."""
+        layer = self._layer_by_id(layer_id)
+        objectives = layer.train.objectives if isinstance(layer, CPPNLayer) and layer.train else []
+        o = next((o for o in objectives if o.id == objective_id), None)
+        if o is None:
+            raise CommandError("this layer has no such goal")
+        canvas = self.doc.canvas
+        scale = max(16, min(int(long_side), 256)) / max(canvas.width_px, canvas.height_px)
+        width, height = max(8, round(canvas.width_px * scale)), max(8, round(canvas.height_px * scale))
+        charts = getattr(self, "_charts", None)
+        if charts is None or charts.layer_id != layer_id:
+            charts = self._charts = Trainer(layer_id, self.ctx)
+        if charts._vgg is None and self.trainer is not None and self.trainer._vgg is not None:
+            charts._vgg = self.trainer._vgg
+        try:
+            return charts.chart(self.doc, layer, o, width, height)
+        except ValueError as e:  # nothing to aim at, a layer that is gone, no anchor yet
+            raise CommandError(str(e)) from e
+
     def training_samples(self, layer_id: str, most: int = 2000) -> dict:
         """Where a training step looks, as fractions of the canvas from its top-left: the box its
         grid covers (Area fits it to the targets), the grid's size, how many pixels or points a

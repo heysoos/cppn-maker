@@ -689,6 +689,15 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
             return JSONResponse({"message": str(e)}, status_code=404)
         return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/layers/{layer_id}/chart/{objective_id}")
+    async def objective_chart(layer_id: str, objective_id: str, size: int = 128):
+        """The data a goal's chart draws: the layer beside what the goal aims at."""
+        try:
+            data = await asyncio.wrap_future(worker.submit(lambda: session.objective_chart(layer_id, objective_id, size), priority=FAST))
+        except CommandError as e:
+            return JSONResponse({"message": str(e)}, status_code=404)
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/layers/{layer_id}/samples")
     async def training_samples(layer_id: str, most: int = 2000):
         """Where a training step looks: the grid, Area's box, Scatter's points."""

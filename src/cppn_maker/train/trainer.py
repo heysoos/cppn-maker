@@ -297,6 +297,59 @@ class Trainer:
         colours = torch.where(target[..., 3:4] > 0, target[..., :3], torch.full_like(target[..., :3], 0.5))
         return torch.cat([colours, target[..., 4:5]], dim=-1)
 
+    def chart(self, doc: Document, layer: CPPNLayer, o: Objective, width: int, height: int) -> dict:
+        """What a goal's chart in the Train tab draws, the layer as it is now beside what the goal
+        aims at, at this size. "histogram" (a picture goal: shares of its pixels by brightness, one
+        colour or opacity), "profile" (a vignette: the mean from the middle out to the corners),
+        "spectrum" (log power by detail size, coarse to fine), "style" (palettes, and how far the
+        texture is at each size from 0 the same to 1 far) or "layers" (a weight anchor: how far
+        each layer's weights have moved, 0 not at all). Uses this trainer's own slice and targets,
+        so call it on a trainer that is not running."""
+        if o.kind == "anchor":
+            original = self.ctx.nets.anchor(layer)
+            if original is None:
+                raise ValueError("the anchor is taken when training starts")
+            names, values = weight_changes(self.ctx.nets.get(layer), original)
+            return {"type": "layers", "names": names, "values": values}
+        if o.kind not in ("image", "spectral", "style"):
+            raise ValueError(f"a {o.kind} goal has no chart")
+        canvas, device = doc.canvas, self.ctx.device
+        region = canvas_region(canvas, width, height)
+        flat = to_layer_space(region_grid(region, device), layer.transform).reshape(-1, 2)
+        self._slice = {"doc": doc, "layer": layer, "region": region, "crop": None, "flat": flat, "aspect": canvas.width_px / canvas.height_px, "px": pixel_size(region) / layer.transform.scale, "keys": {}}
+        with torch.no_grad():
+            z = torch.tensor(layer.z, dtype=torch.float32, device=device)
+            made = to_rgba(self.ctx.nets.get(layer)(build_inputs(layer.net, flat, self.ctx, self._slice["aspect"], self._slice["px"]), z), layer.net).reshape(height, width, 4)
+            if o.kind == "spectral":
+                target = self._target(o, width, height)
+                if target.dim() == 2:  # in colour: their brightness's shape is what the chart shows
+                    target = target.mean(0)
+                    target = target - target.mean()
+                return {"type": "spectrum", "target": _floats(target), "layer": _floats(L.radial_spectrum(made[..., :3], target.shape[-1] + 1)), "band": [o.band_low, o.band_high]}
+            if o.kind == "style":
+                image = self._source_image(o, width, height)
+                gaps = None
+                if L.vgg_weights_present():
+                    grams = self._target(o, width, height)
+                    gaps = style_gaps([L.gram(f) for f in self._vgg(L.with_colour(made[..., :3], o.style_colour))], grams)
+                return {"type": "style", "target": palette(image[..., :3], image[..., 3] > COVERED), "layer": palette(made[..., :3]), "gaps": gaps}
+            target = self._target(o, width, height)
+            chosen = [c for c in (o.channels or "rgba") if c != "a" or layer.net.output == "rgba"]
+            colours = [i for i, c in enumerate("rgb") if c in chosen]
+            if o.source == "vignette":
+                of = "opacity" if "a" in chosen else "brightness"
+                mine = made[..., 3] if of == "opacity" else made[..., colours].mean(-1) if colours else L.luma(made[..., :3])
+                return {"type": "profile", "of": of, "target": radial_profile(target[..., 4]), "layer": radial_profile(mine), "edge": 1 / math.sqrt(2)}
+            inside = target[..., 3] > COVERED
+            if not colours:
+                where = inside if o.outside == "free" else torch.ones_like(inside)
+                return {"type": "histogram", "of": "opacity", "target": histogram(target[..., 4], where), "layer": histogram(made[..., 3], where)}
+            if len(colours) == 1:
+                i = colours[0]
+                return {"type": "histogram", "of": ("red", "green", "blue")[i], "target": histogram(target[..., i], inside), "layer": histogram(made[..., i], inside)}
+            bright = (lambda t: L.luma(t[..., :3])) if len(colours) == 3 else (lambda t: t[..., colours].mean(-1))
+            return {"type": "histogram", "of": "brightness", "target": histogram(bright(target), inside), "layer": histogram(bright(made), inside)}
+
     def samples(self, doc: Document, layer: CPPNLayer, n: int) -> dict:
         """Where one training step of `layer` looks, chosen as run() chooses: "grid" (the even grid
         over the canvas), "area" (that grid fitted to what the picture goals cover) or "scatter"
@@ -734,6 +787,77 @@ class Trainer:
             "message": self.message,
             "fitsResolution": self.fits,
         }
+
+
+CHART_BINS = 32  # a histogram's bars
+PROFILE_BINS = 24  # steps from the middle of the canvas out to its corners
+PALETTE = 6  # colours in a palette
+
+
+def _floats(t: torch.Tensor) -> list[float]:
+    return [round(v, 4) if math.isfinite(v) else 0.0 for v in t.detach().float().cpu().tolist()]
+
+
+def histogram(values: torch.Tensor, where: torch.Tensor | None = None) -> list[float]:
+    """Shares of `values` (0 to 1) in each of CHART_BINS bars from 0 to 1, counting only `where`."""
+    v = values.flatten() if where is None else values[where]
+    if v.numel() == 0:
+        return [0.0] * CHART_BINS
+    counts = torch.bincount((v.clamp(0, 1) * CHART_BINS).long().clamp(max=CHART_BINS - 1), minlength=CHART_BINS).float()
+    return _floats(counts / counts.sum())
+
+
+def radial_profile(values: torch.Tensor) -> list[float]:
+    """(H, W) averaged by distance from the middle, measured as the vignette measures it (1 at the
+    middle of each edge), in PROFILE_BINS steps out to the corners."""
+    h, w = values.shape
+    y = (torch.arange(h, dtype=torch.float32, device=values.device) + 0.5) / h * 2 - 1
+    x = (torch.arange(w, dtype=torch.float32, device=values.device) + 0.5) / w * 2 - 1
+    r = torch.sqrt(x[None, :] ** 2 + y[:, None] ** 2) / math.sqrt(2)
+    idx = (r * PROFILE_BINS).long().clamp(max=PROFILE_BINS - 1).flatten()
+    sums = torch.zeros(PROFILE_BINS, device=values.device).scatter_add(0, idx, values.flatten().float())
+    counts = torch.zeros(PROFILE_BINS, device=values.device).scatter_add(0, idx, torch.ones_like(sums[idx]))
+    out, last = [], 0.0
+    for s, c in zip(sums.tolist(), counts.tolist()):
+        last = s / c if c else last  # a step no pixel falls in keeps the one before
+        out.append(round(last, 4))
+    return out
+
+
+def palette(rgb: torch.Tensor, where: torch.Tensor | None = None) -> list[str]:
+    """PALETTE colours, darkest to lightest: the pixels sorted by brightness, in equal shares, each
+    share's mean colour as "#rrggbb"."""
+    px = rgb.reshape(-1, 3) if where is None else rgb[where]
+    if px.shape[0] == 0:
+        return ["#808080"] * PALETTE
+    px = px[torch.argsort(L.luma(px))]
+    return ["#%02x%02x%02x" % tuple(round(float(c) * 255) for c in part.mean(0).clamp(0, 1)) for part in torch.tensor_split(px, PALETTE)]
+
+
+def style_gaps(grams: list[torch.Tensor], target_grams: list[torch.Tensor]) -> list[float]:
+    """How far the texture is from the target's at each size, as the style loss measures it
+    (relative to the target's own size), as a share: 0 the same, toward 1 far."""
+    out = []
+    for g, t in zip(grams, target_grams):
+        d = float(((g - t) ** 2).sum() / (t**2).sum().clamp_min(1e-12))
+        out.append(round(d / (1 + d), 4))
+    return out
+
+
+def weight_changes(net, original: dict[str, torch.Tensor]) -> tuple[list[str], list[float]]:
+    """Each of the network's layers, input to output, and how far its weights have moved from
+    `original` relative to their size, as a share: 0 not at all, toward 1 far."""
+    moved: dict[str, list[float]] = {}
+    for name, p in net.named_parameters():
+        o = original[name].to(p.device)
+        acc = moved.setdefault(name.rsplit(".", 1)[0], [0.0, 0.0])
+        acc[0] += float(((p.detach() - o) ** 2).sum())
+        acc[1] += float((o**2).sum())
+    shares = []
+    for d, size in moved.values():
+        r = math.sqrt(d / max(size, 1e-12))
+        shares.append(round(r / (1 + r), 4))
+    return list(moved), shares
 
 
 def point_bytes(spec) -> int:
