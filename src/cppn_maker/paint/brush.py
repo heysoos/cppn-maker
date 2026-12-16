@@ -1,8 +1,10 @@
 """Brush strokes on rasters: a layer's mask, or the pixels of an image (paint) layer.
 
-A stroke is a polyline in the raster's pixel coordinates. Its coverage is 1 along the line and
-falls to 0 at `radius`; `feather` (0 to 1) is how much of the radius that falloff takes. Within one
-stroke coverage does not build up where the line crosses itself; `opacity` scales the whole stroke.
+A stroke is a polyline in the raster's pixel coordinates. With a `tip` it is dabs of that tip
+stamped along the line (see tips.py), `flow` per dab. Without one it is the original line brush,
+kept for commands that name no tip: coverage is 1 along the line and falls to 0 at `radius`;
+`feather` (0 to 1) is how much of the radius that falloff takes. Either way `opacity` caps the
+whole stroke.
 """
 
 from __future__ import annotations
@@ -11,6 +13,8 @@ import math
 
 import numpy as np
 import torch
+
+from cppn_maker.paint import tips
 
 PAINT_LONG_SIDE = 2048  # long side, in pixels, of the rasters the app makes for painting
 MAX_POINTS = 4000
@@ -52,27 +56,36 @@ def stroke_window(height: int, width: int, points, radius: float) -> tuple[int, 
     return (x0, y0, x1, y1) if x1 > x0 and y1 > y0 else None
 
 
-def paint_grey(grey: np.ndarray, points, radius: float, feather: float, opacity: float, value: float, device="cpu") -> np.ndarray:
+def _coverage(shape: tuple[int, int], points, radius: float, feather: float, device, tip, flow: float, seed: int):
+    """The stroke's window on the raster and its coverage there, or None when it misses the raster."""
+    if tip is None:
+        window = stroke_window(*shape, points, radius)
+        return (window, stroke_coverage(*shape, points, radius, feather, device, window).cpu().numpy()) if window else None
+    window = tips.stroke_window(*shape, points, radius, tip)
+    return (window, tips.stamp_coverage(*shape, points, radius, tip, flow, seed, device, window).cpu().numpy()) if window else None
+
+
+def paint_grey(grey: np.ndarray, points, radius: float, feather: float, opacity: float, value: float, device="cpu", tip=None, flow: float = 1.0, seed: int = 0) -> np.ndarray:
     """A copy of an (H, W) uint8 raster with the stroke painted toward `value` (0 to 1)."""
     out = grey.copy()
-    window = stroke_window(*grey.shape, points, radius)
-    if window is None:
+    hit = _coverage(grey.shape, points, radius, feather, device, tip, flow, seed)
+    if hit is None:
         return out
-    x0, y0, x1, y1 = window
-    cov = stroke_coverage(*grey.shape, points, radius, feather, device, window).cpu().numpy() * opacity
+    (x0, y0, x1, y1), cov = hit
+    cov = cov * opacity
     part = out[y0:y1, x0:x1].astype(np.float32) / 255.0
     out[y0:y1, x0:x1] = np.round((part + (value - part) * cov) * 255.0).astype(np.uint8)
     return out
 
 
-def paint_rgba(rgba: np.ndarray, points, radius: float, feather: float, opacity: float, colour, erase: bool, device="cpu") -> np.ndarray:
+def paint_rgba(rgba: np.ndarray, points, radius: float, feather: float, opacity: float, colour, erase: bool, device="cpu", tip=None, flow: float = 1.0, seed: int = 0) -> np.ndarray:
     """A copy of an (H, W, 4) uint8 straight-alpha raster with the stroke painted in, or erased from it."""
     out = rgba.copy()
-    window = stroke_window(*rgba.shape[:2], points, radius)
-    if window is None:
+    hit = _coverage(rgba.shape[:2], points, radius, feather, device, tip, flow, seed)
+    if hit is None:
         return out
-    x0, y0, x1, y1 = window
-    a = (stroke_coverage(*rgba.shape[:2], points, radius, feather, device, window).cpu().numpy() * opacity)[..., None]
+    (x0, y0, x1, y1), cov = hit
+    a = (cov * opacity)[..., None]
     part = out[y0:y1, x0:x1].astype(np.float32) / 255.0
     rgb, alpha = part[..., :3], part[..., 3:4]
     if erase:

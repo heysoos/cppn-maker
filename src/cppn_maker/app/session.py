@@ -54,7 +54,7 @@ from . import events
 from .presets import PresetStore
 from ..project.file import load_project, save_project
 from ..net.coords import canvas_region, compose, inverse, pixel_size, region_grid, to_layer_space
-from ..paint import brush
+from ..paint import brush, tips
 from ..render.layer import RenderContext, build_inputs, render_layer, render_mask, to_rgba
 
 UNDO_DEPTH = 200
@@ -810,16 +810,34 @@ class Session:
             raise CommandError("a brush stroke needs points and a size")
         opacity, erase = min(1.0, max(0.0, opacity)), bool(cmd.get("erase"))
         assets, aspect = self.ctx.assets, doc.canvas.width_px / doc.canvas.height_px
+        tip, flow, seed = None, 1.0, 0
+        if cmd.get("tip") is not None:  # stamped dabs of a tip; without one, the original line brush
+            try:
+                tip = tips.tip_from_json(cmd["tip"])
+                flow, seed = float(cmd.get("flow", 1.0)), int(cmd.get("seed", 0))
+            except (TypeError, ValueError) as error:
+                raise CommandError(f"a brush tip: {error}") from None
+            if not math.isfinite(flow):
+                raise CommandError("a brush stroke's flow is a number from 0 to 1")
+            flow = min(1.0, max(0.0, flow))
+        # the tip's angle is on the canvas; a point a little way along it finds the angle on the raster
+        turn = math.radians(tip.angle) if tip else 0.0
+        ahead = points[:1] + 1e-3 * torch.tensor([[math.cos(turn), math.sin(turn)]], dtype=torch.float32)
 
         def to_pixels(xy: torch.Tensor, asset: str, *transforms) -> tuple[list, float]:
             """Stroke points and radius in the pixels of `asset`, which sits under these transforms."""
+            nonlocal tip
+            xy = torch.cat([xy, ahead])
             scale = 1.0
             for t in transforms:
                 xy, scale = to_layer_space(xy, t), scale * t.scale
             w, h = assets.size(asset)
             hx, hy = image_extent(w, h, aspect)
-            px = torch.stack([(xy[:, 0] + hx) / (2 * hx) * w, (xy[:, 1] + hy) / (2 * hy) * h], dim=1)
-            return px.tolist(), size / 2 / scale * h / (2 * hy)
+            px = torch.stack([(xy[:, 0] + hx) / (2 * hx) * w, (xy[:, 1] + hy) / (2 * hy) * h], dim=1).tolist()
+            if tip is not None:
+                (ax, ay), (bx, by) = px[0], px[-1]
+                tip = dataclasses.replace(tip, angle=math.degrees(math.atan2(by - ay, bx - ax)))
+            return px[:-1], size / 2 / scale * h / (2 * hy)
 
         if cmd.get("on") == "layer":
             if not isinstance(layer, ImageLayer):
@@ -842,7 +860,7 @@ class Session:
                 layer.asset = assets.add_array(rgba)
                 pixels, radius = to_pixels(points, layer.asset, layer.transform)
             colour = parse_hex(cmd.get("colour") or "#ffffff")
-            layer.asset = assets.add_array(brush.paint_rgba(rgba, pixels, radius, feather, opacity, colour, erase, self.device))
+            layer.asset = assets.add_array(brush.paint_rgba(rgba, pixels, radius, feather, opacity, colour, erase, self.device, tip, flow, seed))
             return ("Erase" if erase else "Paint"), None, {}
 
         mask = layer.mask
@@ -872,7 +890,7 @@ class Session:
             grey = assets.image(mask.asset)[..., 0]
             if grey.dtype != np.uint8:
                 grey = (grey.astype(np.float32) / np.iinfo(grey.dtype).max * 255.0).round().astype(np.uint8)
-        mask.asset = assets.add_array(brush.paint_grey(grey, pixels, radius, feather, opacity, 0.0 if erase else 1.0, self.device))
+        mask.asset = assets.add_array(brush.paint_grey(grey, pixels, radius, feather, opacity, 0.0 if erase else 1.0, self.device, tip, flow, seed))
         return "Paint mask", None, {}
 
     def _op_add_cppn(self, doc, cmd):
