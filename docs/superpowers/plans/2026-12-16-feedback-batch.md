@@ -212,3 +212,7 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
     - Pixels: per-channel histograms and an error map.
     - Vignette: the radial profile. Weight anchor: the weight spread then and now, drift per layer.
     - The engine sends the curves with the loss history (small: tens of numbers per goal).
+
+24. **The pinned loss chart's labels and markers shrink with it** (asked 16 December): when
+    the chart shrinks, the y labels overlap; show fewer, smaller ones so they never overlap,
+    and shrink the markers to stay clear. The x axis stays as it is.
