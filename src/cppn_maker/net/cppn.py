@@ -10,6 +10,9 @@ tanh + Fourier features: "classic" sends inputs through proj, then amp * cos/sin
        then inp. The other modes are Tancik et al.'s: one set of waves B, then
        inp(cat[cos(2 pi B v), sin(2 pi B v)]), with fourier_scale in cycles across SPAN.
 sine:  SIREN over cat[inputs, z_scale * z], sigmoid output
+mfn:   a multiplicative filter network (Fathony et al. 2021, FourierNet) over v = cat[inputs, z_scale * z]:
+       h = g_0(v); h = (hidden_i(h)) * g_i(v) ...; out = sigmoid(readout(h)), g_i(v) = sin(filter_i(v)).
+       Each product adds and subtracts the filters' frequencies, so detail grows with depth.
 
 All initial values are drawn on the CPU from torch.Generator(spec.seed) in a fixed order, so a
 seed gives the same image on any device.
@@ -40,6 +43,7 @@ WAVES_GAIN = 2.5  # inp's bound times sqrt(fourier_dim): first-layer sums of abo
 GABOR_OMEGA = 4.0  # WIRE's real form, cos(omega u) exp(-(s u)^2)
 GABOR_S = 1.0
 FINER_OMEGA = 1.0  # FINER, sin(omega (|u| + 1) u): faster waves the further from 0
+MFN_CONTRAST = 1.5  # a multiplicative filter network's readout: about 1.5 before the sigmoid
 
 
 def _gauss(u: torch.Tensor) -> torch.Tensor:
@@ -113,7 +117,8 @@ class CPPNNet(nn.Module):
         super().__init__()
         self.spec = spec  # read at forward time for z_scale and activations; NetRegistry keeps it current
         self.sine = spec.activation == "sine"
-        self.fourier = spec.fourier and not self.sine
+        self.mfn = spec.activation == "mfn"
+        self.fourier = spec.fourier and not self.sine and not self.mfn
         self.classic = spec.fourier_mode == "classic"
         self.first_omega0 = spec.first_omega0
         self.hidden_omega0 = spec.hidden_omega0
@@ -121,6 +126,8 @@ class CPPNNet(nn.Module):
 
         if self.sine:
             self.first = nn.Linear(n_in + spec.z_dim, w[0])
+        elif self.mfn:
+            self.filters = nn.ModuleList(nn.Linear(n_in + spec.z_dim, k) for k in w)
         else:
             if self.fourier and not self.classic:
                 p = spec.fourier_dim
@@ -139,7 +146,7 @@ class CPPNNet(nn.Module):
                 self.inp = nn.Linear(n_in, w[0], bias=False)
             self.zin = nn.Linear(spec.z_dim, w[0], bias=False)
         self.hidden = nn.ModuleList(nn.Linear(w[i], w[i + 1]) for i in range(len(w) - 1))
-        self.readout = nn.Linear(w[-1], c, bias=self.sine)
+        self.readout = nn.Linear(w[-1], c, bias=self.sine or self.mfn)
 
     def forward(self, inputs: torch.Tensor, z: torch.Tensor) -> torch.Tensor:
         """inputs (N, n_inputs), z (z_dim,) -> (N, out_channels) in (0, 1)."""
@@ -149,6 +156,12 @@ class CPPNNet(nn.Module):
             h = torch.sin(self.first_omega0 * self.first(h))
             for lin in self.hidden:
                 h = torch.sin(self.hidden_omega0 * lin(h))
+            return torch.sigmoid(self.readout(h))
+        if self.mfn:
+            v = torch.cat([inputs, zs.expand(inputs.shape[0], -1)], dim=1)
+            h = torch.sin(self.filters[0](v))
+            for lin, f in zip(self.hidden, self.filters[1:]):
+                h = lin(h) * torch.sin(f(v))
             return torch.sigmoid(self.readout(h))
 
         if self.fourier:
@@ -237,6 +250,24 @@ def _init(net: CPPNNet, spec: NetworkSpec) -> None:
         bound = 1.0 / math.sqrt(net.readout.in_features)  # PyTorch's default Linear init
         _uniform(net.readout.weight, bound, g)
         _uniform(net.readout.bias, bound, g)
+        return
+    if net.mfn:
+        # the filters' frequencies: up to first_omega0 / 2 radians per unit along each input (15
+        # reads as interference, not noise), shared out over the layers (their products add
+        # frequencies); phases anywhere round the circle
+        scale = 0.5 * spec.first_omega0 / math.sqrt(len(net.filters))
+        for f in net.filters:
+            _uniform(f.weight, scale, g)
+            _uniform(f.bias, math.pi, g)
+        # sizes kept from layer to layer (a sine filter halves the variance), so the picture has
+        # contrast at any depth; the readout reaches well into the sigmoid's curve
+        for lin in net.hidden:
+            bound = math.sqrt(6.0 / lin.in_features)
+            _uniform(lin.weight, bound, g)
+            _uniform(lin.bias, 1.0 / math.sqrt(lin.in_features), g)
+        bound = MFN_CONTRAST * math.sqrt(6.0 / net.readout.in_features)
+        _uniform(net.readout.weight, bound, g)
+        _uniform(net.readout.bias, 1.0 / math.sqrt(net.readout.in_features), g)
         return
 
     if net.fourier and not net.classic:

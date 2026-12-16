@@ -186,3 +186,52 @@ def test_a_network_is_trainable_whenever_it_was_built(device):
         for p in net.parameters():
             p.requires_grad_(True)  # raises on an inference tensor
     assert not any(v.is_inference() for v in reg.anchor(layer).values())
+
+
+def test_a_multiplicative_filter_network_multiplies_sine_filters_of_the_inputs():
+    """MFN (Fathony et al. 2021): z1 = g1(x); z(i+1) = (W_i z_i + b_i) * g(i+1)(x); out = W z + b."""
+    spec = NetworkSpec(widths=[16, 16, 8], z_dim=4, activation="mfn", first_omega0=12.0)
+    net = build_network(spec, "cpu")
+    assert len(net.filters) == 3 and len(net.hidden) == 2 and net.readout.bias is not None
+    x = torch.randn(10, 3, generator=torch.Generator().manual_seed(1))
+    z = torch.tensor([0.1, -0.2, 0.3, 0.4])
+    v = torch.cat([x, z.expand(10, 4)], dim=1)
+    g = [torch.sin(f.weight.new_tensor(1.0) * (v @ f.weight.T + f.bias)) for f in net.filters]
+    h = g[0]
+    for lin, gi in zip(net.hidden, g[1:]):
+        h = (h @ lin.weight.T + lin.bias) * gi
+    expected = torch.sigmoid(h @ net.readout.weight.T + net.readout.bias)
+    with torch.no_grad():
+        assert torch.allclose(net(x, z), expected, atol=1e-5)
+
+
+def test_a_multiplicative_filter_networks_frequencies_follow_first_omega0():
+    low = build_network(NetworkSpec(widths=[16, 16], activation="mfn", first_omega0=5.0), "cpu")
+    high = build_network(NetworkSpec(widths=[16, 16], activation="mfn", first_omega0=50.0), "cpu")
+    ratio = (high.filters[0].weight.abs().max() / low.filters[0].weight.abs().max()).item()
+    assert ratio == pytest.approx(10.0, rel=1e-4)
+    # the phases are spread round the circle whatever the frequency
+    assert high.filters[0].bias.abs().max() <= torch.pi
+
+
+def test_a_multiplicative_filter_network_is_seeded_and_trains(device):
+    spec = NetworkSpec(widths=[16, 16], z_dim=2, activation="mfn")
+    assert torch.equal(_run(spec, device), _run(spec, device))
+    net = build_network(spec, device)
+    x = torch.randn(64, n_inputs(spec), device=device)
+    net(x, torch.zeros(2, device=device)).mean().backward()
+    assert all(p.grad is not None for p in net.parameters())
+
+
+def test_a_new_sine_network_starts_at_first_omega0_15():
+    # coordinates span -2..2, twice SIREN's -1..1, so 15 here waves like SIREN's 30
+    assert NetworkSpec().first_omega0 == 15.0
+
+
+@pytest.mark.parametrize("widths", [[32, 32], [64, 64, 64, 64, 64]])
+def test_a_new_multiplicative_filter_network_has_contrast_at_any_depth(widths):
+    spec = NetworkSpec(widths=widths, activation="mfn")
+    net = build_network(spec, "cpu")
+    x = torch.rand(4096, n_inputs(spec), generator=torch.Generator().manual_seed(0)) * 4 - 2
+    with torch.no_grad():
+        assert net(x, torch.tensor(seeded_z(spec.seed, spec.z_dim))).std() > 0.15

@@ -155,3 +155,24 @@ def test_validate_rejects_values_that_would_crash_or_poison_a_render(mutate, wor
     mutate(doc)
     with pytest.raises(DocumentError, match=word):
         validate(doc)
+
+
+def test_validate_takes_the_mfn_activation_and_refuses_it_with_fourier():
+    doc = _doc()
+    doc.layers[0].net.activation = "mfn"
+    validate(doc)
+    doc.layers[0].net.fourier = True
+    with pytest.raises(DocumentError, match="fourier"):
+        validate(doc)
+    doc.layers[0].net.fourier = False
+    doc.layers[0].net.first_omega0 = 0.0
+    with pytest.raises(DocumentError, match="omega"):
+        validate(doc)
+
+
+def test_an_old_file_without_first_omega0_keeps_30():
+    import json
+
+    data = json.loads(doc_to_json(_doc()))
+    data["layers"][0]["net"].pop("first_omega0")
+    assert doc_from_json(json.dumps(data)).layers[0].net.first_omega0 == 30.0

@@ -30,6 +30,8 @@ def cost_units(spec: NetworkSpec) -> float:
     n_in, w = n_inputs(spec), spec.widths
     if spec.activation == "sine":
         first = (n_in + spec.z_dim) * w[0]
+    elif spec.activation == "mfn":
+        first = (n_in + spec.z_dim) * sum(w)
     elif spec.fourier:
         first = n_in * spec.fourier_dim + 2 * spec.fourier_dim * w[0] + spec.z_dim * w[0]
     else:

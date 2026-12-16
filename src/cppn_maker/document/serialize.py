@@ -30,7 +30,7 @@ from .model import (
 # 3: network inputs are expressions (`inputs`, `normalize_inputs`) instead of x/y/r switches and warps.
 SCHEMA_VERSION = 3
 
-ACTIVATIONS = ("tanh", "sine")
+ACTIVATIONS = ("tanh", "sine", "mfn")
 FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")  # as in net/cppn.py
 LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid", "gauss", "gabor", "finer")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
@@ -91,6 +91,7 @@ def _net(d: dict) -> NetworkSpec:
     d = dict(d)
     if "inputs" not in d:
         d["inputs"] = _legacy_inputs(d)
+    d.setdefault("first_omega0", 30.0)  # the default before it became 15
     return NetworkSpec(
         **{
             **d,
@@ -250,15 +251,15 @@ def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
         fail(f"activation must be one of {ACTIVATIONS}, got {spec.activation!r}")
     if spec.output not in OUTPUTS:
         fail(f"output must be one of {OUTPUTS}, got {spec.output!r}")
-    if spec.fourier and spec.activation == "sine":
-        fail("fourier features cannot be combined with the sine activation")
+    if spec.fourier and spec.activation in ("sine", "mfn"):
+        fail(f"fourier features cannot be combined with the {spec.activation} activation")
     if spec.fourier and (not isinstance(spec.fourier_dim, int) or spec.fourier_dim < 1):
         fail("fourier_dim must be a whole number of at least 1")
     if spec.fourier and (not _finite(spec.fourier_scale) or spec.fourier_scale <= 0):
         fail("fourier_scale must be a number greater than 0")
     if spec.fourier_mode not in FOURIER_MODES:
         fail(f"fourier_mode must be one of {FOURIER_MODES}, got {spec.fourier_mode!r}")
-    if spec.activation == "sine" and (
+    if spec.activation in ("sine", "mfn") and (
         not _finite(spec.first_omega0, spec.hidden_omega0) or spec.first_omega0 <= 0 or spec.hidden_omega0 <= 0
     ):
         fail("omega values must be numbers greater than 0")
