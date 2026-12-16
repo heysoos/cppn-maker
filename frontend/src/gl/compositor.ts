@@ -1,16 +1,17 @@
 // Composites cached layer rasters on the GPU. Nothing here talks to the engine: opacity, blend,
 // masks, order, colour adjustments and in-flight transforms are all resolved from what is cached.
 import { layerGroups } from "../targetView";
-import type { Affine, ColorAdjust, CurveChannel, Doc, Frame, Layer, Region } from "../protocol";
+import type { Affine, ColorAdjust, CurveChannel, Doc, EffectSpec, Frame, Layer, Region } from "../protocol";
 import { adjustActive, curveLut, curveOn, CURVE_LUT_SIZE } from "./curves";
 import { keepWhole, showWhole, type Cached, type View } from "../render/scheduler";
-import { layerLookup, maskLookup, toMat3 } from "./affine";
+import { invert, layerLookup, maskLookup, toMat3 } from "./affine";
+import { EffectRunner, planPasses } from "../effects/runner";
 import type { PendingStrokes } from "../render/strokes";
-import { BLEND_INDEX, hueMatrix, LAYER_FRAGMENT, PRESENT_FRAGMENT, VERTEX } from "./shaders";
+import { BLEND_INDEX, GRID_VERTEX, hueMatrix, LAYER_FRAGMENT, PRESENT_FRAGMENT, SOURCE_FRAGMENT, VERTEX } from "./shaders";
 
 /** The part of the document being drawn: its centre and half its width and height. */
 type Window = { cx: number; cy: number; halfX: number; halfY: number };
-type Raster = { tex: WebGLTexture; key: string; region: Region; toLocal: Affine; final: boolean; asset?: string; invert?: boolean };
+type Raster = { tex: WebGLTexture; key: string; region: Region; toLocal: Affine; final: boolean; asset?: string; invert?: boolean; width: number; height: number; serial: number };
 type Target = { fbo: WebGLFramebuffer; tex: WebGLTexture };
 type RGB = [number, number, number];
 export type Chrome = { well: RGB; checkA: RGB; checkB: RGB };
@@ -29,9 +30,10 @@ class Program {
   constructor(
     private readonly gl: WebGL2RenderingContext,
     fragment: string,
+    vertex = VERTEX,
   ) {
     this.program = gl.createProgram()!;
-    gl.attachShader(this.program, compile(gl, gl.VERTEX_SHADER, VERTEX));
+    gl.attachShader(this.program, compile(gl, gl.VERTEX_SHADER, vertex));
     gl.attachShader(this.program, compile(gl, gl.FRAGMENT_SHADER, fragment));
     gl.bindAttribLocation(this.program, 0, "aPos");
     gl.linkProgram(this.program);
@@ -61,6 +63,16 @@ export type LiveStroke = {
 export class Compositor {
   private readonly gl: WebGL2RenderingContext;
   private readonly layerProgram: Program;
+  private readonly sourceProgram: Program;
+  private readonly effects: EffectRunner;
+  private effectCatalogue: Record<string, EffectSpec> = {};
+  /** Each layer with effects: its picture after them, and what it was made from. */
+  private readonly effected = new Map<string, { key: string; tex: WebGLTexture }>();
+  /** Bumped whenever the live stroke's or the waiting strokes' pictures change. */
+  private strokeVersion = 0;
+  private serial = 0;
+  /** The view being composited: where the screen-space live stroke sits. */
+  private window: Window = { cx: 0, cy: 0, halfX: 1, halfY: 1 };
   private readonly presentProgram: Program;
   private readonly floatTargets: boolean;
   private readonly white: WebGLTexture;
@@ -93,6 +105,8 @@ export class Compositor {
     this.gl = gl;
     this.floatTargets = !!gl.getExtension("EXT_color_buffer_float");
     this.layerProgram = new Program(gl, LAYER_FRAGMENT);
+    this.sourceProgram = new Program(gl, SOURCE_FRAGMENT, GRID_VERTEX);
+    this.effects = new EffectRunner(gl);
     this.presentProgram = new Program(gl, PRESENT_FRAGMENT);
 
     const vao = gl.createVertexArray();
@@ -133,7 +147,8 @@ export class Compositor {
       this.gl.deleteTexture(old.tex);
     }
     const tex = this.texture(header.width, header.height, internal, format, this.gl.UNSIGNED_BYTE, pixels);
-    map.set(header.layer, { tex, key: header.key, region: header.region, toLocal: header.toLocal, final: header.final, asset: header.asset, invert: header.invert });
+    this.serial += 1;
+    map.set(header.layer, { tex, key: header.key, region: header.region, toLocal: header.toLocal, final: header.final, asset: header.asset, invert: header.invert, width: header.width, height: header.height, serial: this.serial });
   }
 
   /** A layer raster from the engine: RGBA8, straight alpha, before mask, opacity and adjustments. */
@@ -188,6 +203,7 @@ export class Compositor {
     }
     for (const id of [...this.wholeLayers.keys()]) if (!live.has(id)) this.forget(this.wholeLayers, id);
     for (const id of [...this.wholeMasks.keys()]) if (!live.get(id)?.mask) this.forget(this.wholeMasks, id);
+    for (const id of [...this.effected.keys()]) if (!live.has(id)) this.dropEffected(id);
     for (const [id, curves] of this.curveTex) {
       if (!live.has(id)) {
         this.gl.deleteTexture(curves.tex);
@@ -239,10 +255,23 @@ export class Compositor {
 
   // ----------------------------------------------------------------- drawing
 
-  private drawLayer(layer: Layer, raster: Raster, backdrop: WebGLTexture, clip: WebGLTexture | null = null, maskOnly = false, live = false): void {
-    const gl = this.gl;
-    const p = this.layerProgram;
+  /** The live stroke and waiting strokes that are drawn on `layer` (only on the live canvas). */
+  private strokesOn(layer: Layer, live: boolean): { stroke: LiveStroke | null; pending: PendingStrokes | null } {
     const stroke = live && this.stroke && this.stroke.layer === layer.id && this.strokeTex ? this.stroke : null;
+    const pending = live && this.pending && this.pending.layer === layer.id && this.pendingTex ? this.pending : null;
+    return { stroke, pending };
+  }
+
+  /** What `layerSource` and `adjust` read, for either program: the raster, strokes and colour settings. */
+  private bindSource(p: Program, layer: Layer, raster: Raster, live: boolean, lookup: Affine): void {
+    const gl = this.gl;
+    const { stroke, pending } = this.strokesOn(layer, live);
+    gl.uniform2f(p.loc("uCenter"), this.window.cx, this.window.cy);
+    gl.uniform2f(p.loc("uHalf"), this.window.halfX, this.window.halfY);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, raster.tex);
+    gl.uniform1i(p.loc("uLayer"), 1);
+    gl.uniformMatrix3fv(p.loc("uUvDoc"), false, toMat3(invert(lookup)));
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, stroke ? this.strokeTex : this.white);
     gl.uniform1i(p.loc("uStroke"), 4);
@@ -252,7 +281,6 @@ export class Compositor {
       gl.uniform1f(p.loc("uStrokeValue"), stroke.value);
       gl.uniform3fv(p.loc("uStrokeColour"), stroke.colour);
     }
-    const pending = live && this.pending && this.pending.layer === layer.id && this.pendingTex ? this.pending : null;
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D, pending ? this.pendingTex!.over : this.white);
     gl.activeTexture(gl.TEXTURE6);
@@ -261,33 +289,6 @@ export class Compositor {
     gl.uniform1i(p.loc("uPendCut"), 6);
     gl.uniform1i(p.loc("uPendMode"), pending ? (pending.kind === "mask" ? 1 : 2) : 0);
     if (pending) gl.uniform4f(p.loc("uPendView"), pending.window.cx, pending.window.cy, pending.window.halfX, pending.window.halfY);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, backdrop);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, raster.tex);
-    const mask = layer.mask ? this.masks.get(layer.id) : undefined;
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, mask ? mask.tex : this.white);
-
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, clip ?? this.white);
-
-    gl.uniform1i(p.loc("uBackdrop"), 0);
-    gl.uniform1i(p.loc("uLayer"), 1);
-    gl.uniform1i(p.loc("uMask"), 2);
-    gl.uniform1i(p.loc("uClip"), 3);
-    gl.uniform1i(p.loc("uHasClip"), clip ? 1 : 0);
-    gl.uniform1i(p.loc("uMaskOnly"), maskOnly ? 1 : 0);
-    gl.uniform1i(p.loc("uMaskOverlay"), live && this.overlay === layer.id ? 1 : 0);
-    gl.uniformMatrix3fv(p.loc("uLayerUv"), false, toMat3(layerLookup(layer, raster)));
-    gl.uniform1i(p.loc("uHasMask"), mask ? 1 : 0);
-    if (mask && layer.mask) {
-      const look = maskLookup(layer, mask);
-      gl.uniformMatrix3fv(p.loc("uMaskUv"), false, toMat3(look.uv));
-      gl.uniform1i(p.loc("uMaskInvert"), look.invert ? 1 : 0); // mask rasters arrive un-inverted
-    }
-    gl.uniform1f(p.loc("uOpacity"), layer.opacity);
-    gl.uniform1i(p.loc("uBlend"), BLEND_INDEX[layer.blend] ?? 0);
     const a = layer.adjust;
     const active = adjustActive(a);
     gl.uniform1i(p.loc("uAdjust"), active ? 1 : 0);
@@ -306,6 +307,96 @@ export class Compositor {
     gl.uniform1f(p.loc("uContrast"), a.contrast);
     gl.uniform1f(p.loc("uSaturation"), a.saturation);
     gl.uniformMatrix3fv(p.loc("uHue"), false, hueMatrix(a.hue));
+  }
+
+  /** The effects' catalogue from the engine: the GLSL of every effect's passes. */
+  setEffectCatalogue(catalogue: Record<string, EffectSpec>): void {
+    if (catalogue === this.effectCatalogue) return;
+    this.effectCatalogue = catalogue;
+    this.effects.setCatalogue(catalogue);
+    for (const id of [...this.effected.keys()]) this.dropEffected(id);
+  }
+
+  private dropEffected(id: string): void {
+    const old = this.effected.get(id);
+    if (old) this.effects.release(old.tex);
+    this.effected.delete(id);
+  }
+
+  /**
+   * A layer with effects: its pixels after colour settings and effects, premultiplied, on its
+   * raster's pixel grid. Made again only when something it is made from changes, so an idle
+   * frame costs nothing. Null for a layer without active effects.
+   */
+  private effectsFor(layer: Layer, raster: Raster, live: boolean, lookup: Affine): WebGLTexture | null {
+    if (!layer.effects_on || !planPasses(layer.effects, this.effectCatalogue).length) {
+      this.dropEffected(layer.id);
+      return null;
+    }
+    const { stroke, pending } = this.strokesOn(layer, live);
+    const onPixels = (stroke && stroke.mode !== 1) || (pending && pending.kind === "layer");
+    // strokes are looked up by document (and the live one by screen) position: then the placement counts too
+    const strokes = onPixels ? [this.strokeVersion, lookup, stroke && { ...this.window, mode: stroke.mode, opacity: stroke.opacity, colour: stroke.colour }] : null;
+    const key = JSON.stringify([raster.serial, layer.adjust, layer.effects, layer.effects_on, strokes]);
+    const cached = this.effected.get(layer.id);
+    if (cached?.key === key) return cached.tex;
+
+    const gl = this.gl;
+    const fbo = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
+    const { width, height } = raster;
+    const source = this.effects.target(width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, source.fbo);
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(this.sourceProgram.program);
+    this.bindSource(this.sourceProgram, layer, raster, live, lookup);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    const out = this.effects.run(source.tex, width, height, layer.effects, raster.region, raster.toLocal);
+    if (out !== source.tex) this.effects.release(source.tex);
+    this.dropEffected(layer.id);
+    this.effected.set(layer.id, { key, tex: out });
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    gl.useProgram(this.layerProgram.program);
+    return out;
+  }
+
+  private drawLayer(layer: Layer, raster: Raster, backdrop: WebGLTexture, clip: WebGLTexture | null = null, maskOnly = false, live = false): void {
+    const gl = this.gl;
+    const p = this.layerProgram;
+    const lookup = layerLookup(layer, raster);
+    const fx = maskOnly ? null : this.effectsFor(layer, raster, live, lookup);
+    this.bindSource(p, layer, raster, live, lookup);
+    if (fx) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, fx);
+    }
+    gl.uniform1i(p.loc("uFromEffects"), fx ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, backdrop);
+    const mask = layer.mask ? this.masks.get(layer.id) : undefined;
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, mask ? mask.tex : this.white);
+
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, clip ?? this.white);
+
+    gl.uniform1i(p.loc("uBackdrop"), 0);
+    gl.uniform1i(p.loc("uMask"), 2);
+    gl.uniform1i(p.loc("uClip"), 3);
+    gl.uniform1i(p.loc("uHasClip"), clip ? 1 : 0);
+    gl.uniform1i(p.loc("uMaskOnly"), maskOnly ? 1 : 0);
+    gl.uniform1i(p.loc("uMaskOverlay"), live && this.overlay === layer.id ? 1 : 0);
+    gl.uniformMatrix3fv(p.loc("uLayerUv"), false, toMat3(lookup));
+    gl.uniform1i(p.loc("uHasMask"), mask ? 1 : 0);
+    if (mask && layer.mask) {
+      const look = maskLookup(layer, mask);
+      gl.uniformMatrix3fv(p.loc("uMaskUv"), false, toMat3(look.uv));
+      gl.uniform1i(p.loc("uMaskInvert"), look.invert ? 1 : 0); // mask rasters arrive un-inverted
+    }
+    gl.uniform1f(p.loc("uOpacity"), layer.opacity);
+    gl.uniform1i(p.loc("uBlend"), BLEND_INDEX[layer.blend] ?? 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -342,12 +433,14 @@ export class Compositor {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.stroke.canvas);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       this.stroke.dirty = false;
+      this.strokeVersion += 1;
     }
     if (live && this.pending?.dirty) {
       const { over, cut, width: w, height: h } = this.pending;
       if (this.pendingTex) [this.pendingTex.over, this.pendingTex.cut].forEach((tex) => gl.deleteTexture(tex));
       this.pendingTex = { over: this.texture(w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, over), cut: this.texture(w, h, gl.R8, gl.RED, gl.UNSIGNED_BYTE, cut) };
       this.pending.dirty = false;
+      this.strokeVersion += 1;
     }
     this.ensureTargets(width, height);
     gl.viewport(0, 0, width, height);
@@ -356,10 +449,8 @@ export class Compositor {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    const p = this.layerProgram;
-    gl.useProgram(p.program);
-    gl.uniform2f(p.loc("uCenter"), view.cx, view.cy);
-    gl.uniform2f(p.loc("uHalf"), view.halfX, view.halfY);
+    this.window = view;
+    gl.useProgram(this.layerProgram.program);
     for (const { base, clipped } of layerGroups(doc.layers)) {
       const baseRaster = this.layers.get(base.id);
       const draw = (layer: Layer, clip: WebGLTexture | null) => {

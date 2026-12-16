@@ -45,14 +45,53 @@ export function wantedRegion(doc: Doc, view: View): Region | null {
   return { ...r, width: Math.max(1, Math.round((r.x1 - r.x0) * density)), height: Math.max(1, Math.round((r.y1 - r.y0) * density)) };
 }
 
-export function isFresh(cached: Cached | undefined, key: string, doc: Doc, view: View): boolean {
+/**
+ * `region` grown by `reach` (canvas units, the layer's scale included) on each side, for effects
+ * that read around each pixel: the twin of the engine's compositor.padded. The pixel size stays
+ * the region's, and a side stops at the canvas edge; an infinite reach grows out to the canvas
+ * edge. If the long side would pass `maxSide` pixels the resolution is lowered instead.
+ */
+export function paddedRegion(region: Region, reach: number, doc: Doc, maxSide = MAX_SIDE): Region {
+  if (!(reach > 0)) return region;
+  const dx = (region.x1 - region.x0) / region.width;
+  const dy = (region.y1 - region.y0) / region.height;
+  const c = canvasRect(doc);
+  const eps = 1e-6;
+  const room = (inside: number, step: number) => Math.max(0, Math.floor(inside / step + eps)); // whole pixels to the canvas edge
+  const avail = [room(region.x0 - c.x0, dx), room(region.y0 - c.y0, dy), room(c.x1 - region.x1, dx), room(c.y1 - region.y1, dy)];
+  const n = Number.isFinite(reach) ? Math.ceil((reach * 2) / Math.min(dx, dy) - eps) : null;
+  const [left, top, right, bottom] = avail.map((a) => (n === null ? a : Math.max(0, Math.min(n, a))));
+  const big = {
+    x0: region.x0 - left * dx,
+    y0: region.y0 - top * dy,
+    x1: region.x1 + right * dx,
+    y1: region.y1 + bottom * dy,
+    width: region.width + left + right,
+    height: region.height + top + bottom,
+  };
+  const longest = Math.max(big.width, big.height);
+  if (longest <= maxSide) return big;
+  const k = maxSide / longest;
+  return { ...big, width: Math.max(1, Math.round(big.width * k)), height: Math.max(1, Math.round(big.height * k)) };
+}
+
+/**
+ * Whether a cached raster still serves: same key, it holds what is on screen (and, for a layer
+ * whose effects read `reach` around each pixel, that much around it), and it is sharp enough.
+ */
+export function isFresh(cached: Cached | undefined, key: string, doc: Doc, view: View, reach = 0): boolean {
   if (!cached || cached.key !== key) return false;
   const vis = visibleCanvas(doc, view);
-  const want = wantedRegion(doc, view);
-  if (!vis || !want) return true; // nothing on screen: whatever we have will do
+  const wanted = wantedRegion(doc, view);
+  if (!vis || !wanted) return true; // nothing on screen: whatever we have will do
+  const want = paddedRegion(wanted, reach, doc);
+  // what the effects read from: the visible part grown by the reach (a share of the canvas's
+  // short side, which spans 2 units), as far as the request goes
+  const g = 2 * reach;
+  const read = reach > 0 ? intersect({ x0: vis.x0 - g, y0: vis.y0 - g, x1: vis.x1 + g, y1: vis.y1 + g }, want)! : vis;
   const eps = 1e-9;
   const r = cached.region;
-  const contains = r.x0 <= vis.x0 + eps && r.y0 <= vis.y0 + eps && r.x1 >= vis.x1 - eps && r.y1 >= vis.y1 - eps;
+  const contains = r.x0 <= read.x0 + eps && r.y0 <= read.y0 + eps && r.x1 >= read.x1 - eps && r.y1 >= read.y1 - eps;
   const have = r.width / (r.x1 - r.x0);
   const need = want.width / (want.x1 - want.x0);
   return contains && have >= need * MIN_DENSITY_RATIO;
@@ -99,6 +138,8 @@ export type PlanInput = {
   layers: Map<string, Cached>;
   masks: Map<string, Cached>;
   view: View;
+  /** Each layer's effect reach (canvas units, its scale included); none means 0. */
+  reach?: Record<string, number>;
 };
 
 /** Ids of the visible layers whose raster, or mask raster, needs to be rendered. */
@@ -108,7 +149,7 @@ export function plan(input: PlanInput): { layers: string[]; masks: string[] } {
   for (const layer of input.doc.layers) {
     if (!layer.visible) continue;
     const key = input.renderKeys[layer.id];
-    if (key && !isFresh(input.layers.get(layer.id), key, input.doc, input.view)) out.layers.push(layer.id);
+    if (key && !isFresh(input.layers.get(layer.id), key, input.doc, input.view, input.reach?.[layer.id] ?? 0)) out.layers.push(layer.id);
     const maskKey = input.maskKeys[layer.id];
     if (layer.mask && maskKey && !isFresh(input.masks.get(layer.id), maskKey, input.doc, input.view)) out.masks.push(layer.id);
   }

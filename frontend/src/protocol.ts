@@ -98,7 +98,8 @@ export type EffectSpec = {
   training_note: string;
   local: boolean;
   picture: "split" | "curve" | "handle";
-  reach: { param: string; factor: number } | Record<string, unknown>;
+  /** How far (canvas units) the effect reads from: 0 local, "inf" anywhere, else factor x a setting (+ |another|). */
+  reach: EffectReach;
   params: EffectParam[];
   /** The GLSL fragment shader of each pass, prelude included. */
   passes: string[];
@@ -106,6 +107,7 @@ export type EffectSpec = {
   icon: string;
   example: boolean;
 };
+export type EffectReach = 0 | "inf" | { param: string; factor: number; plus?: string };
 export type Effect = { id: string; kind: string; enabled: boolean; params: Record<string, number | string | boolean | number[]> };
 export type Objective = {
   id: string;

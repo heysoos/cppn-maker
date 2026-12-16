@@ -1,6 +1,6 @@
 // An effect's settings turned into shader uniforms: the twin of the engine's effects/base.py `resolve`.
 // Sizes become pixels, angles pixel-grid orientations, points (col, row) of the region's pixels.
-import type { EffectParam, EffectSpec, Region, Transform } from "../protocol";
+import type { Effect, EffectParam, EffectReach, EffectSpec, Layer, Region, Transform } from "../protocol";
 
 export type Uniforms = Record<string, number | number[]>;
 type Value = number | string | boolean | number[];
@@ -51,4 +51,36 @@ export function resolveParams(
     out[`p_${p.name}`] = r;
   }
   return out;
+}
+
+function reachOf(reach: EffectReach, params: Record<string, number>): number {
+  if (reach === 0) return 0;
+  if (reach === "inf") return Infinity;
+  let value = reach.factor * params[reach.param];
+  if (reach.plus) value += Math.abs(params[reach.plus]);
+  return value;
+}
+
+/**
+ * How far (canvas units) a stack of effects reads from, summed over the enabled, known ones;
+ * Infinity if any reads anywhere. The twin of the engine's registry.stack_reach.
+ */
+export function stackReach(effects: Effect[], catalogue: Record<string, EffectSpec>): number {
+  let total = 0;
+  for (const e of effects) {
+    const spec = catalogue[e.kind];
+    if (!e.enabled || !spec) continue;
+    const params: Record<string, number> = {};
+    for (const p of spec.params) {
+      const v = e.params[p.name] ?? p.default;
+      params[p.name] = p.kind === "amount" ? clampAmount(p, Number(v)) : Number(v);
+    }
+    total += reachOf(spec.reach, params);
+  }
+  return Number.isNaN(total) ? Infinity : total;
+}
+
+/** How far (canvas units) a layer's active effects read from, its scale included: what its renders are padded by. */
+export function layerReach(layer: Layer, catalogue: Record<string, EffectSpec>): number {
+  return layer.effects_on ? stackReach(layer.effects, catalogue) * layer.transform.scale : 0;
 }

@@ -7,7 +7,8 @@ import { Compositor, type Chrome } from "../gl/compositor";
 import { describe as describeTarget, isTextEntry } from "../input/keys";
 import { onFrame, onMessage, send } from "../net/socket";
 import type { Command, Doc, Frame, Layer, Region } from "../protocol";
-import { fitView, plan, RequestLedger, wantedRegion, type View } from "../render/scheduler";
+import { fitView, paddedRegion, plan, RequestLedger, wantedRegion, type View } from "../render/scheduler";
+import { layerReach } from "../effects/space";
 import { PendingStrokes } from "../render/strokes";
 import { placeGroup, type GroupMove } from "../multi";
 import { contentExtent, cursorFor, grabAt, handles, layerBox, scalePivot, type Box } from "../transformBox";
@@ -281,6 +282,7 @@ export function CanvasView() {
       const onMask = brush && layer && brushTarget(layer, brush.on) === "mask";
       compositor.maskOnly = state.maskView && state.doc.layers.some((l) => l.id === state.maskView) ? state.maskView : null;
       compositor.overlay = onMask && state.maskOverlay ? layer!.id : null;
+      compositor.setEffectCatalogue(state.effectCatalogue);
       compositor.draw(compositor.maskOnly ? state.doc : isSoloing(state.doc, state.solo) ? soloDoc(state.doc, state.solo) : shownDoc(state.doc, state.targetView), view, chrome);
       // the origin marker is in the way most of the time: it shows only when it is what you turn or scale about
       const transforming = state.transforming && !!layer && !brush;
@@ -304,14 +306,16 @@ export function CanvasView() {
       const view = currentView();
       const region = wantedRegion(state.doc, view);
       if (!region) return;
-      const regionKey = JSON.stringify(region);
       compositor.prune(state.doc);
       if (compositor.settle(state.doc, view, state.renderKeys, state.maskKeys)) invalidate();
       ledger.keep(new Set(state.doc.layers.map((l) => l.id)));
-      const needed = plan({ doc: soloDoc(state.doc, state.solo), renderKeys: state.renderKeys, maskKeys: state.maskKeys, view, ...compositor.cached() });
+      // a layer whose effects read around each pixel is rendered that much wider, so they show no seams
+      const reach = Object.fromEntries(state.doc.layers.map((l) => [l.id, layerReach(l, state.effectCatalogue)]));
+      const needed = plan({ doc: soloDoc(state.doc, state.solo), renderKeys: state.renderKeys, maskKeys: state.maskKeys, view, reach, ...compositor.cached() });
       const request = (id: string, kind: "layer" | "mask", key: string) => {
-        const req = ledger.want(`${kind}:${id}`, key, regionKey);
-        if (req !== null) send({ type: "render", layer: id, kind, region, req });
+        const wanted = kind === "layer" ? paddedRegion(region, reach[id] ?? 0, state.doc!) : region;
+        const req = ledger.want(`${kind}:${id}`, key, JSON.stringify(wanted));
+        if (req !== null) send({ type: "render", layer: id, kind, region: wanted, req });
       };
       needed.layers.forEach((id) => request(id, "layer", state.renderKeys[id]));
       needed.masks.forEach((id) => request(id, "mask", state.maskKeys[id]!));

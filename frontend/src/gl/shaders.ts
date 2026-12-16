@@ -80,22 +80,23 @@ vec3 blend(int mode, vec3 cb, vec3 cs) {
 }
 `;
 
-// One layer over the backdrop accumulated so far.
-export const LAYER_FRAGMENT = `#version 300 es
-precision highp float;
-in vec2 vDoc;
-in vec2 vScreen;
-uniform sampler2D uBackdrop;
+// Over a raster's own pixel grid (row 0 = the region's y0, as the engine's tensors): the layer's
+// source and the effect passes are drawn here.
+export const GRID_VERTEX = `#version 300 es
+in vec2 aPos;
+out vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+// A layer's pixels before its mask and opacity: the raster with the strokes the engine has not
+// drawn yet (layerSource), and its colour adjustments (adjust, adjustAlpha). Needs BLEND_LIB.
+const SOURCE_LIB = `
+uniform vec2 uCenter;      // the view: document point at the middle of the screen
+uniform vec2 uHalf;        // and half its size in document units
 uniform sampler2D uLayer;
-uniform sampler2D uMask;
-uniform mat3 uLayerUv;     // document point -> layer texture coordinate
-uniform mat3 uMaskUv;      // document point -> mask texture coordinate
-uniform bool uHasMask;
-uniform bool uMaskInvert;
-uniform sampler2D uClip;   // the layer this one is clipped to, drawn alone, in screen space
-uniform bool uHasClip;
-uniform bool uMaskOnly;    // draw the layer's mask itself, in grey
-uniform bool uMaskOverlay; // draw the layer unmasked, tinted red where its mask hides it
+uniform mat3 uUvDoc;       // layer texture coordinate -> document point
 uniform sampler2D uStroke; // the brush stroke being drawn, as coverage in screen space
 uniform int uStrokeMode;   // 0 none, 1 on the mask, 2 paint on the pixels, 3 erase pixels
 uniform float uStrokeOpacity;
@@ -105,8 +106,6 @@ uniform sampler2D uPendOver; // strokes sent to the engine and not in its pictur
 uniform sampler2D uPendCut;  // how much of the layer's pixels those strokes erased
 uniform int uPendMode;       // 0 none, 1 on the mask, 2 on the pixels
 uniform vec4 uPendView;      // centre and half extent of the view those strokes were drawn in
-uniform float uOpacity;
-uniform int uBlend;
 uniform bool uInvert;
 uniform float uExposure;   // already 2^stops
 uniform float uContrast;
@@ -118,9 +117,41 @@ uniform bool uCurveAll;     // the All curve has levels or points
 uniform bvec4 uCurveOn;     // the r, g, b and a curves have levels or points
 uniform vec4 uChanExposure; // each channel's own exposure, already 2^stops
 uniform vec4 uChanContrast;
-out vec4 outColor;
-${BLEND_LIB}
 bool inside(vec2 uv) { return uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0; }
+vec2 toScreen(vec2 doc) { return 0.5 + 0.5 * vec2(doc.x - uCenter.x, uCenter.y - doc.y) / uHalf; }
+// The stroke in progress: its coverage at a screen point (none off the screen).
+float strokeCover(vec2 screen) {
+  return uStrokeMode != 0 && inside(screen) ? texture(uStroke, screen).r * uStrokeOpacity : 0.0;
+}
+// Waiting strokes are looked up by document position, so they stay on the picture when the view moves.
+vec2 pendUv(vec2 doc) { return 0.5 + 0.5 * (doc - uPendView.xy) / uPendView.zw; }
+bool pendHere(vec2 pv) { return uPendMode != 0 && inside(pv); }
+vec4 layerSource(vec2 uv) {
+  vec2 doc = (uUvDoc * vec3(uv, 1.0)).xy;
+  vec4 src = inside(uv) ? texture(uLayer, uv) : vec4(0.0);
+  // Strokes the engine has not drawn yet come first, in the order they were made.
+  vec2 pv = pendUv(doc);
+  bool here = pendHere(pv);
+  if (uPendMode == 2) {
+    vec4 pend = here ? texture(uPendOver, pv) : vec4(0.0);
+    if (here) src.a *= 1.0 - texture(uPendCut, pv).r;
+    if (inside(uv)) {
+      float pa = pend.a + src.a * (1.0 - pend.a);
+      if (pa > 0.0) src.rgb = (pend.rgb * pend.a + src.rgb * src.a * (1.0 - pend.a)) / pa;
+      src.a = pa;
+    }
+  }
+  // The stroke in progress is applied here exactly as the engine will apply it on release, so
+  // what is seen while drawing is what stays.
+  float sc = strokeCover(toScreen(doc));
+  if (uStrokeMode == 2 && inside(uv)) {
+    float na = sc + src.a * (1.0 - sc);
+    if (na > 0.0) src.rgb = (uStrokeColour * sc + src.rgb * src.a * (1.0 - sc)) / na;
+    src.a = na;
+  }
+  if (uStrokeMode == 3) src.a *= 1.0 - sc;
+  return src;
+}
 vec4 curveRow(float v, float row) { return texture(uCurves, vec2((clamp(v, 0.0, 1.0) * 256.0 + 0.5) / 257.0, row)); }
 vec3 adjust(vec3 c) {
   if (!uAdjust) return c;
@@ -143,45 +174,72 @@ float adjustAlpha(float a) {
   if (uCurveOn.a) a = curveRow(a, 0.25).a;
   return clamp(a, 0.0, 1.0);
 }
+`;
+
+// A layer's source, colour-adjusted and premultiplied, over its raster's pixel grid (with
+// GRID_VERTEX): what its effects run on.
+export const SOURCE_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+${BLEND_LIB}
+${SOURCE_LIB}
+void main() {
+  vec4 src = layerSource(vUv);
+  float a = adjustAlpha(src.a);
+  outColor = vec4(adjust(src.rgb) * a, a);
+}`;
+
+// One layer over the backdrop accumulated so far.
+export const LAYER_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vDoc;
+in vec2 vScreen;
+uniform sampler2D uBackdrop;
+uniform sampler2D uMask;
+uniform mat3 uLayerUv;     // document point -> layer texture coordinate
+uniform mat3 uMaskUv;      // document point -> mask texture coordinate
+uniform bool uHasMask;
+uniform bool uMaskInvert;
+uniform sampler2D uClip;   // the layer this one is clipped to, drawn alone, in screen space
+uniform bool uHasClip;
+uniform bool uMaskOnly;    // draw the layer's mask itself, in grey
+uniform bool uMaskOverlay; // draw the layer unmasked, tinted red where its mask hides it
+uniform bool uFromEffects; // uLayer is the layer after its effects: premultiplied, adjusted, strokes in
+uniform float uOpacity;
+uniform int uBlend;
+out vec4 outColor;
+${BLEND_LIB}
+${SOURCE_LIB}
 void main() {
   vec4 back = texture(uBackdrop, vScreen);
   vec3 cb = back.rgb;
   float ab = back.a;
 
   vec2 uv = (uLayerUv * vec3(vDoc, 1.0)).xy;
-  vec4 src = inside(uv) ? texture(uLayer, uv) : vec4(0.0);
-  // Strokes the engine has not drawn yet come first, in the order they were made.
-  // They are looked up by document position, so they stay on the picture when the view moves.
-  vec2 pv = 0.5 + 0.5 * (vDoc - uPendView.xy) / uPendView.zw;
-  bool pendHere = uPendMode != 0 && inside(pv);
-  vec4 pend = pendHere ? texture(uPendOver, pv) : vec4(0.0);
-  if (uPendMode == 2) {
-    if (pendHere) src.a *= 1.0 - texture(uPendCut, pv).r;
-    if (inside(uv)) {
-      float pa = pend.a + src.a * (1.0 - pend.a);
-      if (pa > 0.0) src.rgb = (pend.rgb * pend.a + src.rgb * src.a * (1.0 - pend.a)) / pa;
-      src.a = pa;
-    }
+  vec3 cs;
+  float as;
+  if (uFromEffects) {
+    vec4 fx = inside(uv) ? texture(uLayer, uv) : vec4(0.0);
+    cs = fx.a > 1e-8 ? fx.rgb / fx.a : vec3(0.0);
+    as = fx.a * uOpacity;
+  } else {
+    vec4 src = layerSource(uv);
+    cs = adjust(src.rgb);
+    as = adjustAlpha(src.a) * uOpacity;
   }
-  // The stroke in progress is applied here exactly as the engine will apply it on release, so
-  // what is seen while drawing is what stays.
-  float sc = uStrokeMode != 0 ? texture(uStroke, vScreen).r * uStrokeOpacity : 0.0;
-  if (uStrokeMode == 2 && inside(uv)) {
-    float na = sc + src.a * (1.0 - sc);
-    if (na > 0.0) src.rgb = (uStrokeColour * sc + src.rgb * src.a * (1.0 - sc)) / na;
-    src.a = na;
-  }
-  if (uStrokeMode == 3) src.a *= 1.0 - sc;
-  vec3 cs = adjust(src.rgb);
-  float as = adjustAlpha(src.a) * uOpacity;
   float shown = 1.0; // the layer's own mask
   if (uHasMask) {
     vec2 muv = (uMaskUv * vec3(vDoc, 1.0)).xy;
     float m = inside(muv) ? texture(uMask, muv).r : 0.0;
     shown = uMaskInvert ? 1.0 - m : m;
   }
-  if (uPendMode == 1) shown = mix(shown, pend.r, pend.a);
-  if (uStrokeMode == 1) shown = mix(shown, uStrokeValue, sc);
+  vec2 pv = pendUv(vDoc);
+  if (uPendMode == 1 && pendHere(pv)) {
+    vec4 pend = texture(uPendOver, pv);
+    shown = mix(shown, pend.r, pend.a);
+  }
+  if (uStrokeMode == 1) shown = mix(shown, uStrokeValue, strokeCover(vScreen));
   if (uMaskOnly) { outColor = vec4(vec3(shown), 1.0); return; }
   if (uMaskOverlay) {
     // the whole layer, with what its mask hides washed in red: see the picture and the mask at once
