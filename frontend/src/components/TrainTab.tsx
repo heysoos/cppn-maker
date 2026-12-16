@@ -12,7 +12,7 @@ import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
 import { FadeIcon, ImageIcon, LayerIcon, OriginalIcon, TargetIcon, TrashIcon } from "./icons";
 import { useWidth } from "../kit/useWidth";
-import { lrPlan } from "../kit/lr";
+import { lrPlan, type LrInput } from "../kit/lr";
 import { coarseSize, trainingGrid } from "../kit/coarse";
 import { maxPoints, othersKey, shownPoints, storedPoints } from "../training";
 import { fromDoc, shapeFrom, type Frac, type Patches } from "../patches";
@@ -871,22 +871,20 @@ function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange,
   );
 }
 
-/** The learning rate over a run on a log scale: where it starts, how it steps down, where it
+/** The learning rate over a run on a log scale: where it starts, its warmup, how it comes down, where it
  * stops and where this layer is. Lays out in real pixels at the panel's width; the powers of ten
  * sit in a gutter at the left and the steps on a line of their own under the plot. */
-function LrSchedule({ lr, decay, every, maxSteps, step }: { lr: number; decay: number; every: number; maxSteps: number; step: number }) {
+function LrSchedule({ step, ...input }: LrInput & { step: number }) {
   const [ref, width] = useWidth<SVGSVGElement>();
   const GUT = 30;
   const PLOT = 76;
   const H = PLOT + 14;
-  const p = lrPlan({ lr, decay, every, maxSteps });
+  const p = lrPlan(input);
   const W = width - GUT;
   const x = (s: number) => GUT + (s / p.span) * W;
   const y = (v: number) => 4 + (PLOT - 8) * (1 - (Math.log10(v) - p.lo) / (p.hi - p.lo || 1));
   const end = p.stop ?? p.span;
-  let d = `M${x(0)} ${y(lr)}`;
-  for (const s of p.steps.slice(1)) d += ` H${x(s.at)} V${y(s.lr)}`;
-  d += ` H${x(end)}`;
+  const d = p.points.map((q, i) => `${i ? "L" : "M"}${x(q.at)} ${y(q.lr)}`).join(" ");
   const steps = (n: number) => (n >= 1000 ? `${+(n / 1000).toPrecision(2)}k` : String(Math.round(n)));
   return (
     <svg ref={ref} className="kit-lr" width="100%" height={H} viewBox={`0 0 ${width} ${H}`}>
@@ -963,6 +961,8 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const caps = useApp((s) => s.trainCaps);
   const spec: TrainSpec = layer.train ?? DEFAULT_TRAIN;
   const set = (props: Partial<TrainSpec>, gesture?: string) => sendCmd({ op: "set_train", id: layer.id, props }, gesture);
+  const cosine = spec.schedule === "cosine" && spec.max_steps > 0; // then Decay has no say
+  const lrChart = <LrSchedule lr={spec.lr} decay={spec.lr_decay} every={spec.decay_every} maxSteps={spec.max_steps} warmup={spec.warmup} schedule={spec.schedule} lrEnd={spec.lr_end} step={status?.step ?? leftOff} />;
   const removeGoal = (id: string) => {
     setChosenId(afterRemove(spec.objectives.map((x) => x.id), id));
     set({ objectives: spec.objectives.filter((x) => x.id !== id) });
@@ -1103,17 +1103,27 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section title="Learning">
-        <LrGroup chart={<LrSchedule lr={spec.lr} decay={spec.lr_decay} every={spec.decay_every} maxSteps={spec.max_steps} step={status?.step ?? leftOff} />}>
+        <LrGroup chart={lrChart}>
           <Setting spec={TRAIN.lr} value={spec.lr} onChange={(lr, g) => set({ lr }, g)} />
-          <Setting spec={TRAIN.lr_decay} value={spec.lr_decay} onChange={(lr_decay, g) => set({ lr_decay }, g)} />
-          {spec.lr_decay < 1 && <Setting spec={TRAIN.decay_every} value={spec.decay_every} onChange={(decay_every, g) => set({ decay_every: Math.max(1, Math.round(decay_every)) }, g)} />}
+          {!cosine && <Setting spec={TRAIN.lr_decay} value={spec.lr_decay} onChange={(lr_decay, g) => set({ lr_decay }, g)} />}
+          {!cosine && spec.lr_decay < 1 && <Setting spec={TRAIN.decay_every} value={spec.decay_every} onChange={(decay_every, g) => set({ decay_every: Math.max(1, Math.round(decay_every)) }, g)} />}
           <div {...helpAttrs("Stop after", "How many steps a run takes. 0 trains until you stop it.")}>
             <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
           </div>
         </LrGroup>
         <Setting spec={TRAIN.optimizer} value={spec.optimizer} onChange={(optimizer) => set({ optimizer: optimizer as TrainSpec["optimizer"] })} />
-        <Setting spec={TRAIN.grad_norm} value={spec.grad_norm} onChange={(grad_norm) => set({ grad_norm })} />
         <Setting spec={TRAIN.freeze_readout} value={spec.trainable === "freeze_readout"} onChange={(on) => set({ trainable: on ? "freeze_readout" : "all" })} />
+      </Section>
+
+      <Section title="Warmup and gradients" folded>
+        <LrGroup chart={lrChart}>
+          <Setting spec={TRAIN.warmup} value={spec.warmup} onChange={(warmup, g) => set({ warmup: Math.max(0, Math.round(warmup)) }, g)} />
+          <Setting spec={TRAIN.schedule} value={spec.schedule} onChange={(schedule) => set({ schedule: schedule as TrainSpec["schedule"] })} />
+          {spec.schedule === "cosine" && <Setting spec={TRAIN.lr_end} value={spec.lr_end} onChange={(lr_end, g) => set({ lr_end }, g)} />}
+        </LrGroup>
+        <Setting spec={TRAIN.clip_norm} value={spec.clip_norm} onChange={(clip_norm, g) => set({ clip_norm }, g)} />
+        <Setting spec={TRAIN.first_lr} value={spec.first_lr} onChange={(first_lr, g) => set({ first_lr }, g)} />
+        <Setting spec={TRAIN.grad_norm} value={spec.grad_norm} onChange={(grad_norm) => set({ grad_norm })} />
       </Section>
 
       <Section title="Sampling">

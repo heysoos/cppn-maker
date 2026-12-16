@@ -108,7 +108,17 @@ export type TrainSpec = {
   lr: number;
   lr_decay: number;
   decay_every: number;
+  /** Steps a run from the start climbs to lr over; 0 = none. Old files load as 0. */
+  warmup: number;
+  /** "cosine" falls to lr * lr_end at max_steps; "step" (and cosine without a limit) uses lr_decay. */
+  schedule: "step" | "cosine";
+  lr_end: number;
+  /** Each tensor's gradient rescaled to unit size every step. */
   grad_norm: boolean;
+  /** The whole gradient clipped to this length; 0 = off. */
+  clip_norm: number;
+  /** The Fourier features' and first layer's rate, as a share of lr. */
+  first_lr: number;
   resolution: number;
   z_noise: number;
   coord_noise: number;
@@ -144,7 +154,12 @@ export const DEFAULT_TRAIN: TrainSpec = {
   lr: 1e-3,
   lr_decay: 1,
   decay_every: 1000,
+  warmup: 100,
+  schedule: "cosine",
+  lr_end: 0.1,
   grad_norm: false,
+  clip_norm: 1,
+  first_lr: 1,
   resolution: 256,
   z_noise: 0,
   coord_noise: 0,

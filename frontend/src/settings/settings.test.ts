@@ -87,3 +87,19 @@ describe("train tab", () => {
     expect(weightBar(10)).toBeGreaterThan(weightBar(1));
   });
 });
+
+describe("schedule and gradient settings", () => {
+  const keys = ["warmup", "schedule", "lr_end", "clip_norm", "first_lr", "grad_norm"] as const;
+  it.each(keys)("%s is described briefly, without gestures, and starts where the engine does", (key) => {
+    const spec = (TRAIN as Record<string, SettingSpec>)[key];
+    expect(spec).toBeDefined();
+    expect(spec.help.length).toBeLessThanOrEqual(120);
+    expect(spec.help).not.toMatch(/\b(click|drag|hover|press|right-click|scroll)\b/i);
+    expect(spec.default).toEqual(DEFAULT_TRAIN[key as keyof TrainSpec]);
+  });
+
+  it("the old per-tensor option says what it does", () => {
+    expect(TRAIN.grad_norm.label).toMatch(/equalise/i);
+    expect(TRAIN.clip_norm.label).toMatch(/clip/i);
+  });
+});
