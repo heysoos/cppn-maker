@@ -10,7 +10,7 @@ import { CHART_FULL, panView, pinnedHeight, shownSteps, wheelZooms, zoomView, ty
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
-import { FadeIcon, ImageIcon, LayerIcon, OriginalIcon, TargetIcon, TrashIcon } from "./icons";
+import { FadeIcon, FalloffIcon, ImageIcon, LayerIcon, OriginalIcon, TargetIcon, TrashIcon } from "./icons";
 import { useWidth } from "../kit/useWidth";
 import { lrPlan, type LrInput } from "../kit/lr";
 import { coarseSize, trainingGrid } from "../kit/coarse";
@@ -26,7 +26,7 @@ import { CATEGORIES, describeObjective, goalItem, goalName, METHODS, OBJECTIVE, 
 const title = goalName;
 
 const SOURCE_ICONS: Record<GoalSource, () => JSX.Element> = { image: ImageIcon, layers: TargetIcon, layer: LayerIcon, original: OriginalIcon };
-const OTHER_ICONS = [FadeIcon, () => <AnchorIcon />];
+export const OTHER_ICONS = [FadeIcon, FalloffIcon, () => <AnchorIcon />];
 
 /** What the original's picture changes with: the kept weights, and the layer's colour settings. */
 function useOriginalVersion(layerId: string): string | null {

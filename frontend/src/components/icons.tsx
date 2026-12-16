@@ -147,6 +147,14 @@ export const OriginalIcon = () => (
   </Icon>
 );
 /** Fading out toward the edges. */
+/** Falloff: power dropping from coarse to fine detail, like 1/f. */
+export const FalloffIcon = () => (
+  <Icon>
+    <path d="M2.5 2.5C3.5 9 7 12.5 13.5 13" />
+    <path d="M2.5 13.5h11" strokeDasharray="1.5 2" />
+  </Icon>
+);
+
 export const FadeIcon = () => (
   <Icon>
     <circle cx="8" cy="8" r="3" />
