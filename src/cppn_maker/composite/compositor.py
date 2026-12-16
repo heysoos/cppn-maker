@@ -115,15 +115,29 @@ def _with_effects(
     # Pixel sizes are in canvas units, so a scaled layer reaches `scale` times as far.
     reach = stack_reach(fx) * layer.transform.scale
     big, crop = padded(region, reach, canvas)
-    cache = ctx.effect_cache if math.isinf(reach) else None
+    cache = None
+    if ctx.effect_cache is not None:
+        # Export: once a tile's padding takes in half the canvas or more (a Twirl, a Mirror, a big
+        # blur), every such tile shares one whole-canvas result instead of each rendering its own.
+        whole, whole_crop = padded(region, math.inf, canvas)
+        if 2 * big.width * big.height >= whole.width * whole.height:
+            big, crop, cache = whole, whole_crop, ctx.effect_cache
     key = (layer.id, big.width, big.height, *(round(v, 9) for v in (big.x0, big.y0, big.x1, big.y1)))
     if cache is not None and key in cache:
         return _crop(cache[key], crop).to(ctx.device)
     rgba = render_layer(layer, canvas, big, ctx, should_cancel)
-    out = effected(rgba, layer, fx, Space(big, layer.transform))
+    try:
+        out = effected(rgba, layer, fx, Space(big, layer.transform))
+    except torch.OutOfMemoryError:
+        if cache is None:
+            raise
+        # The one whole-canvas pass may not fit on the device at very large sizes: run it on the CPU.
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        out = effected(rgba.cpu(), layer, fx, Space(big, layer.transform))
     if cache is not None:
         cache[key] = out.cpu()  # a whole canvas can be large: keep it off the device, send each tile's crop back
-    return _crop(out, crop)
+    return _crop(out, crop).to(ctx.device)
 
 
 def layer_rgba(

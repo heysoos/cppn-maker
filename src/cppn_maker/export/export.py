@@ -110,7 +110,7 @@ def export_document(
 ) -> None:
     """Export the composite. Without opts.alpha it is flattened onto the canvas background (white if none)."""
     check(opts, doc.canvas)
-    ctx = dataclasses.replace(ctx, effect_cache={})  # layers whose effects read anywhere are processed once per export
+    ctx = dataclasses.replace(ctx, effect_cache={})  # layers whose effects read far are processed once per export
     total, done = _tile_count(opts), 0
 
     def on_tile() -> None:

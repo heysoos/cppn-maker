@@ -317,3 +317,59 @@ def test_unbounded_reach_with_non_square_pixels(ctx, tmp_path, monkeypatch):
     a = np.asarray(Image.open(tmp_path / "whole.png")).astype(int)
     b = np.asarray(Image.open(tmp_path / "tiled.png")).astype(int)
     assert np.abs(a - b).max() <= 1
+
+
+def test_large_finite_reach_renders_the_canvas_once(ctx, tmp_path, monkeypatch):
+    """A default Twirl reaches a whole short side, so each tile's padding takes in most of the canvas: one shared render."""
+    import cppn_maker.composite.compositor as compositor_module
+    from cppn_maker.document.model import Effect
+
+    doc = _blurred_doc(ctx, tmp_path)
+    doc.canvas = Canvas(300, 200)
+    doc.layers[0].effects = [Effect(id="t", kind="twirl")]
+    pixels = []
+    real = compositor_module.render_layer
+    monkeypatch.setattr(compositor_module, "render_layer", lambda layer, canvas, region, *a, **k: pixels.append(region.width * region.height) or real(layer, canvas, region, *a, **k))
+    opts = lambda tile: ExportOptions(300, 200, format="png8", tile=tile, alpha=True)  # noqa: E731
+    export_document(doc, ctx, tmp_path / "tiled.png", opts(64))
+    assert pixels == [300 * 200]
+    export_document(doc, ctx, tmp_path / "whole.png", opts(512))
+    a = np.asarray(Image.open(tmp_path / "whole.png")).astype(int)
+    b = np.asarray(Image.open(tmp_path / "tiled.png")).astype(int)
+    assert np.array_equal(a, b)
+
+
+def test_small_reach_tiles_stay_tile_sized(ctx, tmp_path, monkeypatch):
+    import cppn_maker.composite.compositor as compositor_module
+
+    doc = _blurred_doc(ctx, tmp_path)  # blur 0.05: padding of a few pixels, never the whole canvas
+    doc.canvas = Canvas(400, 400)
+    sizes = []
+    real = compositor_module.render_layer
+    monkeypatch.setattr(compositor_module, "render_layer", lambda layer, canvas, region, *a, **k: sizes.append(region.width * region.height) or real(layer, canvas, region, *a, **k))
+    export_document(doc, ctx, tmp_path / "tiled.png", ExportOptions(400, 400, format="png8", tile=64, alpha=True))
+    assert len(sizes) == 49 and max(sizes) < 400 * 400
+
+
+def test_whole_canvas_effects_fall_back_to_the_cpu_when_out_of_memory(ctx, tmp_path, monkeypatch):
+    import cppn_maker.composite.compositor as compositor_module
+    from cppn_maker.document.model import Effect
+
+    doc = _blurred_doc(ctx, tmp_path)
+    doc.layers[0].effects = [Effect(id="t", kind="twirl")]
+    opts = ExportOptions(100, 100, format="png8", tile=64, alpha=True)
+    export_document(doc, ctx, tmp_path / "plain.png", opts)
+    real, seen = compositor_module.effected, []
+
+    def flaky(rgba, *a, **k):
+        seen.append(rgba.device.type)
+        if len(seen) == 1:
+            raise torch.OutOfMemoryError("no room")
+        return real(rgba, *a, **k)
+
+    monkeypatch.setattr(compositor_module, "effected", flaky)
+    export_document(doc, ctx, tmp_path / "retried.png", opts)
+    assert seen == [ctx.device.type, "cpu"]
+    a = np.asarray(Image.open(tmp_path / "plain.png")).astype(int)
+    b = np.asarray(Image.open(tmp_path / "retried.png")).astype(int)
+    assert np.abs(a - b).max() <= 1
