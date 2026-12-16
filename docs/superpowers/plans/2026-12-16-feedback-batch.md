@@ -47,7 +47,9 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
      320 px (shorter names, two-line cards).
    - Train: Start/Stop and the step count pinned to the top of the tab, always visible while
      the settings below scroll.
-   - Objectives redesign: mockups first, user picks.
+   - Objectives redesign: layout C chosen (16 December). One tile per goal (thumbnail, name,
+     a bar for its weight) and a + tile; the selected goal's settings always open below, as in
+     the layer list. + Goal opens a menu grouped by kind. Replaces the wire map and the add grid.
    - Inputs: layout B, chosen. Columns in, smooth (two wide), discrete; one shared header row
      and one row grid, so tops and bottoms line up. Same height as today.
 4. **Curves**: rename to "Tone curve"; histogram of the layer (all or per channel) behind it;
@@ -89,6 +91,16 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
 7. **Text layers**: new `text` layer kind (text, font, size, weight, italic, fill, stroke,
    tracking, leading, alignment), rendered as vectors at any resolution by the engine; can be a
    target like any layer. Floating Character panel like the brush bar. Spec and mockup first.
+
+8. **Mask sources** (asked 16 December): a mask no longer has to be an imported image.
+   - Source: an image (today), another layer, or the layer itself.
+   - From a layer: pick which of its channels makes the mask (R, G, B, A or luminance), with
+     an Invert switch. A CPPN layer used as a mask stays live: it follows its network.
+   - Self-referential: the layer's own channel masks it (e.g. its luminance hides its darks).
+   - Painting on a mask with a layer source asks: Rasterize the mask into an image, or cancel.
+   - The mask keeps its own transform; the engine and the GL compositor read the same source,
+     and export matches the canvas. Old saves load as image masks.
+   - Open: whether a layer used as a mask is still drawn itself (likely: its own eye decides).
 
 ## 3. Decisions for the user
 
