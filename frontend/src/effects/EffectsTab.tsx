@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Block, helpAttrs, NumberField, Setting } from "../kit";
 import { useWidth } from "../kit/useWidth";
 import { onFrame, send as sendMessage } from "../net/socket";
-import { DEFAULT_TRAIN, type Command, type Effect, type EffectParam, type EffectSpec, type Layer } from "../protocol";
+import { DEFAULT_TRAIN, type Command, type Effect, type EffectParam, type EffectSpec, type Layer, type PlaceExampleMessage } from "../protocol";
 import { drawOwnLook, lookKey, rawPicture, stackFor, type Look, type RawPicture } from "../render/ownLook";
 import { canvasRect } from "../render/scheduler";
 import { thumbAsk } from "../render/thumbs";
@@ -460,7 +460,7 @@ function EffectSettings({ layer, raw, effect, index, spec }: { layer: Layer; raw
         <TrainingMark spec={spec} full />
         <span className="grow" />
         {spec.example && (
-          <button type="button" className="button" onClick={() => send({ type: "place_example", kind: spec.kind })} {...helpAttrs("Example", "Adds a small example that shows what this effect is for.")}>
+          <button type="button" className="button" onClick={() => send({ type: "place_example", kind: spec.kind, above: layer.id } satisfies PlaceExampleMessage)} {...helpAttrs("Example", "Adds a small example that shows what this effect is for.")}>
             <Icon name="flask" />
             Example
           </button>

@@ -136,7 +136,8 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
   if (msg.ack !== undefined && msg.ack < state.lastSeq) return {};
   const ids = new Set(msg.doc.layers.map((l) => l.id));
   let selectedIds = state.selectedIds.filter((id) => ids.has(id));
-  if (msg.created && ids.has(msg.created)) selectedIds = [msg.created];
+  if (msg.select && ids.has(msg.select)) selectedIds = [msg.select];
+  else if (msg.created && ids.has(msg.created)) selectedIds = [msg.created];
   else if (!selectedIds.length && msg.doc.layers.length) selectedIds = [msg.doc.layers[msg.doc.layers.length - 1].id];
   const selectedId = selectedIds.length ? selectedIds[selectedIds.length - 1] : null;
   const replaced = !state.doc || state.project.path !== msg.project.path || canvasChanged(state.doc, msg.doc);

@@ -213,6 +213,15 @@ class Engine:
             self._run(conn, run_cmd, ack=msg.get("seq"))
         elif kind == "copy":
             self._run(conn, lambda: {"copied": s.copy_layers([str(i) for i in msg.get("layers") or []])})
+        elif kind == "place_example":
+
+            def place():
+                layer_id = s.place_example(str(msg.get("kind")), msg.get("above"))
+                layer = self._layer(layer_id)
+                effect = next((e for e in reversed(layer.effects) if e.kind == msg["kind"]), None) if layer else None
+                return {"created": effect.id, "select": layer_id} if effect else None
+
+            self._run(conn, place)
         elif kind == "undo":
             self._run(conn, s.undo)
         elif kind == "redo":

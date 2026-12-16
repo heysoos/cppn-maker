@@ -71,8 +71,8 @@ Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight
 | `set_net` | `id`, `props`: `widths`, `activation`, `activations`, `inputs`, `coord_scale`, `z_dim`, `z_scale`, `output`, `gradient`, `normalize_inputs`, `fourier`, `fourier_dim`, `fourier_scale`, `fourier_mode` (classic, gaussian, uniform, grid, octaves), `image_inputs` (each `{asset, gain, layer, channels}`: an imported image, or `layer` (an id, `asset` empty) for another layer's picture as it looks; `channels` grey, rgb or rgba adds 1, 3 or 4 inputs) |
 | `reseed` | `id`, `seed` |
 | `set_z` | `id`, `z` (list of numbers, `z_dim` long) |
-| `add_cppn` | `preset?` (a shape preset), `seed?` |
-| `add_image` | `asset` |
+| `add_cppn` | `preset?` (a shape preset), `seed?`, `id?` (name the new layer, so later commands in a batch can refer to it) |
+| `add_image` | `asset`, `id?` (as for `add_cppn`) |
 | `add_paint` | `above?` |
 | `duplicate_layer`, `remove_layer` | `id` |
 | `rasterize_layer` | `id`: a CPPN layer or imported image becomes pixels at the canvas's full resolution, looking the same, ready to paint. Keeps name, blend, opacity, colour settings, mask and target. Stops training on it |

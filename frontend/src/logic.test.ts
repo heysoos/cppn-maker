@@ -351,6 +351,13 @@ describe("store reconciliation", () => {
     expect(useApp.getState().selectedId).toBe("a");
   });
 
+  it("selects the layer and the effect an example is about", () => {
+    const { receive } = useApp.getState();
+    const fx = { id: "fx-1", kind: "threshold", params: {}, enabled: true };
+    receive(stateMsg(doc(cppn("a"), cppn("t"), cppn("p", { effects: [fx] })), { created: "fx-1", select: "p" }));
+    expect(useApp.getState()).toMatchObject({ selectedId: "p", selectedIds: ["p"], selectedEffect: { p: "fx-1" } });
+  });
+
   it("delays renders until a gesture has settled", () => {
     const { beginGesture, endGesture } = useApp.getState();
     beginGesture();

@@ -349,6 +349,8 @@ export type StateMessage = {
   type: "state";
   ack?: number;
   created?: string;
+  /** A layer the engine wants selected (the one an example is about); `created` is then its effect. */
+  select?: string;
   doc: Doc;
   renderKeys: Record<string, string>;
   maskKeys: Record<string, string | null>;
@@ -408,3 +410,6 @@ export function encodeFrame(header: object, pixels: Uint8Array): ArrayBuffer {
   out.set(pixels, 4 + head.length);
   return out.buffer;
 }
+
+/** Asks the engine to add an effect's example scene above a layer (or on top). */
+export type PlaceExampleMessage = { type: "place_example"; kind: string; above?: string | null };

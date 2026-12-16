@@ -224,3 +224,81 @@ def test_a_gesture_of_set_effect_is_one_undo_step(session):
     assert _layer(session).effects[0].params == {"radius": 0.04}
     assert session.undo() and _layer(session).effects[0].params == {}
     assert session.undo() and _layer(session).effects == []
+
+
+# ------------------------------------------------------------------ examples
+
+EXAMPLE_KINDS = ["colour_to_alpha", "choke", "threshold", "mirror"]
+
+
+@pytest.mark.parametrize("kind", EXAMPLE_KINDS)
+def test_catalogue_marks_examples(kind):
+    assert {c["kind"]: c["example"] for c in registry.catalogue()}[kind] is True
+
+
+@pytest.mark.parametrize("kind", EXAMPLE_KINDS)
+def test_example_adds_layers_and_one_undo_removes_them(session, kind):
+    before = [l.id for l in session.doc.layers]
+    layer_id = session.place_example(kind)
+    added = [l for l in session.doc.layers if l.id not in before]
+    label = registry.effects()[kind].SPEC.label
+    assert len(added) >= 2 and all(l.name.startswith(f"{label} example: ") for l in added)
+    owner = next(l for l in session.doc.layers if l.id == layer_id)
+    assert any(e.kind == kind for e in owner.effects)
+    assert session.undo()
+    assert [l.id for l in session.doc.layers] == before
+    assert session.redo() and len(session.doc.layers) == len(before) + len(added)
+
+
+def test_example_goes_above_the_given_layer(session):
+    bottom = _layer(session).id
+    session.apply({"op": "add_cppn"})
+    session.place_example("choke", above=bottom)
+    names = [l.name for l in session.doc.layers]
+    assert session.doc.layers[0].id == bottom
+    assert names[1].startswith("Choke / spread example") and names[2].startswith("Choke / spread example")
+    assert not names[3].startswith("Choke")
+
+
+@pytest.mark.parametrize("kind", ["threshold", "mirror"])
+def test_training_examples_are_ready_to_start(session, kind):
+    layer_id = session.place_example(kind)
+    layer = next(l for l in session.doc.layers if l.id == layer_id)
+    assert isinstance(layer, CPPNLayer) and any(e.kind == kind for e in layer.effects)
+    assert layer.train.through_effects is True
+    assert layer.train.objectives and all(o.enabled for o in layer.train.objectives)
+    assert any(l.target for l in session.doc.layers if l.id != layer_id)
+    session.train_start(layer_id)
+    try:
+        assert session.train_run(0.5) is not None
+    finally:
+        session.train_stop()
+
+
+def test_unknown_example_is_refused(session):
+    with pytest.raises(CommandError):
+        session.place_example("blur")
+
+
+@pytest.mark.parametrize("kind", EXAMPLE_KINDS)
+def test_examples_never_open_target_images(session, monkeypatch, kind):
+    import builtins
+    import pathlib
+
+    real_open, real_path_open = builtins.open, pathlib.Path.open
+
+    def guard(path):
+        if "target_images" in str(path).replace("\\", "/"):
+            raise AssertionError(f"opened {path}")
+
+    def checked_open(file, *a, **k):
+        guard(file)
+        return real_open(file, *a, **k)
+
+    def checked_path_open(self, *a, **k):
+        guard(self)
+        return real_path_open(self, *a, **k)
+
+    monkeypatch.setattr(builtins, "open", checked_open)
+    monkeypatch.setattr(pathlib.Path, "open", checked_path_open)
+    session.place_example(kind)

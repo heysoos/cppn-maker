@@ -11,6 +11,7 @@ import contextlib
 import copy
 import dataclasses
 import hashlib
+import importlib
 import io
 import json
 import math
@@ -1108,16 +1109,28 @@ class Session:
         layer.asset = self.ctx.assets.add_array(marquee.clear_rgba(rgba, cover))
         return "Clear", None, {}
 
+    @staticmethod
+    def _own_id(doc, layer, cmd) -> None:
+        """A command may name the layer it makes, so later commands in a batch can refer to it."""
+        wanted = cmd.get("id")
+        if wanted is None:
+            return
+        if not isinstance(wanted, str) or not wanted or any(l.id == wanted for l in doc.layers):
+            raise CommandError(f"layer id {wanted!r} is empty or already used")
+        layer.id = wanted
+
     def _op_add_cppn(self, doc, cmd):
         preset = cmd.get("preset", "default")
         if preset not in PRESETS:
             raise CommandError(f"unknown preset {preset!r}")
         layer = new_cppn_layer(f"Layer {len(doc.layers) + 1}", self._seed(cmd.get("seed")), widths=list(PRESETS[preset]))
+        self._own_id(doc, layer, cmd)
         doc.layers.append(layer)
         return "Add layer", layer.id, {}
 
     def _op_add_image(self, doc, cmd):
         layer = new_image_layer(f"Image {len(doc.layers) + 1}", cmd["asset"])
+        self._own_id(doc, layer, cmd)
         doc.layers.append(layer)
         return "Add image", layer.id, {}
 
@@ -1259,6 +1272,22 @@ class Session:
                     m.tx, m.ty, m.scale = m.tx * k, m.ty * k, m.scale * k * em
 
     # ------------------------------------------------------------------ files
+
+    def place_example(self, kind: str, above: str | None = None) -> str:
+        """Add an effect's example scene above the layer `above` (or on top), as one undo step.
+        Returns the id of the layer whose effect the example is about."""
+        try:
+            if kind not in effect_registry.effects():
+                raise ImportError(kind)
+            module = importlib.import_module(f"cppn_maker.effects.{kind}.example")
+        except ImportError as e:
+            raise CommandError(f"there is no example for {kind!r}") from e
+        commands = module.example(self.doc, above, lambda data, name: self.import_asset(data, name)["id"])
+        self.apply_all(commands)
+        for cmd in commands:
+            if cmd["op"] == "add_effect" and cmd["kind"] == kind:
+                return cmd["id"]  # the layer that has it
+        raise CommandError(f"the {kind} example has no {kind} effect")
 
     def import_asset(self, data: bytes, name: str) -> dict:
         known = set(self.ctx.assets.ids())
