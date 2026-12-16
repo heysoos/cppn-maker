@@ -1,5 +1,6 @@
 import dataclasses
 import json
+import math
 import warnings
 
 import pytest
@@ -365,3 +366,29 @@ def test_apply_effects_needs_active_effects(session, setup):
             session.apply({"op": "set_effect", "id": _layer(session).id, "effect": fx, "props": {"enabled": False}})
     with pytest.raises(CommandError, match="no effects to apply"):
         session.apply({"op": "apply_effects", "id": _layer(session).id})
+
+
+def test_rebase_params_maps_sizes_angles_and_points():
+    from cppn_maker.effects.registry import rebase_params
+
+    t = Transform(tx=0.5, ty=0.0, rotation=0.4, scale=2.0)
+    blur = rebase_params(Effect(id="b", kind="blur", params={"radius": 0.02}), t)
+    assert blur.params["radius"] == pytest.approx(0.04) and blur.id == "b"
+    mirror = rebase_params(Effect(id="m", kind="mirror", params={"centre": [1.0, 0.0], "angle": 0.5}), t)
+    assert mirror.params["angle"] == pytest.approx(0.9)
+    assert mirror.params["centre"] == pytest.approx([0.5 + 2 * math.cos(0.4), 2 * math.sin(0.4)])
+    # an unset point is the layer's origin, which sits where the transform puts it
+    assert rebase_params(Effect(id="m", kind="mirror"), t).params["centre"] == pytest.approx([0.5, 0.0])
+    # held to the range afterwards; an unknown kind is left alone
+    big = rebase_params(Effect(id="b", kind="blur", params={"radius": 0.9}), t)
+    assert big.params["radius"] == registry.effects()["blur"].SPEC.params[0].max
+    odd = Effect(id="z", kind="from_the_future", params={"x": 1})
+    assert rebase_params(odd, t) == odd
+
+
+def test_apply_effects_on_a_transformed_layer_looks_the_same(session):
+    session.apply({"op": "set_layer", "id": _layer(session).id, "props": {"transform": {"tx": 0.2, "rotation": 0.4, "scale": 1.5}}})
+    _add(session, kind="mirror", params={"centre": [0.3, 0.1], "angle": 0.5})
+    before = _look(session, _layer(session))
+    session.apply({"op": "apply_effects", "id": _layer(session).id})
+    assert (_look(session, _layer(session)) - before).abs().max() <= 1 / 255 + 1e-6

@@ -96,3 +96,35 @@ def test_a_layer_of_pixels_has_nothing_to_rasterize(session):
         session.apply({"op": "rasterize_layer", "id": session.doc.layers[-1].id})
     with pytest.raises(CommandError):
         session.apply({"op": "rasterize_layer", "id": "nope"})
+
+
+# ---- effects stay live through Rasterize, rebased to the baked (identity) transform
+
+from cppn_maker.document.model import Effect
+
+_MOVED = {"tx": 0.2, "ty": -0.1, "rotation": 0.4, "scale": 1.5}
+
+
+def _rasterize_with_effect(s, kind, params):
+    layer = s.doc.layers[0]
+    s.apply({"op": "set_layer", "id": layer.id, "props": {"transform": _MOVED}})
+    s.apply({"op": "add_effect", "id": layer.id, "kind": kind, "params": params})
+    before = _image(s)
+    s.apply({"op": "rasterize_layer", "id": layer.id})
+    return before, _image(s)
+
+
+def _inside(img, margin=40):
+    # the live layer reads beyond the canvas edge and the pixels clamp there, so compare away from it
+    return img[margin:-margin, margin:-margin]
+
+
+@pytest.mark.parametrize(
+    "kind, params",
+    [("blur", {"radius": 0.04}), ("mirror", {"centre": [0.3, -0.2], "angle": 0.5, "segments": 2}), ("twirl", {"centre": [0.1, 0.2]})],
+)
+def test_rasterize_keeps_effects_and_the_look(session, kind, params):
+    before, after = _rasterize_with_effect(session, kind, params)
+    layer = session.doc.layers[0]
+    assert isinstance(layer, ImageLayer) and [e.kind for e in layer.effects] == [kind] and layer.effects_on
+    assert (_inside(after) - _inside(before)).abs().max() <= 2 / 255

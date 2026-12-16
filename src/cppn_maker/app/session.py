@@ -1174,7 +1174,7 @@ class Session:
         pixels = ImageLayer(
             id=layer.id, name=layer.name, asset=asset, visible=layer.visible, opacity=layer.opacity, blend=layer.blend,
             transform=Transform(), mask=mask, adjust=layer.adjust, target=layer.target, paint=True, clip=layer.clip,
-            effects=layer.effects, effects_on=layer.effects_on,
+            effects=[effect_registry.rebase_params(e, layer.transform) for e in layer.effects], effects_on=layer.effects_on,
         )
         return pixels
 

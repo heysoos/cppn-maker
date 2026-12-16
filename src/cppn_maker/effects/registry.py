@@ -12,6 +12,7 @@ from types import ModuleType
 
 import torch
 
+from ..document.model import Effect, Transform
 from .base import GLSL_PRELUDE, Space, clamp_amount, reach_of, resolve
 
 _DIR = Path(__file__).parent
@@ -43,6 +44,28 @@ def folder_of(kind: str) -> Path:
 def active_effects(layer) -> list:
     """The effects that act on a layer: none while its fx switch is off, else the enabled ones."""
     return [e for e in layer.effects if e.enabled] if layer.effects_on else []
+
+
+def rebase_params(effect: Effect, transform: Transform) -> Effect:
+    """The effect as it must be set once `transform` is baked into the pixels (the layer then sits
+    at the identity): sizes grow with its scale, angles turn with its rotation, points move to where
+    the transform put them, so the picture is unchanged. Each is held to its range afterwards, so a
+    big scale can clamp a size. Settings left at their default are written out, as they too change."""
+    mod = effects().get(effect.kind)
+    if mod is None:
+        return effect
+    params = dict(effect.params)
+    c, s = math.cos(transform.rotation), math.sin(transform.rotation)
+    for p in mod.SPEC.params:
+        v = params.get(p.name, p.default)
+        if p.kind == "amount" and p.unit == "size":
+            params[p.name] = clamp_amount(p, float(v) * transform.scale)
+        elif p.kind == "amount" and p.unit == "angle":
+            params[p.name] = clamp_amount(p, float(v) + transform.rotation)
+        elif p.kind == "point":
+            x, y = float(v[0]), float(v[1])
+            params[p.name] = [transform.tx + transform.scale * (c * x - s * y), transform.ty + transform.scale * (s * x + c * y)]
+    return Effect(id=effect.id, kind=effect.kind, enabled=effect.enabled, params=params)
 
 
 def apply_stack(rgba: torch.Tensor, effects_list, space: Space, training: bool = False) -> torch.Tensor:
