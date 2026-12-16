@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Doc, Effect, EffectSpec, Layer, Region } from "../protocol";
 import { isFresh, paddedRegion, wantedRegion, type View } from "../render/scheduler";
 import { problems } from "../settings/spec";
 import { settingsFor } from "./catalogue";
-import { planPasses } from "./runner";
+import { EffectRunner, effectKey, planPasses } from "./runner";
 import { layerReach, stackReach } from "./space";
 
 const blur: EffectSpec = {
@@ -40,6 +40,91 @@ describe("planPasses", () => {
       { kind: "blur", pass: 0 },
       { kind: "blur", pass: 1 },
     ]);
+  });
+});
+
+describe("planPasses with failed effects", () => {
+  it("leaves out the kinds whose shader failed", () => {
+    expect(planPasses([fx("blur"), fx("other")], { blur, other: { ...blur, kind: "other" } }, new Set(["blur"]))).toEqual([
+      { kind: "other", pass: 0 },
+      { kind: "other", pass: 1 },
+    ]);
+  });
+});
+
+/** A stand-in WebGL2 context: every call does nothing; shaders compile only if `compiles`. */
+function fakeGl(compiles: boolean) {
+  const calls: Record<string, number> = {};
+  let ids = 0;
+  const gl = new Proxy({} as Record<string, unknown>, {
+    get(_, name: string) {
+      if (/^[A-Z0-9_]+$/.test(name)) return name.length; // constants: any number
+      return (...args: unknown[]) => {
+        calls[name] = (calls[name] ?? 0) + 1;
+        if (name === "getExtension") return null;
+        if (name === "getShaderParameter") return compiles;
+        if (name === "getProgramParameter") return args[1] === "ACTIVE_UNIFORMS".length ? 0 : true;
+        if (name.startsWith("create")) return { id: ++ids };
+        if (name.endsWith("InfoLog")) return "bad shader";
+        return undefined;
+      };
+    },
+  });
+  return { gl: gl as unknown as WebGL2RenderingContext, calls };
+}
+
+describe("EffectRunner with a shader that does not compile", () => {
+  const region: Region = { x0: 0, y0: 0, x1: 1, y1: 1, width: 4, height: 4 } as unknown as Region;
+  const toLocal = [1, 0, 0, 1, 0, 0] as never;
+
+  it("throws once naming the effect, gives back its targets, then leaves that effect out", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { gl, calls } = fakeGl(false);
+    const runner = new EffectRunner(gl);
+    runner.setCatalogue({ blur });
+    const input = runner.target(4, 4);
+    expect(() => runner.run(input.tex, 4, 4, [fx("blur")], region, toLocal)).toThrow(/blur/);
+    expect(runner.failed.has("blur")).toBe(true);
+    expect((runner as unknown as { leased: Map<unknown, unknown> }).leased.size).toBe(1); // only the caller's input
+    expect(calls.deleteShader).toBeGreaterThanOrEqual(1);
+    expect(calls.deleteProgram).toBe(1);
+    expect(runner.run(input.tex, 4, 4, [fx("blur")], region, toLocal)).toBe(input.tex);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("deletes its shader objects once a pass links", () => {
+    const { gl, calls } = fakeGl(true);
+    const runner = new EffectRunner(gl);
+    runner.setCatalogue({ blur });
+    const input = runner.target(4, 4);
+    runner.run(input.tex, 4, 4, [fx("blur")], region, toLocal);
+    expect(calls.createShader).toBe(4); // two passes, a vertex and a fragment shader each
+    expect(calls.deleteShader).toBe(4);
+  });
+});
+
+describe("effectKey", () => {
+  const layer = {
+    id: "a", name: "A", visible: true, opacity: 1, blend: "normal", mask: null,
+    adjust: { exposure: 0 }, effects: [fx("blur")], effects_on: true,
+    transform: { tx: 0, ty: 0, rotation: 0, scale: 1 },
+  } as unknown as Layer;
+  const base = effectKey(layer, 1, null);
+
+  it("changes with the raster, the colour settings, the effects, the effects switch and the strokes", () => {
+    expect(effectKey(layer, 2, null)).not.toBe(base);
+    expect(effectKey({ ...layer, adjust: { exposure: 1 } } as unknown as Layer, 1, null)).not.toBe(base);
+    expect(effectKey({ ...layer, effects: [fx("blur", true, { radius: 0.02 })] }, 1, null)).not.toBe(base);
+    expect(effectKey({ ...layer, effects_on: false }, 1, null)).not.toBe(base);
+    expect(effectKey(layer, 1, [3])).not.toBe(base);
+    expect(effectKey(layer, 1, [3])).not.toBe(effectKey(layer, 1, [4]));
+  });
+
+  it("ignores what is applied after the effects", () => {
+    for (const change of [{ name: "B" }, { opacity: 0.5 }, { blend: "multiply" }, { visible: false }, { mask: { id: "m" } }, { transform: { tx: 1, ty: 0, rotation: 0, scale: 1 } }]) {
+      expect(effectKey({ ...layer, ...change } as unknown as Layer, 1, null)).toBe(base);
+    }
   });
 });
 

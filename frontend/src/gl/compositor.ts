@@ -5,7 +5,7 @@ import type { Affine, ColorAdjust, CurveChannel, Doc, EffectSpec, Frame, Layer, 
 import { adjustActive, curveLut, curveOn, CURVE_LUT_SIZE } from "./curves";
 import { keepWhole, showWhole, type Cached, type View } from "../render/scheduler";
 import { invert, layerLookup, maskLookup, toMat3 } from "./affine";
-import { EffectRunner, planPasses } from "../effects/runner";
+import { EffectFailed, EffectRunner, effectKey, planPasses } from "../effects/runner";
 import type { PendingStrokes } from "../render/strokes";
 import { BLEND_INDEX, GRID_VERTEX, hueMatrix, LAYER_FRAGMENT, PRESENT_FRAGMENT, SOURCE_FRAGMENT, VERTEX } from "./shaders";
 
@@ -33,11 +33,15 @@ class Program {
     vertex = VERTEX,
   ) {
     this.program = gl.createProgram()!;
-    gl.attachShader(this.program, compile(gl, gl.VERTEX_SHADER, vertex));
-    gl.attachShader(this.program, compile(gl, gl.FRAGMENT_SHADER, fragment));
+    const shaders = [compile(gl, gl.VERTEX_SHADER, vertex), compile(gl, gl.FRAGMENT_SHADER, fragment)];
+    for (const s of shaders) gl.attachShader(this.program, s);
     gl.bindAttribLocation(this.program, 0, "aPos");
     gl.linkProgram(this.program);
     if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) throw new Error(`link: ${gl.getProgramInfoLog(this.program)}`);
+    for (const s of shaders) {
+      gl.detachShader(this.program, s);
+      gl.deleteShader(s);
+    }
   }
   loc(name: string): WebGLUniformLocation | null {
     if (!this.locations.has(name)) this.locations.set(name, this.gl.getUniformLocation(this.program, name));
@@ -203,7 +207,11 @@ export class Compositor {
     }
     for (const id of [...this.wholeLayers.keys()]) if (!live.has(id)) this.forget(this.wholeLayers, id);
     for (const id of [...this.wholeMasks.keys()]) if (!live.get(id)?.mask) this.forget(this.wholeMasks, id);
-    for (const id of [...this.effected.keys()]) if (!live.has(id)) this.dropEffected(id);
+    // a layer not drawn (gone, hidden, fully transparent) keeps no effect output
+    for (const id of [...this.effected.keys()]) {
+      const layer = live.get(id);
+      if (!layer || !layer.visible || layer.opacity <= 0) this.dropEffected(id);
+    }
     for (const [id, curves] of this.curveTex) {
       if (!live.has(id)) {
         this.gl.deleteTexture(curves.tex);
@@ -329,7 +337,7 @@ export class Compositor {
    * frame costs nothing. Null for a layer without active effects.
    */
   private effectsFor(layer: Layer, raster: Raster, live: boolean, lookup: Affine): WebGLTexture | null {
-    if (!layer.effects_on || !planPasses(layer.effects, this.effectCatalogue).length) {
+    if (!layer.effects_on || !planPasses(layer.effects, this.effectCatalogue, this.effects.failed).length) {
       this.dropEffected(layer.id);
       return null;
     }
@@ -337,7 +345,7 @@ export class Compositor {
     const onPixels = (stroke && stroke.mode !== 1) || (pending && pending.kind === "layer");
     // strokes are looked up by document (and the live one by screen) position: then the placement counts too
     const strokes = onPixels ? [this.strokeVersion, lookup, stroke && { ...this.window, mode: stroke.mode, opacity: stroke.opacity, colour: stroke.colour }] : null;
-    const key = JSON.stringify([raster.serial, layer.adjust, layer.effects, layer.effects_on, strokes]);
+    const key = effectKey(layer, raster.serial, strokes);
     const cached = this.effected.get(layer.id);
     if (cached?.key === key) return cached.tex;
 
@@ -346,20 +354,29 @@ export class Compositor {
     const viewport = gl.getParameter(gl.VIEWPORT) as Int32Array;
     const { width, height } = raster;
     const source = this.effects.target(width, height);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, source.fbo);
-    gl.viewport(0, 0, width, height);
-    gl.useProgram(this.sourceProgram.program);
-    this.bindSource(this.sourceProgram, layer, raster, live, lookup);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    const out = this.effects.run(source.tex, width, height, layer.effects, raster.region, raster.toLocal);
-    if (out !== source.tex) this.effects.release(source.tex);
-    this.dropEffected(layer.id);
-    this.effected.set(layer.id, { key, tex: out });
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-    gl.useProgram(this.layerProgram.program);
-    return out;
+    try {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, source.fbo);
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(this.sourceProgram.program);
+      this.bindSource(this.sourceProgram, layer, raster, live, lookup);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      const out = this.effects.run(source.tex, width, height, layer.effects, raster.region, raster.toLocal);
+      if (out !== source.tex) this.effects.release(source.tex);
+      this.dropEffected(layer.id);
+      this.effected.set(layer.id, { key, tex: out });
+      return out;
+    } catch (e) {
+      // an effect's shader failed here (the runner logged it and leaves it out from now on):
+      // draw this layer the plain way this frame rather than dark
+      if (!(e instanceof EffectFailed)) throw e;
+      this.effects.release(source.tex);
+      this.dropEffected(layer.id);
+      return null;
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+      gl.useProgram(this.layerProgram.program);
+    }
   }
 
   private drawLayer(layer: Layer, raster: Raster, backdrop: WebGLTexture, clip: WebGLTexture | null = null, maskOnly = false, live = false): void {

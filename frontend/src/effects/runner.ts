@@ -2,17 +2,20 @@
 // Each pass is the effect's GLSL (prelude included) drawn over the raster's pixel grid, reading the
 // previous pass as uIn and the effect's input as uOrig. Row 0 of every texture here is row 0 of
 // the engine's raster (the region's y0): vPx is (column, row) + 0.5, as in the engine's tensors.
-import type { Affine, Effect, EffectSpec, Region, Transform } from "../protocol";
+import type { Affine, Effect, EffectSpec, Layer, Region, Transform } from "../protocol";
 import { invert } from "../gl/affine";
 import { resolveParams, type Uniforms } from "./space";
 
 export type PassStep = { kind: string; pass: number };
 export type Target = { fbo: WebGLFramebuffer; tex: WebGLTexture; width: number; height: number };
 
-/** The passes to draw, in order: every pass of each enabled effect the catalogue knows. */
-export function planPasses(stack: Effect[], catalogue: Record<string, EffectSpec>): PassStep[] {
+/**
+ * The passes to draw, in order: every pass of each enabled effect the catalogue knows, leaving
+ * out the kinds in `failed` (their shader did not compile here).
+ */
+export function planPasses(stack: Effect[], catalogue: Record<string, EffectSpec>, failed: ReadonlySet<string> = new Set()): PassStep[] {
   return stack.flatMap((e) => {
-    const spec = e.enabled ? catalogue[e.kind] : undefined;
+    const spec = e.enabled && !failed.has(e.kind) ? catalogue[e.kind] : undefined;
     return spec ? spec.passes.map((_, pass) => ({ kind: e.kind, pass })) : [];
   });
 }
@@ -21,6 +24,21 @@ export function planPasses(stack: Effect[], catalogue: Record<string, EffectSpec
 export function transformOf(toLocal: Affine): Transform {
   const [a, b, , , tx, ty] = invert(toLocal); // layer -> document: scale * rotation, then the offset
   return { tx, ty, scale: Math.hypot(a, b), rotation: Math.atan2(b, a) };
+}
+
+/**
+ * What a layer's effect output is made from: its raster, colour settings and effects, and the
+ * strokes painted on its pixels (null when none). Opacity, blend, mask and the rest come later.
+ */
+export function effectKey(layer: Layer, rasterSerial: number, strokes: unknown): string {
+  return JSON.stringify([rasterSerial, layer.adjust, layer.effects, layer.effects_on, strokes]);
+}
+
+/** A pass's shader did not compile or link: that effect is left out from now on. */
+export class EffectFailed extends Error {
+  constructor(readonly kind: string, message: string) {
+    super(message);
+  }
 }
 
 const EFFECT_VERTEX = `#version 300 es
@@ -40,6 +58,11 @@ export class EffectRunner {
   private free: Target[] = [];
   private readonly leased = new Map<WebGLTexture, Target>();
   private readonly float: boolean;
+  private readonly broken = new Set<string>();
+  /** Kinds whose shader failed to compile or link, left out of every run. */
+  get failed(): ReadonlySet<string> {
+    return this.broken;
+  }
 
   constructor(private readonly gl: WebGL2RenderingContext) {
     this.float = !!gl.getExtension("EXT_color_buffer_float");
@@ -94,19 +117,30 @@ export class EffectRunner {
     const source = this.catalogue[kind]?.passes[index];
     if (!source) return null;
     const gl = this.gl;
-    const shader = (type: number, src: string) => {
+    const shaders: WebGLShader[] = [];
+    const program = gl.createProgram()!;
+    const fail = (log: string | null): never => {
+      for (const s of shaders) gl.deleteShader(s);
+      gl.deleteProgram(program);
+      this.broken.add(kind);
+      console.warn(`effect ${id} is left out: its shader failed: ${log}`);
+      throw new EffectFailed(kind, `effect ${id}: ${log}`);
+    };
+    for (const [type, src] of [[gl.VERTEX_SHADER, EFFECT_VERTEX], [gl.FRAGMENT_SHADER, source]] as const) {
       const s = gl.createShader(type)!;
+      shaders.push(s);
       gl.shaderSource(s, src);
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`effect ${id}: ${gl.getShaderInfoLog(s)}`);
-      return s;
-    };
-    const program = gl.createProgram()!;
-    gl.attachShader(program, shader(gl.VERTEX_SHADER, EFFECT_VERTEX));
-    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, source));
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) fail(gl.getShaderInfoLog(s));
+      gl.attachShader(program, s);
+    }
     gl.bindAttribLocation(program, 0, "aPos");
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`effect ${id}: ${gl.getProgramInfoLog(program)}`);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) fail(gl.getProgramInfoLog(program));
+    for (const s of shaders) {
+      gl.detachShader(program, s);
+      gl.deleteShader(s); // the linked program keeps what it needs
+    }
     const uniforms = new Map<string, { loc: WebGLUniformLocation; type: number }>();
     const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) as number;
     for (let i = 0; i < count; i++) {
@@ -144,12 +178,20 @@ export class EffectRunner {
     const texOf = (t: Target | null) => (t ? t.tex : input);
     gl.viewport(0, 0, width, height);
     for (const effect of stack) {
-      const spec = effect.enabled ? this.catalogue[effect.kind] : undefined;
+      const spec = effect.enabled && !this.broken.has(effect.kind) ? this.catalogue[effect.kind] : undefined;
       if (!spec) continue;
       const uniforms = resolveParams(spec, effect.params, region, transform);
       const orig: Target | null = current;
       for (let i = 0; i < spec.passes.length; i++) {
-        const pass = this.pass(effect.kind, i);
+        let pass: Pass | null;
+        try {
+          pass = this.pass(effect.kind, i);
+        } catch (e) {
+          // give back what this run holds; the caller's input stays theirs
+          if (current) this.release(current.tex);
+          if (orig && orig !== current) this.release(orig.tex);
+          throw e;
+        }
         if (!pass) continue;
         const out = this.target(width, height);
         gl.bindFramebuffer(gl.FRAMEBUFFER, out.fbo);

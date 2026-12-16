@@ -221,7 +221,7 @@ void main() {
   float as;
   if (uFromEffects) {
     vec4 fx = inside(uv) ? texture(uLayer, uv) : vec4(0.0);
-    cs = fx.a > 1e-8 ? fx.rgb / fx.a : vec3(0.0);
+    cs = fx.a > 1e-8 ? clamp(fx.rgb / fx.a, 0.0, 1.0) : vec3(0.0); // float targets can overshoot
     as = fx.a * uOpacity;
   } else {
     vec4 src = layerSource(uv);
