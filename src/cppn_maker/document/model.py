@@ -158,7 +158,16 @@ class TrainSpec:
     lr: float = 1e-3
     lr_decay: float = 1.0  # the learning rate is multiplied by this every decay_every steps
     decay_every: int = 1000
-    grad_norm: bool = False
+    # The first `warmup` steps of a run from the start climb linearly to the rate; a run that carries
+    # on skips it. "cosine" falls from the rate to lr * lr_end at the step limit (max_steps); "step",
+    # and cosine without a limit, use lr_decay every decay_every steps. Files saved before these
+    # existed load as warmup 0, "step", clip_norm 0 and first_lr 1 (LEGACY_TRAIN in serialize.py).
+    warmup: int = 100
+    schedule: str = "cosine"  # "step" | "cosine"
+    lr_end: float = 0.1
+    grad_norm: bool = False  # every tensor's gradient rescaled to unit size ("Equalise gradients")
+    clip_norm: float = 1.0  # the whole gradient clipped to this length (clip_grad_norm_); 0 = off
+    first_lr: float = 1.0  # the Fourier features' and the first layer's rate, times the learning rate
     resolution: int = 256  # long side of the training grid, in pixels
     z_noise: float = 0.0
     coord_noise: float = 0.0  # in training pixels

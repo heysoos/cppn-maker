@@ -100,10 +100,15 @@ def _net(d: dict) -> NetworkSpec:
     )
 
 
+# Training settings added after files were first saved, as they were before: an old file trains as
+# it did. New documents take TrainSpec's own defaults.
+LEGACY_TRAIN = {"warmup": 0, "schedule": "step", "clip_norm": 0.0, "first_lr": 1.0}
+
+
 def train_spec(d: dict | None) -> TrainSpec | None:
     if d is None:
         return None
-    d = {k: v for k, v in d.items() if k != "patch_zoom"}  # a short-lived earlier way of sizing patches
+    d = {**LEGACY_TRAIN, **{k: v for k, v in d.items() if k != "patch_zoom"}}  # patch_zoom: a short-lived earlier way of sizing patches
     return TrainSpec(**{**d, "objectives": [Objective(**o) for o in d.get("objectives", [])]})
 
 
@@ -318,6 +323,16 @@ def _validate_train(spec: TrainSpec, fail) -> None:
         bad("the learning-rate decay must be greater than 0 and at most 1")
     if not _whole(spec.decay_every, 1) or not _whole(spec.preview_every, 1) or not _whole(spec.snapshot_every, 1):
         bad("decay, preview and snapshot intervals must be whole numbers of at least 1")
+    if not _whole(spec.warmup, 0) or spec.warmup > 100000:
+        bad("the warmup must be a whole number of steps from 0 to 100000")
+    if spec.schedule not in ("step", "cosine"):
+        bad(f"the schedule must be step or cosine, got {spec.schedule!r}")
+    if not _finite(spec.lr_end) or not 0 <= spec.lr_end <= 1:
+        bad("the end rate must be between 0 and 1")
+    if not _finite(spec.clip_norm) or spec.clip_norm < 0:
+        bad("gradient clipping must be a number of at least 0, 0 for none")
+    if not _finite(spec.first_lr) or not 0 < spec.first_lr <= 10:
+        bad("the first layer's rate must be greater than 0 and at most 10")
     if not _whole(spec.max_steps, 0):
         bad("the step limit must be a whole number, 0 for none")
     if not _whole(spec.resolution, TRAIN_RESOLUTION[0]) or spec.resolution > TRAIN_RESOLUTION[1]:
