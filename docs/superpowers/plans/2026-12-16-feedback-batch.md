@@ -115,6 +115,19 @@ Small fixes first, then the panel clean-up, then the big features. Each item: fa
      moves. One undo step per patch drawn or removed. Old saves load with none.
    - Tests: a drawn patch is in every step's batch; pixels outside its shape do not count; with
      Whole canvas off the even grid is not compared.
+10. **Jump to the training layer** (asked 16 December): an icon button just left of Stop in the
+    pinned run bar, no text. It selects the layer that is training and opens its Train tab. Shown
+    only while some layer trains; its help names the layer.
+11. **Icons and structure in the panels** (asked 16 December; mockups first, nothing built before
+    the user picks):
+    - Audit every tab (Network, Train, Layer) for labels that are long, vague or repeated, and for
+      groups that run together. "Look at" needs a better name.
+    - An icon set for the things that recur: goal kinds (an image, target layers, its picture, a
+      layer, a vignette, a spectrum, a style image, its look, its weights), canvas, target, learning
+      rate, decay, resolution, sampling modes, and the like. Icons go beside short labels or replace
+      them where the icon is clear; the help bar keeps the words.
+    - Show two or three directions as mockups (icon style, how sections are set apart), then apply
+      the chosen one tab by tab.
 
 ## 3. Decisions for the user
 
