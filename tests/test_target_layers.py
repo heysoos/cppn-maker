@@ -38,7 +38,7 @@ def _add_target(s, colour=(220, 40, 40), scale=1.0):
 
 def _train(s, objectives, steps=40, **props):
     layer_id = s.doc.layers[0].id
-    s.apply({"op": "set_train", "id": layer_id, "props": {"resolution": 64, "max_steps": steps, "objectives": objectives, **props}})
+    s.apply({"op": "set_train", "id": layer_id, "props": {"resolution": 64, "warmup": 0, "max_steps": steps, "objectives": objectives, **props}})
     s.train_start(layer_id)
     while s.train_run(0.5) is not None:
         pass
@@ -101,7 +101,7 @@ def test_the_original_is_kept_through_pause_resume_and_undo_until_updated(sessio
     start = _state(session)
     assert session.ctx.nets.anchor(layer) is None and session.state()["anchors"] == {}
     objectives = [{"id": "t", "kind": "image", "source": "layers"}, {"id": "keep", "kind": "style", "source": "original", "weight": 0.5}]
-    session.apply({"op": "set_train", "id": layer.id, "props": {"resolution": 64, "objectives": objectives}})
+    session.apply({"op": "set_train", "id": layer.id, "props": {"resolution": 64, "warmup": 0, "objectives": objectives}})
     session.train_start(layer.id)
     session.train_run(0.3)
     session.train_pause()

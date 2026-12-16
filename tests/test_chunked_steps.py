@@ -31,7 +31,7 @@ def _session(device, tmp_path, name, **props):
     s.apply({"op": "set_net", "id": layer, "props": {"widths": [32, 16], "z_dim": 4}})
     asset = s.import_asset(_png(), "target.png")["id"]
     objectives = [{"id": "pixels", "kind": "image", "asset": asset}, {"id": "structure", "kind": "image", "asset": asset, "metric": "ssim"}, {"id": "weights", "kind": "anchor", "weight": 0.1}]
-    s.apply({"op": "set_train", "id": layer, "props": {"resolution": 64, "objectives": objectives, **props}})
+    s.apply({"op": "set_train", "id": layer, "props": {"resolution": 64, "warmup": 0, "objectives": objectives, **props}})
     return s, layer
 
 

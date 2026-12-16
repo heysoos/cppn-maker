@@ -33,7 +33,7 @@ def session(device, tmp_path):
     s.apply({"op": "set_canvas", "props": {"width_px": 300, "height_px": 200}})
     s.apply({"op": "set_net", "id": layer, "props": {"widths": [32, 16], "z_dim": 4}})
     asset = s.import_asset(_target_png(), "target.png")["id"]
-    s.apply({"op": "set_train", "id": layer, "props": {"resolution": 64, "preview_every": 5, "objectives": [{"id": "img", "kind": "image", "asset": asset}]}})
+    s.apply({"op": "set_train", "id": layer, "props": {"resolution": 64, "warmup": 0, "preview_every": 5, "objectives": [{"id": "img", "kind": "image", "asset": asset}]}})
     s.new_history()
     return s
 

@@ -46,6 +46,32 @@ def _on_cpu(value):
     return copy.deepcopy(value)
 
 
+def learning_rate(spec, step: int, start_step: int) -> float:
+    """The rate for the step taken after `step` steps, in a run that began at `start_step`.
+    A run from the very start warms up over its first `spec.warmup` steps; one that carries on
+    does not. "cosine" falls from the rate to lr * lr_end at the step limit, counting this run's
+    steps after the warmup; "step", and cosine without a limit, multiply by lr_decay every
+    decay_every steps."""
+    warm = spec.warmup if start_step == 0 else 0
+    if spec.schedule == "cosine" and spec.max_steps > 0:
+        span = max(1, spec.max_steps - warm)
+        p = min(1.0, max(0.0, (step - start_step - warm) / span))
+        lr = spec.lr * (spec.lr_end + (1 - spec.lr_end) * 0.5 * (1 + math.cos(math.pi * p)))
+    else:
+        lr = spec.lr * spec.lr_decay ** (step // spec.decay_every)
+    if warm > 0:
+        lr *= min(1.0, (step + 1) / warm)
+    return lr
+
+
+SLOW = ("first.", "proj.", "amp", "freq", "phase", "inp.", "zin.")  # what feeds the first hidden layer
+
+
+def slow_parameters(net) -> list:
+    """The Fourier features and the first layer: what `first_lr` slows down."""
+    return [p for name, p in net.named_parameters() if name.startswith(SLOW)]
+
+
 class Trainer:
     def __init__(self, layer_id: str, ctx: RenderContext, resume: dict | None = None):
         """`resume` is what `state()` returned when this layer was last trained: the run carries
@@ -61,6 +87,7 @@ class Trainer:
         self._keep_every = 1
         self._opt = None
         self._opt_key = None
+        self._split = False  # whether the optimiser has a slower group for the first layer
         self._targets: dict = {}
         self._vgg = None
         self._slice: dict = {}  # what the current slice trains on: document, layer, grid
@@ -125,25 +152,41 @@ class Trainer:
 
     def _optimizer(self, net, spec):
         key = (id(net), spec.optimizer, spec.trainable)
-        if self._opt_key != key:
+        split = spec.first_lr != 1.0
+        if self._opt_key != key or self._split != split:
+            old = self._opt if self._opt_key == key else None  # only the groups change: keep its memory
             for p in net.parameters():
                 p.requires_grad_(True)
             if spec.trainable == "freeze_readout":
                 for p in net.readout.parameters():
                     p.requires_grad_(False)
             params = [p for p in net.parameters() if p.requires_grad]
+            if split:  # the Fourier features and the first layer in a group of their own
+                slow = {id(p) for p in slow_parameters(net)}
+                groups = [{"params": [p for p in params if id(p) not in slow]}, {"params": [p for p in params if id(p) in slow], "slow": True}]
+                params = [g for g in groups if g["params"]]
             self._opt = torch.optim.Adam(params, lr=spec.lr) if spec.optimizer == "adam" else torch.optim.SGD(params, lr=spec.lr)
-            self._opt_key = key
-            resume, self._resume = self._resume, None
-            if resume is not None and resume["opt"] is not None and (resume["optimizer"], resume["trainable"]) == (spec.optimizer, spec.trainable):
-                try:  # the optimiser's memory of the last run: without it the first steps are full-size
-                    self._opt.load_state_dict(_on_cpu(resume["opt"]))
-                except (ValueError, KeyError, RuntimeError):
-                    pass  # it no longer fits this network: start the optimiser afresh
-        self.lr = spec.lr * spec.lr_decay ** (self.step // spec.decay_every)
-        for group in self._opt.param_groups:
-            group["lr"] = self.lr
+            self._opt_key, self._split = key, split
+            if old is not None:
+                for group in self._opt.param_groups:
+                    for p in group["params"]:
+                        if p in old.state:
+                            self._opt.state[p] = old.state[p]
+            else:
+                resume, self._resume = self._resume, None
+                if resume is not None and resume["opt"] is not None and (resume["optimizer"], resume["trainable"]) == (spec.optimizer, spec.trainable):
+                    try:  # the optimiser's memory of the last run: without it the first steps are full-size
+                        self._opt.load_state_dict(_on_cpu(resume["opt"]))
+                    except (ValueError, KeyError, RuntimeError):
+                        pass  # it no longer fits this network: start the optimiser afresh
+        self._set_lr(spec)
         return self._opt
+
+    def _set_lr(self, spec) -> None:
+        """The rate for the next step, on every group: the first layer's times first_lr."""
+        self.lr = learning_rate(spec, self.step, self.start_step)
+        for group in self._opt.param_groups:
+            group["lr"] = self.lr * (spec.first_lr if group.get("slow") else 1.0)
 
     def _source_key(self, o: Objective):
         """Changes when the picture an objective compares against would."""
@@ -639,10 +682,13 @@ class Trainer:
                     if gave_way:  # something more urgent turned up: the step is dropped, the network untouched
                         opt.zero_grad(set_to_none=True)
                         break
-                if spec.grad_norm:
+                if spec.grad_norm:  # every tensor's gradient to unit size
                     for p in net.parameters():
                         if p.grad is not None:
                             p.grad /= p.grad.norm() + 1e-8
+                if spec.clip_norm > 0:  # the whole gradient no longer than clip_norm
+                    torch.nn.utils.clip_grad_norm_([p for p in net.parameters() if p.grad is not None], spec.clip_norm)
+                self._set_lr(spec)
                 opt.step()
 
                 self.step += 1
@@ -651,8 +697,6 @@ class Trainer:
                 self._record()
                 if self.step % spec.preview_every == 0:
                     result["preview"] = True
-                if self.step % spec.decay_every == 0:
-                    self._optimizer(net, spec)
                 if spec.max_steps and self.step - self.start_step >= spec.max_steps:
                     self._stop("Reached the step limit.")
                     break
