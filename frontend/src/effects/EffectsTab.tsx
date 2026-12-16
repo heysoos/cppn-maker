@@ -68,8 +68,9 @@ function useLayerPicture(layer: Layer): RawPicture | null {
 function Pic({ raw, look, upTo }: { raw: RawPicture | null; look: Look; upTo?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const catalogue = useApp((s) => s.effectCatalogue);
-  const key = lookKey(look);
-  useEffect(() => drawOwnLook(ref.current, raw, look, upTo), [raw, key, upTo, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
+  // only what this picture shows: an edit to a later step leaves it alone
+  const key = lookKey(look, upTo, !!raw?.toLocal);
+  useEffect(() => drawOwnLook(ref.current, raw, look, upTo), [raw, key, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
   return <canvas ref={ref} className="fx-pic" width={raw?.width ?? 1} height={raw?.height ?? 1} />;
 }
 

@@ -328,7 +328,7 @@ function BeforeAfter({ layer, onPixels }: { layer: Layer; onPixels: (pixels: Ima
   }, [layer.id, key, busy, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // colour and effect edits are drawn here, without asking the engine
-  const look = lookKey(layer);
+  const look = lookKey(layer, Infinity, !!raw.current?.toLocal);
   useEffect(() => {
     const src = raw.current;
     if (!src || !before.current || !after.current) return;

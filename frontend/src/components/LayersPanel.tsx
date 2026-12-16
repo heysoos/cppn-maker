@@ -42,7 +42,7 @@ export function Thumb({ layer, view = "list", painting, onPick }: { layer: Layer
   const ref = useRef<HTMLCanvasElement>(null);
   const raw = useRef<RawPicture | null>(null);
   const [got, setGot] = useState(0);
-  const look = lookKey(layer);
+  const look = lookKey(layer, Infinity, !!raw.current?.toLocal); // a thumbnail carries its placement: a drag does not redraw it
   const catalogue = useApp((s) => s.effectCatalogue);
   const key = useApp((s) => s.renderKeys[layer.id]);
   const busy = useApp((s) => s.gestures > 0);

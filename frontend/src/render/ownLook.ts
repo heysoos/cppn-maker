@@ -55,15 +55,41 @@ export function ownLook(raw: RawPicture, look: Look, upTo?: number): Uint8Clampe
   return runEffects(adjusted, raw.width, raw.height, stack, raw.region ?? wholeCanvas(raw), raw.toLocal ?? localAffine(look.transform), short(raw)) ?? adjusted;
 }
 
-/** Draw a layer's picture as the canvas shows it. Nothing happens until both are there. */
-export function drawOwnLook(canvas: HTMLCanvasElement | null | undefined, raw: RawPicture | null | undefined, look: Look, upTo?: number): void {
-  if (!canvas || !raw) return;
+// Pictures waiting for the next animation frame, the latest request for each: a slider drag asks
+// many times a frame, and each draw reads the GPU back synchronously.
+const queued = new Map<HTMLCanvasElement, () => void>();
+let frameAsked = false;
+
+function flush(): void {
+  frameAsked = false;
+  const jobs = [...queued.values()];
+  queued.clear();
+  for (const job of jobs) job();
+}
+
+function drawNow(canvas: HTMLCanvasElement, raw: RawPicture, look: Look, upTo?: number): void {
   if (canvas.width !== raw.width) canvas.width = raw.width;
   if (canvas.height !== raw.height) canvas.height = raw.height;
   canvas.getContext("2d")!.putImageData(new ImageData(ownLook(raw, look, upTo), raw.width, raw.height), 0, 0);
 }
 
-/** Everything a picture of the layer is drawn with: when it changes, the picture is drawn again. */
-export function lookKey(look: Look): string {
-  return JSON.stringify([look.adjust, look.effects, look.effects_on, look.transform]);
+/** Draw a layer's picture as the canvas shows it, at the next animation frame: several asks for
+ *  one picture within a frame draw it once, with the latest. Nothing happens until both are there. */
+export function drawOwnLook(canvas: HTMLCanvasElement | null | undefined, raw: RawPicture | null | undefined, look: Look, upTo?: number): void {
+  if (!canvas || !raw) return;
+  queued.set(canvas, () => drawNow(canvas, raw, look, upTo));
+  if (frameAsked) return;
+  frameAsked = true;
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(flush);
+  else setTimeout(flush, 0);
+}
+
+/**
+ * Everything a picture of the layer through its first `upTo` switched-on steps is drawn with:
+ * when it changes, the picture is drawn again. The colour settings and those steps only, so an
+ * edit to a later step leaves it alone; the placement only when the picture does not carry its
+ * own (`placed`: the engine sent its `toLocal`), as ownLook then uses that one.
+ */
+export function lookKey(look: Look, upTo = Infinity, placed = false): string {
+  return JSON.stringify([look.adjust, stackFor(look, upTo), placed ? null : look.transform]);
 }

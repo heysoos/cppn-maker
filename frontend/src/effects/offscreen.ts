@@ -6,7 +6,7 @@ import type { Affine, Effect, EffectSpec, Region } from "../protocol";
 import { useApp } from "../state/store";
 import { EffectFailed, EffectRunner } from "./runner";
 
-type Offscreen = { gl: WebGL2RenderingContext; runner: EffectRunner };
+type Offscreen = { gl: WebGL2RenderingContext; runner: EffectRunner; buffers: Map<string, Buffers> };
 
 let shared: Offscreen | null = null;
 let unavailable = false;
@@ -30,7 +30,7 @@ export function offscreenRunner(): Offscreen | null {
   gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
   gl.disable(gl.BLEND);
   gl.disable(gl.DEPTH_TEST);
-  shared = { gl, runner: new EffectRunner(gl) };
+  shared = { gl, runner: new EffectRunner(gl), buffers: new Map() };
   straight.delete(gl);
   return shared;
 }
@@ -68,20 +68,64 @@ function straightProgram(gl: WebGL2RenderingContext): WebGLProgram {
   return program;
 }
 
+/** What one picture size needs, kept for the next picture of that size: the float input texture
+ *  and its upload buffer, the byte texture and framebuffer the result is read back from. */
+type Buffers = { input: WebGLTexture; premul: Float32Array; bytes: WebGLTexture; fbo: WebGLFramebuffer; result: Uint8Array };
+const KEEP_SIZES = 8; // the layer list, the tabs, the tiles: a few sizes at a time
+
+function buffersFor(off: Offscreen, width: number, height: number): Buffers {
+  const { gl, buffers } = off;
+  const key = `${width}x${height}`;
+  const known = buffers.get(key);
+  if (known) {
+    buffers.delete(key); // most recently used last
+    buffers.set(key, known);
+    return known;
+  }
+  const texture = (internal: number, format: number, type: number) => {
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, internal, width, height, 0, format, type, null);
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
+    return tex;
+  };
+  const input = texture(gl.RGBA16F, gl.RGBA, gl.FLOAT);
+  const bytes = texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+  const fbo = gl.createFramebuffer()!;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bytes, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  const made: Buffers = { input, premul: new Float32Array(width * height * 4), bytes, fbo, result: new Uint8Array(width * height * 4) };
+  buffers.set(key, made);
+  while (buffers.size > KEEP_SIZES) {
+    const [oldest, old] = buffers.entries().next().value as [string, Buffers];
+    buffers.delete(oldest);
+    gl.deleteFramebuffer(old.fbo);
+    gl.deleteTexture(old.bytes);
+    gl.deleteTexture(old.input);
+  }
+  return made;
+}
+
 /**
  * `pixels` (RGBA8, straight alpha, colour settings already in) with `stack` run over them, as
  * straight-alpha RGBA8 rows in the same order. `region` is the pixels' part of the canvas and
- * `toLocal` the layer placement they were rendered under, `short` the canvas's short side: effect sizes are resolved against them,
- * so a blur looks the same, relative to the picture, at any picture size. Null when there is no
- * WebGL2 here.
+ * `toLocal` the layer placement they were rendered under, `short` the canvas's short side: effect
+ * sizes are resolved against them, so a blur looks the same, relative to the picture, at any
+ * picture size. Null when there is no WebGL2 here.
  */
 export function runEffects(pixels: Uint8ClampedArray, width: number, height: number, stack: Effect[], region: Region, toLocal: Affine, short: number, catalogue: Record<string, EffectSpec> = useApp.getState().effectCatalogue): Uint8ClampedArray<ArrayBuffer> | null {
   const off = offscreenRunner();
-  if (!off) return null;
+  return off ? runEffectsOn(off, pixels, width, height, stack, region, toLocal, short, catalogue) : null;
+}
+
+/** runEffects on a given offscreen context. Its textures and framebuffer are kept for each size. */
+export function runEffectsOn(off: Offscreen, pixels: Uint8ClampedArray, width: number, height: number, stack: Effect[], region: Region, toLocal: Affine, short: number, catalogue: Record<string, EffectSpec>): Uint8ClampedArray<ArrayBuffer> {
   const { gl, runner } = off;
   runner.setCatalogue(catalogue);
+  const b = buffersFor(off, width, height);
   // premultiplied, in floats: the canvas's source pass writes a float target too
-  const premul = new Float32Array(width * height * 4);
+  const premul = b.premul;
   for (let i = 0; i < premul.length; i += 4) {
     const a = pixels[i + 3] / 255;
     premul[i] = (pixels[i] / 255) * a;
@@ -89,15 +133,13 @@ export function runEffects(pixels: Uint8ClampedArray, width: number, height: num
     premul[i + 2] = (pixels[i + 2] / 255) * a;
     premul[i + 3] = a;
   }
-  const input = gl.createTexture()!;
-  gl.bindTexture(gl.TEXTURE_2D, input);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.FLOAT, premul);
-  for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
-  let out: WebGLTexture = input;
+  gl.bindTexture(gl.TEXTURE_2D, b.input);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.FLOAT, premul);
+  let out: WebGLTexture = b.input;
   try {
     for (;;) {
       try {
-        out = runner.run(input, width, height, stack, region, toLocal, short);
+        out = runner.run(b.input, width, height, stack, region, toLocal, short);
         break;
       } catch (e) {
         // that effect's shader failed here: the runner leaves it out from now on, as the canvas does
@@ -105,12 +147,7 @@ export function runEffects(pixels: Uint8ClampedArray, width: number, height: num
       }
     }
     // to straight-alpha bytes
-    const fbo = gl.createFramebuffer()!;
-    const bytes = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, bytes);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bytes, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, b.fbo);
     gl.viewport(0, 0, width, height);
     const program = straightProgram(gl);
     gl.useProgram(program);
@@ -118,14 +155,10 @@ export function runEffects(pixels: Uint8ClampedArray, width: number, height: num
     gl.bindTexture(gl.TEXTURE_2D, out);
     gl.uniform1i(gl.getUniformLocation(program, "uIn"), 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    const result = new Uint8Array(width * height * 4);
-    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, result); // row 0 is the pixels' row 0
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(fbo);
-    gl.deleteTexture(bytes);
-    return new Uint8ClampedArray(result.buffer);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, b.result); // row 0 is the pixels' row 0
+    return new Uint8ClampedArray(b.result); // a copy: the buffer is used again by the next picture of this size
   } finally {
-    if (out !== input) runner.release(out);
-    gl.deleteTexture(input);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (out !== b.input) runner.release(out);
   }
 }
