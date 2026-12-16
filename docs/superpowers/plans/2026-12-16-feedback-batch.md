@@ -1,0 +1,96 @@
+# Feedback batch, 16 December 2026
+
+What the user asked for, what was checked, and the plan. Checked in a scratch copy of the app at
+1000 px wide (Train, Network, Layer tabs) and in the code.
+
+## 1. Requests and findings
+
+| # | Request | Finding |
+|---|---------|---------|
+| 1 | Better name for "curve" in the help | It is a tone curve (Bézier points with handles, as in Photoshop Curves / Lightroom). Help key is `curve` in `CurveEditor.tsx`. |
+| 2 | Histogram behind the curve | None today. |
+| 3 | Levels sliders under the curve (black, grey, white input; output range) | None today. Levels is a special case of a curve, so it fits: Levels sets the input range and gamma, the curve applies after. |
+| 4 | Hint text all over the panels should live in the help bar | Confirmed: Train ("Point at the chart…", "Each run is one undo step…"), Network ("Click a formula…"), Layer (text under the curve, under Mask). Breaks style rule 17. |
+| 5 | Wheel over the training log zooms instead of scrolling | Confirmed: `TrainTab.tsx:115` takes every wheel event over the loss chart. Other "dead" spots likely nested scrollers; check each. |
+| 6 | Start/Stop training pinned at the top of Train | Not pinned; scrolls away. |
+| 7 | Text layers: vector, can be targets, floating Character panel (font, size, bold, italic, fill, stroke, tracking, leading, alignment) | No text layer kind. Needs a new layer kind in engine + UI. |
+| 8 | Objectives layout is a mess; clipped text was planned and never fixed | Confirmed clipped: "Match the target l…", "Stay near the o…", "Anchor to the …", preset names on Network. `cppnAudit()` reports nothing: it does not test for clipping, which is why the fix slipped through. |
+| 9 | Brush as a real brush, an eraser, a marquee to select and delete | Brush already paints and erases pixels on image and paint layers (mode switch in the brush bar). Missing: an Eraser tool of its own (E), a marquee selection, Delete inside it. |
+| 10 | Ctrl+T box is the whole canvas for a small image | Confirmed: `transformBox.ts:9` always uses the canvas frame, not the layer's content bounds. |
+| 10b | Ctrl+T: no scale/rotate cursors on edges and corners; Esc should cancel | Confirmed: cursor is only set for the brush (`CanvasView.tsx:289`); no Esc handling in transform mode. |
+| 11 | Thumbnails for .cppn files | Saves already contain `thumb.png` (the composite of shown layers). Explorer thumbnails need a native Windows shell extension (why Photoshop leaves it to Bridge). |
+| 12 | Double-click a .cppn opens the app | No file association. `cppn-maker app <file>` already opens a file. |
+| 13 | Open/Save and Export remember separate folders | Dialogs pass no folder (`app/dialogs.py`), so Windows reuses the last one used by any dialog. |
+| 14 | Open Recent | None. |
+| 15 | Button labels read like sentences | Confirmed: context menu ("Add a mask and paint on it", "New paint layer above", "Release from the layer below"), tools ("Move layer", "Rotate layer", "Scale layer"). |
+| 16 | Inputs: formula chips are a ragged, uncentred run | Confirmed. Mockups A, B, C drawn in the chat. |
+
+## 2. Plan, in order
+
+Small fixes first, then the panel clean-up, then the big features. Each item: failing test first.
+
+1. **Quick fixes**
+   - Wheel over the loss chart scrolls the panel; Ctrl+wheel zooms. Check for other nested scrollers.
+   - Ctrl+T box from the layer's content bounds (image: its alpha bounds, CPPN/fill: the frame).
+     Hover cursors for move, scale (per corner/edge direction) and rotate. Esc restores the
+     transforms from the start of the session; Enter commits.
+   - Separate last folders for projects and exports, kept in `~/.cppn-maker/settings.json`.
+   - File > Open Recent (last 10), with each save's `thumb.png`.
+   - `.cppn` file association: per-user registry keys (HKCU, no admin) written by
+     `cppn-maker register`, also offered on first run. No Explorer thumbnails.
+2. **Wording pass**: menu items and tool names to one or two words ("Paint mask", "Show mask",
+   "Delete mask", "+ Layer", "Clip", "Release", "Move", "Rotate", "Scale"). Add the
+   long forms to `vocabulary.test.ts` as banned.
+3. **Panel clean-up**
+   - Move every on-screen hint into help; a test fails on a `.hint` paragraph.
+   - Extend `cppnAudit()` to flag any text whose `scrollWidth > clientWidth`; fix every hit at
+     320 px (shorter names, two-line cards).
+   - Train: Start/Stop and the step count pinned to the top of the tab, always visible while
+     the settings below scroll.
+   - Objectives redesign: mockups first, user picks.
+   - Inputs: layout B, chosen. Columns in, smooth (two wide), discrete; one shared header row
+     and one row grid, so tops and bottoms line up. Same height as today.
+4. **Curves**: rename to "Tone curve"; histogram of the layer (all or per channel) behind it;
+   Levels row under it (black, grey, white input triangles; output black and white). Engine and
+   GL shader both apply levels before the curve.
+5. **Layer kinds and Rasterize** (comes before painting)
+   - Live layers, edited only through their settings: **CPPN**, **Text**, **Image** (an import:
+     its original file is kept, so moving and scaling never lose detail).
+   - One generic **Layer** of pixels: the brush, eraser, marquee and fill work on it. It
+     replaces today's paint layers and painted-on image layers.
+   - **Rasterize** (right-click, and Layer menu) turns any live layer into a Layer at the
+     canvas's full resolution. One undo step. A CPPN layer loses its network, a text layer its
+     text; its mask, blend, opacity, colour settings and target role stay.
+   - Every kind can be a target, be masked and be trained toward; only a CPPN layer trains.
+   - Live layers are locked to the brush, eraser and marquee (decided 16 December). Painting
+     on one asks: Rasterize, or + Layer above.
+   - Fill layers stop being a kind: Fill fills a Layer or the selection with a
+     colour or gradient. Old saves still open; their fill layers load as Layers.
+   - Old saves: image layers with paint become Layers; untouched imports stay Image.
+6. **Painting** (mockup in the chat, 16 December)
+   - **What the brush paints follows the thumbnail**, as in Photoshop: click a layer's picture
+     to paint pixels, its mask thumbnail to paint the mask. The active thumbnail is outlined.
+     Clicking the mask thumbnail also picks the brush. CPPN and fill layers have no pixels: B on
+     one paints its mask; a pixel stroke on any live layer asks: Rasterize, or + Layer.
+   - **Paint bar**: preset tips (hard round, soft round, airbrush, flat, calligraphy, chalk,
+     spatter), foreground/background colour (X swaps), Size, Hardness, Opacity, Flow; folded:
+     Spacing, Angle, Roundness, Scatter. `[` `]` size, `Shift+[` `]` hardness, 0-9 opacity.
+   - **Mask bar**: shown only when painting a mask. Hide/Reveal (X swaps), a few tips, Size,
+     Hardness, Opacity, and the Overlay/Result/Mask views as today.
+   - **Eraser (E)**: the same tips, removes pixels (on a mask: hides).
+   - **Engine**: strokes become stamped dabs of a tip (shape, hardness, angle, roundness,
+     spacing, scatter, texture) instead of distance to a line; Opacity caps the stroke, Flow is
+     per dab. The canvas preview (`render/strokes.ts`) uses the same tips.
+   - **Masks must not change**: a test paints with the hard and soft round tips and checks the
+     result matches today's `stroke_coverage` within a pixel's tolerance; existing mask, undo and
+     saved-file tests stay green; a preview-against-engine test for every tip.
+   - **Marquee (M)**: rectangle and ellipse; Delete clears pixels (or hides in a mask), Ctrl+D
+     deselects, the brush stays inside the selection.
+7. **Text layers**: new `text` layer kind (text, font, size, weight, italic, fill, stroke,
+   tracking, leading, alignment), rendered as vectors at any resolution by the engine; can be a
+   target like any layer. Floating Character panel like the brush bar. Spec and mockup first.
+
+## 3. Decisions for the user
+
+- Thumbnails: in-app only (Open Recent, open dialog), no Explorer shell extension.
+- Text layers: fonts installed on the system only, or bundled ones too.
