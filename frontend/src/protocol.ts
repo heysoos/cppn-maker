@@ -98,6 +98,10 @@ export type Objective = {
   fit: "cover" | "contain" | "stretch";
   metric: "mse" | "luma" | "ssim";
   match_contrast: boolean;
+  /** image: how a miss counts. Absolute is Charbonnier's smooth |d|. */
+  error: "squared" | "absolute";
+  /** image: also compare blurred copies, each half the size; this many sizes in all (1-4). */
+  scales: number;
   style_weights: number[];
   spectrum: "image" | "slope";
   beta: number;
@@ -128,6 +132,8 @@ export type TrainSpec = {
   grad_norm: boolean;
   /** The whole gradient clipped to this length; 0 = off. */
   clip_norm: number;
+  /** Previews and the kept result use the weights averaged over recent steps (EMA); 0 = off. */
+  ema: number;
   /** The Fourier features' and first layer's rate, as a share of lr. */
   first_lr: number;
   /** Fourier waves (not classic) fade in coarsest first over this many steps; 0 = all at once. */
@@ -172,6 +178,7 @@ export const DEFAULT_TRAIN: TrainSpec = {
   lr_end: 0.1,
   grad_norm: false,
   clip_norm: 1,
+  ema: 0,
   first_lr: 1,
   fourier_anneal: 0,
   resolution: 256,
@@ -214,6 +221,8 @@ export function newObjective(kind: Objective["kind"], asset: string | null, sour
     fit: "cover",
     metric: "mse",
     match_contrast: false,
+    error: "squared",
+    scales: 1,
     style_weights: [1, 1, 1, 1, 1],
     spectrum: asset ? "image" : "slope",
     beta: 2,

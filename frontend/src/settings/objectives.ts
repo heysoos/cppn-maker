@@ -118,6 +118,16 @@ export const OBJECTIVE = {
     help: "Evens out brightness and contrast first, so the right shapes are not penalised for being darker or flatter.",
     default: false,
   }),
+  error: choice({
+    label: "Errors",
+    help: "Squared smooths over small misses. Absolute keeps edges sharper and shrugs off a few far-off pixels.",
+    default: "squared",
+    options: [
+      { value: "squared", label: "Squared" },
+      { value: "absolute", label: "Absolute" },
+    ],
+  }),
+  scales: amount({ label: "Scales", help: "Also compare blurred copies, each half the size, so the overall layout counts more.", min: 1, max: 4, digits: 0, default: 1 }),
   fit: choice({
     label: "Placement",
     help: "How the image sits on the canvas. Fill crops it; Fit shows all of it; Stretch distorts it.",

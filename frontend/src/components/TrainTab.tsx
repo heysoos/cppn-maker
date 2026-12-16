@@ -835,6 +835,13 @@ function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange,
               {o.metric !== "ssim" && <Setting spec={OBJECTIVE.match_contrast} value={o.match_contrast} onChange={(match_contrast) => onChange({ match_contrast })} />}
             </>
           )}
+          {o.kind === "image" && (
+            <details className="fold">
+              <summary>Errors and scales</summary>
+              {(o.metric !== "ssim" || colours !== 3) && <Setting spec={OBJECTIVE.error} value={o.error ?? "squared"} onChange={(error) => onChange({ error: error as Objective["error"] })} />}
+              <Setting spec={OBJECTIVE.scales} value={o.scales ?? 1} onChange={(scales, g) => onChange({ scales: Math.round(scales) }, g)} />
+            </details>
+          )}
           {o.kind === "spectral" && o.source === "image" && (
             <>
               <Segmented
@@ -1140,6 +1147,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
           {spec.schedule === "cosine" && <Setting spec={TRAIN.lr_end} value={spec.lr_end} onChange={(lr_end, g) => set({ lr_end }, g)} />}
         </LrGroup>
         <Setting spec={TRAIN.clip_norm} value={spec.clip_norm} onChange={(clip_norm, g) => set({ clip_norm }, g)} />
+        <Setting spec={TRAIN.ema} value={spec.ema ?? 0} onChange={(ema, g) => set({ ema }, g)} />
         <Setting spec={TRAIN.first_lr} value={spec.first_lr} onChange={(first_lr, g) => set({ first_lr }, g)} />
         {layer.net.fourier && layer.net.activation !== "sine" && (layer.net.fourier_mode ?? "classic") !== "classic" && (
           <Setting spec={TRAIN.fourier_anneal} value={spec.fourier_anneal ?? 0} onChange={(v, g) => set({ fourier_anneal: Math.max(0, Math.round(v)) }, g)} />

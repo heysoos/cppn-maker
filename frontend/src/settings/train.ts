@@ -74,6 +74,14 @@ export const TRAIN = {
     digits: 2,
     default: 1,
   }),
+  ema: amount({
+    label: "Smoothing",
+    help: "Previews and the result use weights averaged over recent steps: steadier, less shimmer. 0: off.",
+    min: 0,
+    max: 0.999,
+    digits: 3,
+    default: 0,
+  }),
   first_lr: amount({
     label: "First layer rate",
     help: "The Fourier features and first layer learn at this share of the rate. Lower keeps the overall layout steady.",
