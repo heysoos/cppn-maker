@@ -83,6 +83,15 @@ export function pasteLayers(): void {
   state.sendCmd({ op: "paste_layers", above: state.selectedId });
 }
 
+/** Turn a live layer into pixels at the canvas's full resolution. A big canvas takes a while. */
+export function rasterize(id: string): void {
+  const state = useApp.getState();
+  const layer = state.doc?.layers.find((l) => l.id === id);
+  if (!layer) return;
+  state.notify(`Rasterizing ${layer.name}…`, "info");
+  state.sendCmd({ op: "rasterize_layer", id });
+}
+
 export function deleteSelected(): void {
   const state = useApp.getState();
   const step = newGestureId();

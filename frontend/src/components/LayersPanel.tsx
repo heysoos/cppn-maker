@@ -9,6 +9,8 @@ import { drawOwnLook, rawPicture, type RawPicture } from "../render/ownLook";
 import { thumbAsk } from "../render/thumbs";
 import { isSoloing, toggleSolo } from "../solo";
 import { newGestureId, useApp } from "../state/store";
+import { hasPixels } from "../layers/kinds";
+import { rasterize } from "../actions";
 import { liveRun, trainingMark } from "../training";
 import { IconButton, pretty, Segmented, Select } from "./controls";
 import { BrushIcon, CopyIcon, EyeIcon, FillIcon, GoToIcon, ImageIcon, StopIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
@@ -144,6 +146,7 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
         setTool("brush");
       })}
       {item(layer.clip ? "Release" : "Clip", () => sendCmd({ op: "set_layer", id: layer.id, props: { clip: !layer.clip } }), index === 0 && !layer.clip)}
+      {!hasPixels(layer) && item("Rasterize", () => rasterize(layer.id))}
     </ul>
   );
 }
@@ -180,7 +183,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       data-solo={soloed || undefined}
       data-muted={(soloing && !soloed) || undefined}
       data-clip={layer.clip || undefined}
-      title={layer.clip ? "Clipped to the layer below: it shows only where that layer does. Alt-click to release it." : "Right-click for masks and paint layers. Alt-click clips this layer to the one below, so it shows only where that layer does."}
+      title={layer.clip ? "Clipped to the layer below: it shows only where that layer does. Alt-click to release it." : "Right-click for masks, paint layers and Rasterize. Alt-click clips this layer to the one below, so it shows only where that layer does."}
       onClick={(e) => {
         // Alt-click: clip this layer to the one below (a clipping mask), or release it
         if (e.altKey && (index > 0 || layer.clip)) sendCmd({ op: "set_layer", id: layer.id, props: { clip: !layer.clip } });

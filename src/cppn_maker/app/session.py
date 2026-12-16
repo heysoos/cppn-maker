@@ -60,7 +60,7 @@ from ..render.layer import RenderContext, build_inputs, render_layer, render_mas
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
 _TRAIN_FIELDS = {f.name for f in dataclasses.fields(TrainSpec)}
-_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "remove_layer"}
+_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "remove_layer", "rasterize_layer"}
 _LAYER_LABELS = {
     "name": "Rename layer",
     "visible": "Show or hide layer",
@@ -902,6 +902,27 @@ class Session:
             raise CommandError("only a fill layer has a fill")
         _set_fill(layer, cmd["props"])
         return "Change fill", None, {}
+
+    def _op_rasterize_layer(self, doc, cmd):
+        """A live layer (CPPN, fill, an imported image) as pixels covering the canvas at its full
+        resolution, which the brush can paint. It looks the same: its transform is drawn into the
+        pixels, and a mask that moved with it stays where it is. Everything else stays."""
+        layer = _find(doc, cmd["id"])
+        if isinstance(layer, ImageLayer) and layer.paint:
+            raise CommandError(f"layer {layer.name!r} is already a layer of pixels")
+        canvas = doc.canvas
+        region = canvas_region(canvas, canvas.width_px, canvas.height_px)
+        rgba = render_layer(layer, canvas, region, self.ctx)
+        asset = self.ctx.assets.add_array((rgba.clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy())
+        mask = layer.mask
+        if mask is not None and mask.linked:
+            mask.transform = compose(layer.transform, mask.transform)  # the mask stays where it is
+        pixels = ImageLayer(
+            id=layer.id, name=layer.name, asset=asset, visible=layer.visible, opacity=layer.opacity, blend=layer.blend,
+            transform=Transform(), mask=mask, adjust=layer.adjust, target=layer.target, paint=True, clip=layer.clip,
+        )
+        doc.layers[doc.layers.index(layer)] = pixels
+        return "Rasterize layer", None, {}
 
     def _op_remove_layer(self, doc, cmd):
         doc.layers.remove(_find(doc, cmd["id"]))

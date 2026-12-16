@@ -12,6 +12,7 @@ import { PendingStrokes } from "../render/strokes";
 import { placeGroup, type GroupMove } from "../multi";
 import { contentExtent, cursorFor, grabAt, handles, layerBox, scalePivot, type Box } from "../transformBox";
 import { newGestureId, selectedLayer, selectedLayers, useApp, type Brush } from "../state/store";
+import { brushTarget } from "../layers/kinds";
 
 
 function cssColour(name: string): [number, number, number] {
@@ -233,7 +234,7 @@ export function CanvasView() {
       compositor.settle(state.doc, view, state.renderKeys, state.maskKeys);
       const layer = selectedLayer(state);
       const brush = state.tool === "brush" && layer ? state.brush : null;
-      const onMask = brush && layer && (layer.kind !== "image" || brush.on === "mask");
+      const onMask = brush && layer && brushTarget(layer, brush.on) === "mask";
       compositor.maskOnly = state.maskView && state.doc.layers.some((l) => l.id === state.maskView) ? state.maskView : null;
       compositor.overlay = onMask && state.maskOverlay ? layer!.id : null;
       compositor.draw(compositor.maskOnly ? state.doc : isSoloing(state.doc, state.solo) ? soloDoc(state.doc, state.solo) : shownDoc(state.doc, state.targetView), view, chrome);
@@ -351,11 +352,14 @@ export function CanvasView() {
       event.preventDefault();
       if (panning || !layer) {
         drag = { kind: "pan", startX: event.clientX, startY: event.clientY, start: { ...state.viewport }, gesture: "", middle: event.button === 1, moved: false };
+      } else if (state.tool === "brush" && brushTarget(layer, state.brush.on) === "locked") {
+        // a live layer has no pixels to paint until it is rasterized: the brush bar offers that
+        state.notify(`${layer.name} is a live layer: Rasterize it, or add a layer above to paint on.`, "info");
+        return;
       } else if (state.tool === "brush") {
         const [x, y] = toDoc(event);
         window.clearTimeout(strokeTimer);
-        // CPPN layers have no pixels of their own to paint: the brush works on their mask
-        stroke = { ...state.brush, on: layer.kind !== "image" ? "mask" : state.brush.on, id: layer.id, points: [[x, y]], last: [x, y], box: [Infinity, Infinity, -Infinity, -Infinity] };
+        stroke = { ...state.brush, on: brushTarget(layer, state.brush.on) === "layer" ? "layer" : "mask", id: layer.id, points: [[x, y]], last: [x, y], box: [Infinity, Infinity, -Infinity, -Infinity] };
         // waiting strokes can only be drawn over where they were made: on the same layer, in the same view
         if (pending && (pending.layer !== layer.id || pending.kind !== (stroke.on === "mask" ? "mask" : "layer") || pendingView !== JSON.stringify(currentView()))) dropPending();
         drag = { kind: "brush", startX: x, startY: y, start: null, gesture: "", id: layer.id };

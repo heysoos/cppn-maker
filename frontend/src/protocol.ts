@@ -236,6 +236,7 @@ export type Command =
   | { op: "set_fill"; id: string; props: Partial<Pick<FillLayer, "fill" | "color" | "stops">> }
   | { op: "remove_layer"; id: string }
   | { op: "duplicate_layer"; id: string }
+  | { op: "rasterize_layer"; id: string }
   | { op: "paste_layers"; above?: string | null }
   | { op: "move_layer"; id: string; index: number }
   | { op: "set_canvas"; props: Partial<Canvas>; layers?: "fit" | "keep" };
