@@ -6,13 +6,15 @@ import { create } from "zustand";
 import type { Command, Doc, HistoryRow, Layer, Preset, ProjectInfo, RecentProject, ServerMessage, StateMessage, TrainEvent, TrainStatus, Transform, UndoInfo } from "../protocol";
 import { applyLocal } from "./applyCmd";
 import { brushOnPick } from "../layers/kinds";
+import { DEFAULT_BRUSH, type Brush } from "./brush";
 
 /** The properties panel's tabs for a CPPN layer. */
 export type PanelTab = "network" | "train" | "layer";
 
-export type Tool = "move" | "rotate" | "scale" | "hand" | "brush";
-/** The brush: `size` is its diameter in document units (the canvas is 2 high); `on` is what it paints. */
-export type Brush = { size: number; feather: number; opacity: number; erase: boolean; on: "mask" | "layer"; colour: string };
+export type Tool = "move" | "rotate" | "scale" | "hand" | "brush" | "eraser";
+export type { Brush };
+/** The brush and the eraser: the tools that paint. */
+export const paints = (tool: Tool): tool is "brush" | "eraser" => tool === "brush" || tool === "eraser";
 export type Viewport = { cx: number; cy: number; zoom: number };
 export type ExportState = { stage: "image" | "layers"; done: number; total: number } | null;
 export type EngineStatus = { device: string; gpuName: string; vramUsed: number; vramTotal: number; lastRenderMs: number; version: string };
@@ -276,10 +278,10 @@ export const useApp = create<AppState>()((set, get) => ({
   setTool: (tool) =>
     set((s) => {
       // choosing a tool leaves transform mode; the brush picked on a live layer paints its mask
-      const on = tool === "brush" ? brushOnPick(selectedLayer(s), s.brush.on) : s.brush.on;
+      const on = paints(tool) ? brushOnPick(selectedLayer(s), s.brush.on) : s.brush.on;
       return { tool, transforming: false, transformEdit: null, brush: on === s.brush.on ? s.brush : { ...s.brush, on, erase: on === "mask" } };
     }),
-  brush: { size: 0.3, feather: 0.5, opacity: 1, erase: true, on: "mask", colour: "#ffffff" }, // theme-ok: paint, not a UI colour
+  brush: { ...DEFAULT_BRUSH },
   setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
   maskView: null,
   panelTab: "network",

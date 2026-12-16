@@ -8,7 +8,7 @@ import { canvasRect } from "../render/scheduler";
 import { drawOwnLook, rawPicture, type RawPicture } from "../render/ownLook";
 import { thumbAsk } from "../render/thumbs";
 import { isSoloing, toggleSolo } from "../solo";
-import { newGestureId, useApp } from "../state/store";
+import { newGestureId, paints, useApp } from "../state/store";
 import { hasPixels } from "../layers/kinds";
 import { rasterize } from "../actions";
 import { liveRun, trainingMark } from "../training";
@@ -162,7 +162,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
   const maskShown = useApp((s) => s.maskView === layer.id);
   const brushOn = useApp((s) => s.brush.on);
   // which of this layer's pictures the brush paints: outlined while the brush is the tool
-  const paintingOn = useApp((s) => (s.tool === "brush" && s.selectedId === layer.id && layer.mask ? s.brush.on : null));
+  const paintingOn = useApp((s) => (paints(s.tool) && s.selectedId === layer.id && layer.mask ? s.brush.on : null));
   const training = useApp((s) => trainingMark(s.training, layer.id));
   const soloing = useApp((s) => !!s.doc && isSoloing(s.doc, s.solo));
   const soloed = useApp((s) => s.solo.includes(layer.id));

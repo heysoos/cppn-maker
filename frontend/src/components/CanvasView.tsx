@@ -6,12 +6,14 @@ import { useEffect, useRef } from "react";
 import { Compositor, type Chrome } from "../gl/compositor";
 import { describe as describeTarget, isTextEntry } from "../input/keys";
 import { onFrame, onMessage, send } from "../net/socket";
-import type { Doc, Frame, Layer, Region } from "../protocol";
+import type { Command, Doc, Frame, Layer, Region } from "../protocol";
 import { fitView, plan, RequestLedger, wantedRegion, type View } from "../render/scheduler";
 import { PendingStrokes } from "../render/strokes";
 import { placeGroup, type GroupMove } from "../multi";
 import { contentExtent, cursorFor, grabAt, handles, layerBox, scalePivot, type Box } from "../transformBox";
-import { newGestureId, selectedLayer, selectedLayers, useApp, type Brush } from "../state/store";
+import { newGestureId, paints, selectedLayer, selectedLayers, useApp, type Brush } from "../state/store";
+import { strokeCommand } from "../state/brush";
+import { Stamper, type Box as TipBox } from "../render/tips";
 import { brushTarget } from "../layers/kinds";
 
 
@@ -53,27 +55,24 @@ function currentView(): View {
   return { ...viewport, width: viewSize.width, height: viewSize.height, dpr: window.devicePixelRatio || 1 };
 }
 
-/** A brush stroke being drawn, in document coordinates. `box` is what it has covered so far, in canvas pixels. */
-type Stroke = Brush & { id: string; points: [number, number][]; last: [number, number]; box: [number, number, number, number] };
+/** A brush stroke being drawn, in document coordinates; `stamper` stamps its dabs in canvas pixels. */
+type Stroke = { brush: Brush; tool: "brush" | "eraser"; on: "mask" | "layer"; id: string; seed: number; points: [number, number][]; last: [number, number]; stamper: Stamper };
 
-/** One dab of the brush: opaque greys, white where the brush covers fully, falling off as the engine's does. */
-function brushDab(radius: number, feather: number): HTMLCanvasElement {
-  const dab = document.createElement("canvas");
-  const size = Math.ceil(radius) * 2 + 2;
-  dab.width = dab.height = size;
-  const ctx = dab.getContext("2d")!;
-  const soft = Math.max(radius * feather, 1);
-  const gradient = ctx.createRadialGradient(size / 2, size / 2, Math.max(0, radius - soft), size / 2, size / 2, radius);
-  for (let k = 0; k <= 12; k++) {
-    const c = 1 - k / 12;
-    const grey = Math.round(255 * c * c * (3 - 2 * c));
-    gradient.addColorStop(k / 12, `rgb(${grey},${grey},${grey})`); // theme-ok: brush coverage, not a UI colour
+/** Copy part of a stroke's coverage into the canvas the compositor reads it from (grey, in the red channel). */
+function showCoverage(canvas: HTMLCanvasElement, stamper: Stamper, box: TipBox): void {
+  const width = box.x1 - box.x0;
+  const height = box.y1 - box.y0;
+  if (width <= 0 || height <= 0) return;
+  const image = new ImageData(width, height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const v = Math.round(stamper.at((box.y0 + y) * stamper.width + box.x0 + x) * 255);
+      const k = (y * width + x) * 4;
+      image.data[k] = image.data[k + 1] = image.data[k + 2] = v;
+      image.data[k + 3] = 255;
+    }
   }
-  ctx.fillStyle = gradient;
-  ctx.beginPath();
-  ctx.arc(size / 2, size / 2, radius, 0, Math.PI * 2);
-  ctx.fill();
-  return dab;
+  canvas.getContext("2d")!.putImageData(image, box.x0, box.y0);
 }
 
 function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: Layer | null, paint: { hover: [number, number] | null; brush: Brush | null }, show: { origin: boolean; box: Box | null }): void {
@@ -104,18 +103,20 @@ function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: 
 
   const { hover, brush } = paint;
   if (brush && hover) {
-    // the brush: its full size, and inside it where the feathering starts
+    // the brush: its tip's outline at full size, and inside it where the softening starts
     const [hx, hy] = toScreen(hover[0], hover[1]);
     const r = (brush.size / 2) * view.zoom;
+    const turn = brush.shape === "spatter" ? 0 : (brush.angle * Math.PI) / 180;
+    const across = brush.shape === "spatter" ? 1 : brush.roundness;
     ctx.lineWidth = 1;
     ctx.strokeStyle = cssVar("--c-ink");
     ctx.beginPath();
-    ctx.arc(hx, hy, Math.max(1.5, r), 0, Math.PI * 2);
+    ctx.ellipse(hx, hy, Math.max(1.5, r), Math.max(1.5, r * across), turn, 0, Math.PI * 2);
     ctx.stroke();
-    if (brush.feather > 0.05 && r * (1 - brush.feather) > 2) {
+    if (brush.hardness < 0.95 && r * brush.hardness * across > 2) {
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
-      ctx.arc(hx, hy, r * (1 - brush.feather), 0, Math.PI * 2);
+      ctx.ellipse(hx, hy, r * brush.hardness, r * brush.hardness * across, turn, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -177,22 +178,16 @@ export function CanvasView() {
     let dirty = true;
     let stroke: Stroke | null = null;
     const strokeCanvas = document.createElement("canvas"); // the stroke's coverage, in screen pixels
-    let dab: HTMLCanvasElement | null = null;
-    /** Dab the brush along the way from the stroke's last point to (x, y); the brightest dab wins, so a stroke never builds up on itself. */
-    const dabTo = (x: number, y: number) => {
-      if (!stroke || !dab) return;
+    /** A point in the document, in the stroke canvas's pixels. */
+    const toDevice = (px: number, py: number): [number, number] => {
       const view = currentView();
-      const device = (px: number, py: number): [number, number] => [(view.width / 2 + (px - view.cx) * view.zoom) * view.dpr, (view.height / 2 + (py - view.cy) * view.zoom) * view.dpr];
-      const [ax, ay] = device(stroke.last[0], stroke.last[1]);
-      const [bx, by] = device(x, y);
-      const ctx = strokeCanvas.getContext("2d")!;
-      ctx.globalCompositeOperation = "lighten";
-      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / Math.max(1, dab.width / 12)));
-      for (let i = 0; i <= steps; i++) ctx.drawImage(dab, ax + ((bx - ax) * i) / steps - dab.width / 2, ay + ((by - ay) * i) / steps - dab.height / 2);
-      const r = dab.width / 2 + 1;
-      const b = stroke.box;
-      stroke.box = [Math.min(b[0], ax - r, bx - r), Math.min(b[1], ay - r, by - r), Math.max(b[2], ax + r, bx + r), Math.max(b[3], ay + r, by + r)];
-      stroke.last = [x, y];
+      return [(view.width / 2 + (px - view.cx) * view.zoom) * view.dpr, (view.height / 2 + (py - view.cy) * view.zoom) * view.dpr];
+    };
+    /** Show the dabs stamped since last time. */
+    const showFresh = () => {
+      const fresh = stroke?.stamper.takeFresh();
+      if (!stroke || !fresh) return;
+      showCoverage(strokeCanvas, stroke.stamper, fresh);
       if (compositor.stroke) compositor.stroke.dirty = true;
       invalidate();
     };
@@ -233,7 +228,7 @@ export function CanvasView() {
       const view = currentView();
       compositor.settle(state.doc, view, state.renderKeys, state.maskKeys);
       const layer = selectedLayer(state);
-      const brush = state.tool === "brush" && layer ? state.brush : null;
+      const brush = paints(state.tool) && layer ? state.brush : null;
       const onMask = brush && layer && brushTarget(layer, brush.on) === "mask";
       compositor.maskOnly = state.maskView && state.doc.layers.some((l) => l.id === state.maskView) ? state.maskView : null;
       compositor.overlay = onMask && state.maskOverlay ? layer!.id : null;
@@ -308,7 +303,7 @@ export function CanvasView() {
 
     const unsubscribe = useApp.subscribe((state, previous) => {
       if (state.tool !== previous.tool || state.brush !== previous.brush || state.maskView !== previous.maskView || state.maskOverlay !== previous.maskOverlay || state.selectedId !== previous.selectedId || state.solo !== previous.solo || state.transforming !== previous.transforming) {
-        wrap.style.cursor = state.tool === "brush" ? "crosshair" : "";
+        wrap.style.cursor = paints(state.tool) ? "crosshair" : "";
         invalidate();
       }
       if (state.doc && state.needsFit && state.viewSize.width > 0) {
@@ -352,18 +347,18 @@ export function CanvasView() {
       event.preventDefault();
       if (panning || !layer) {
         drag = { kind: "pan", startX: event.clientX, startY: event.clientY, start: { ...state.viewport }, gesture: "", middle: event.button === 1, moved: false };
-      } else if (state.tool === "brush" && brushTarget(layer, state.brush.on) === "locked") {
+      } else if (paints(state.tool) && brushTarget(layer, state.brush.on) === "locked") {
         // a live layer has no pixels to paint until it is rasterized: the brush bar offers that
         state.notify(`${layer.name} is a live layer: Rasterize it, or add a layer above to paint on.`, "info");
         return;
-      } else if (state.tool === "brush") {
+      } else if (paints(state.tool)) {
         const [x, y] = toDoc(event);
         window.clearTimeout(strokeTimer);
-        stroke = { ...state.brush, on: brushTarget(layer, state.brush.on) === "layer" ? "layer" : "mask", id: layer.id, points: [[x, y]], last: [x, y], box: [Infinity, Infinity, -Infinity, -Infinity] };
+        const on = brushTarget(layer, state.brush.on) === "layer" ? "layer" : "mask";
         // waiting strokes can only be drawn over where they were made: on the same layer, in the same view
-        if (pending && (pending.layer !== layer.id || pending.kind !== (stroke.on === "mask" ? "mask" : "layer") || pendingView !== JSON.stringify(currentView()))) dropPending();
+        if (pending && (pending.layer !== layer.id || pending.kind !== on || pendingView !== JSON.stringify(currentView()))) dropPending();
         drag = { kind: "brush", startX: x, startY: y, start: null, gesture: "", id: layer.id };
-        // from here the stroke is drawn into the picture as it grows; the engine paints the same thing on release
+        // from here the stroke is stamped into the picture as it grows, dab for dab as the engine will on release
         const view = currentView();
         strokeCanvas.width = glCanvas.width;
         strokeCanvas.height = glCanvas.height;
@@ -371,18 +366,22 @@ export function CanvasView() {
         ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = "black";
         ctx.fillRect(0, 0, strokeCanvas.width, strokeCanvas.height);
-        dab = brushDab(Math.max(0.5, (stroke.size / 2) * view.zoom * view.dpr), stroke.feather);
-        const hex = stroke.colour.replace("#", "");
+        const brush = state.brush;
+        const seed = Math.floor(Math.random() * 2 ** 31);
+        const stamper = new Stamper(strokeCanvas.width, strokeCanvas.height, Math.max(0.5, (brush.size / 2) * view.zoom * view.dpr), brush, brush.flow, seed, toDevice(x, y));
+        stroke = { brush, tool: state.tool, on, id: layer.id, seed, points: [[x, y]], last: [x, y], stamper };
+        const erase = strokeCommand(brush, state.tool, on, layer.id, [], seed).erase;
+        const hex = brush.colour.replace("#", "");
         compositor.stroke = {
           layer: layer.id,
-          mode: stroke.on === "mask" ? 1 : stroke.erase ? 3 : 2,
-          opacity: stroke.opacity,
-          value: stroke.erase ? 0 : 1,
+          mode: on === "mask" ? 1 : erase ? 3 : 2,
+          opacity: brush.opacity,
+          value: erase ? 0 : 1,
           colour: [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number],
           canvas: strokeCanvas,
           dirty: true,
         };
-        dabTo(x, y);
+        showFresh();
       } else {
         const [x, y] = toDoc(event);
         // every selected layer goes along; turning and scaling are about the main layer's origin
@@ -401,11 +400,11 @@ export function CanvasView() {
 
     const onPointerMove = (event: PointerEvent) => {
       const state = useApp.getState();
-      if (state.tool === "brush") {
+      if (paints(state.tool)) {
         hover = toDoc(event);
         invalidate();
       }
-      if (!drag && state.transforming && state.tool !== "brush" && !spaceHeld) {
+      if (!drag && state.transforming && !paints(state.tool) && !spaceHeld) {
         // show what a press here would do
         const layer = selectedLayer(state);
         if (layer && state.doc) {
@@ -417,9 +416,14 @@ export function CanvasView() {
       if (!drag) return;
       if (drag.kind === "brush") {
         if (!stroke) return;
-        dabTo(hover![0], hover![1]);
+        stroke.last = hover!;
         const last = stroke.points[stroke.points.length - 1];
-        if (Math.hypot(hover![0] - last[0], hover![1] - last[1]) >= stroke.size / 16) stroke.points.push(hover!);
+        if (Math.hypot(hover![0] - last[0], hover![1] - last[1]) >= stroke.brush.size / 16) {
+          // the preview stamps along exactly the points the engine will get
+          stroke.points.push(hover!);
+          stroke.stamper.lineTo(...toDevice(hover![0], hover![1]));
+          showFresh();
+        }
         return;
       }
       if (drag.kind === "pan") {
@@ -459,12 +463,16 @@ export function CanvasView() {
       if (!drag) return;
       if (drag.kind === "brush" && stroke) {
         const s = stroke;
-        if (s.points[s.points.length - 1] !== s.last) s.points.push(s.last);
-        useApp.getState().sendCmd({ op: "paint", id: s.id, on: s.on, points: s.points, size: s.size, feather: s.feather, opacity: s.opacity, erase: s.erase, colour: s.colour });
+        if (s.points[s.points.length - 1] !== s.last) {
+          s.points.push(s.last);
+          s.stamper.lineTo(...toDevice(s.last[0], s.last[1]));
+        }
+        s.stamper.finish();
+        showFresh();
+        useApp.getState().sendCmd(strokeCommand(s.brush, s.tool, s.on, s.id, s.points, s.seed) as Command);
         // the stroke joins the ones waiting for the engine, and stays on screen until its version arrives
-        const x0 = Math.max(0, Math.floor(s.box[0]));
-        const y0 = Math.max(0, Math.floor(s.box[1]));
-        const rect = { x: x0, y: y0, width: Math.min(strokeCanvas.width, Math.ceil(s.box[2])) - x0, height: Math.min(strokeCanvas.height, Math.ceil(s.box[3])) - y0 };
+        const b = s.stamper.box;
+        const rect = { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 };
         if (compositor.stroke && rect.width > 0 && rect.height > 0) {
           if (!pending) {
             const view = currentView();

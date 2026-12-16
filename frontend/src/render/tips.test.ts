@@ -3,7 +3,7 @@ import fixture from "../../../tests/fixtures/strokes.json";
 import { Stamper, TIP_NAMES, TIP_PRESETS, hash32, stampCoverage, type TipName } from "./tips";
 
 // The engine's coverage for every preset tip, on the same stroke (tests/test_tips.py writes it).
-const { width, height, radius, seed, points } = fixture as { width: number; height: number; radius: number; seed: number; points: [number, number][] };
+const { width, height, radius, seed, points } = fixture as unknown as { width: number; height: number; radius: number; seed: number; points: [number, number][] };
 const engine = fixture.coverage as Record<string, number[]>;
 
 describe("brush tips, as the engine stamps them", () => {

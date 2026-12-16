@@ -8,7 +8,7 @@ import { CanvasView } from "./CanvasView";
 import { IconButton } from "./controls";
 import { CanvasSizeDialog, ConfirmDialog, ExportDialog, NewDocDialog, RecoveryDialog } from "./Dialogs";
 import { BrushBar } from "./BrushBar";
-import { BrushIcon, FitIcon, HandIcon, MoveIcon, RotateIcon, ScaleIcon } from "./icons";
+import { BrushIcon, EraserIcon, FitIcon, HandIcon, MoveIcon, RotateIcon, ScaleIcon } from "./icons";
 import { LayersPanel } from "./LayersPanel";
 import { HelpBar, HoverScope } from "../kit/HoverScope";
 import { LayerTab } from "./LayerTab";
@@ -20,7 +20,8 @@ const TOOLS: { tool: Tool; title: string; icon: JSX.Element }[] = [
   { tool: "move", title: "Move (V)", icon: <MoveIcon /> },
   { tool: "rotate", title: "Rotate (R) · Shift snaps to 15°", icon: <RotateIcon /> },
   { tool: "scale", title: "Scale (S)", icon: <ScaleIcon /> },
-  { tool: "brush", title: "Brush (B) · [ ] size · X hide or reveal", icon: <BrushIcon /> },
+  { tool: "brush", title: "Brush (B) · [ ] size · Shift+[ ] hardness · 0-9 opacity · X swaps colours", icon: <BrushIcon /> },
+  { tool: "eraser", title: "Eraser (E) · removes pixels; on a mask, hides", icon: <EraserIcon /> },
   { tool: "hand", title: "Hand (H, or hold Space)", icon: <HandIcon /> },
 ];
 

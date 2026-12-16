@@ -1,11 +1,118 @@
-// The brush's settings, along the top of the canvas while the brush tool is on. The brush paints
-// the selected layer's mask (hide or reveal), or the pixels of a layer of pixels. A live layer
-// (CPPN, fill, an imported image) has none until it is rasterized: the bar offers that instead.
+// The brush's and the eraser's settings, along the top of the canvas while either is the tool.
+// On a layer's pixels: the paint bar (tips, colours, size, hardness, opacity, flow; the rest of the
+// tip folded away). On a mask: the mask bar (hide or reveal, a few tips, size, hardness, opacity, and
+// how the mask is shown). A live layer (CPPN, fill, an imported image) has no pixels until it is
+// rasterized: the bar offers that instead.
+import { useEffect, useRef } from "react";
 import { rasterize } from "../actions";
 import { brushTarget } from "../layers/kinds";
-import { selectedLayer, useApp } from "../state/store";
-import { helpAttrs } from "../kit/help";
+import { DEFAULT_BRUSH, pickTip, SIZE_RANGE, type Brush } from "../state/brush";
+import { paints, selectedLayer, useApp } from "../state/store";
+import { clickKeys, helpAttrs } from "../kit/help";
+import { useFold } from "../kit/fold";
+import { stampCoverage, TIP_LABELS, TIP_NAMES, TIP_PRESETS, type TipName } from "../render/tips";
 import { Segmented, Slider } from "./controls";
+
+const TIP_HELP: Record<TipName, string> = {
+  hard: "A round tip with a crisp edge.",
+  soft: "A round tip that fades out to its edge.",
+  airbrush: "A soft tip with low flow: paint builds up as you go over it.",
+  flat: "A flat tip: thin one way, wide the other.",
+  calligraphy: "A thin slanted nib: strokes swell and thin with their direction.",
+  chalk: "A grainy tip, like chalk on rough paper.",
+  spatter: "Scattered droplets.",
+};
+const MASK_TIPS: TipName[] = ["hard", "soft", "airbrush", "chalk"];
+
+/** Read a theme colour as numbers, to draw the tips' pictures with. */
+function themeInk(name: string): [number, number, number] {
+  const probe = document.createElement("span");
+  probe.style.color = `var(${name})`;
+  document.body.appendChild(probe);
+  const rgb = getComputedStyle(probe).color.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+  probe.remove();
+  return rgb as [number, number, number];
+}
+
+const TILE_W = 40;
+const TILE_H = 22;
+// a short wave, the same in every tile
+const TILE_STROKE: [number, number][] = Array.from({ length: 13 }, (_, i) => [6 + i * 2.33, 11 - 5 * Math.sin((i / 12) * Math.PI * 2)]);
+
+/** A tip's picture: a short stroke of it. */
+function TipPicture({ name }: { name: TipName }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const theme = useApp((s) => s.theme);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const { tip, flow } = TIP_PRESETS[name];
+    // a little denser than the brush, so the airbrush shows at this size
+    const cover = stampCoverage(TILE_W, TILE_H, TILE_STROKE, 3.2, tip, name === "airbrush" ? 0.25 : flow, 7);
+    const [r, g, b] = themeInk("--c-ink");
+    const image = new ImageData(TILE_W, TILE_H);
+    cover.forEach((c, i) => {
+      image.data.set([r, g, b, Math.round(c * 255)], i * 4);
+    });
+    canvas.getContext("2d")!.putImageData(image, 0, 0);
+  }, [name, theme]);
+  return <canvas ref={ref} width={TILE_W} height={TILE_H} aria-hidden="true" />;
+}
+
+function TipTiles({ names, brush, setBrush }: { names: TipName[]; brush: Brush; setBrush: (patch: Partial<Brush>) => void }) {
+  return (
+    <div
+      className="tip-tiles"
+      role="radiogroup"
+      aria-label="Tip"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setBrush(pickTip(DEFAULT_BRUSH.tipName));
+      }}
+    >
+      {names.map((name) => (
+        <button
+          key={name}
+          type="button"
+          role="radio"
+          className="tip-tile"
+          aria-checked={brush.tipName === name}
+          aria-label={TIP_LABELS[name]}
+          onClick={() => setBrush(pickTip(name))}
+          {...helpAttrs(TIP_LABELS[name], TIP_HELP[name], clickKeys({ reset: true }))}
+        >
+          <TipPicture name={name} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The two paint colours, the front one painted with; X swaps them. */
+function Colours({ brush, setBrush }: { brush: Brush; setBrush: (patch: Partial<Brush>) => void }) {
+  const swatch = (which: "colour" | "background", name: string, help: string) => (
+    <label
+      className={`colour-swatch colour-${which}`}
+      style={{ background: brush[which] }}
+      {...helpAttrs(name, help, "Click to choose · right-click resets · X swaps")}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setBrush({ [which]: DEFAULT_BRUSH[which] });
+      }}
+    >
+      <input type="color" aria-label={name} value={brush[which]} onChange={(e) => setBrush({ [which]: e.target.value })} />
+    </label>
+  );
+  return (
+    <div className="colour-pair">
+      {swatch("background", "Background colour", "The second colour, ready to swap in.")}
+      {swatch("colour", "Colour", "The colour the brush paints.")}
+      <button type="button" className="colour-swap" aria-label="Swap colours" onClick={() => setBrush({ colour: brush.background, background: brush.colour })} {...helpAttrs("Swap colours", "Swaps the two colours.", "X")}>
+        ⇄
+      </button>
+    </div>
+  );
+}
 
 export function BrushBar() {
   const tool = useApp((s) => s.tool);
@@ -17,7 +124,8 @@ export function BrushBar() {
   const setMaskView = useApp((s) => s.setMaskView);
   const overlay = useApp((s) => s.maskOverlay);
   const setOverlay = useApp((s) => s.setMaskOverlay);
-  if (tool !== "brush") return null;
+  const [more, toggleMore] = useFold("Brush tip", true);
+  if (!paints(tool)) return null;
   if (!layer) {
     return (
       <div className="brush-bar">
@@ -59,30 +167,32 @@ export function BrushBar() {
       </div>
     );
   }
-  return (
-    <div className="brush-bar">
-      {pick}
-      <Segmented
-        value={brush.erase ? "erase" : "paint"}
-        options={
-          on === "mask"
-            ? [
-                { value: "erase", label: "Hide" },
-                { value: "paint", label: "Reveal" },
-              ]
-            : [
-                { value: "paint", label: "Paint" },
-                { value: "erase", label: "Erase" },
-              ]
-        }
-        onChange={(mode) => setBrush({ erase: mode === "erase" })}
-      />
-      <Slider label="Size" value={brush.size} min={0.005} max={2} log displayScale={50} digits={1} suffix="%" resetTo={0.3} onChange={(size) => setBrush({ size })} />
-      <Slider label="Feather" value={brush.feather} min={0} max={1} displayScale={100} digits={0} suffix="%" resetTo={0.5} onChange={(feather) => setBrush({ feather })} />
-      <Slider label="Opacity" value={brush.opacity} min={0.01} max={1} displayScale={100} digits={0} suffix="%" resetTo={1} onChange={(opacity) => setBrush({ opacity })} />
-      {on === "layer" && !brush.erase && <input type="color" className="brush-colour" value={brush.colour} title="Paint colour" aria-label="Paint colour" onChange={(e) => setBrush({ colour: e.target.value })} />}
-      {on === "mask" && (
-        <span title="Overlay shows the whole layer with the hidden parts washed in red, so you can see what you are hiding or bringing back. Result shows the picture as it will be. Mask shows the mask alone: white is where the layer shows.">
+  const size = <Slider label="Size" value={brush.size} min={SIZE_RANGE[0]} max={SIZE_RANGE[1]} log displayScale={50} digits={1} suffix="%" resetTo={DEFAULT_BRUSH.size} help="The brush's width, as a share of the canvas height." onChange={(v) => setBrush({ size: v })} />;
+  const hardness = <Slider label="Hardness" value={brush.hardness} min={0} max={1} displayScale={100} digits={0} suffix="%" resetTo={TIP_PRESETS[brush.tipName].tip.hardness} help="How much of the tip is solid before it fades to its edge." onChange={(v) => setBrush({ hardness: v })} />;
+  const opacity = <Slider label="Opacity" value={brush.opacity} min={0.01} max={1} displayScale={100} digits={0} suffix="%" resetTo={1} help="The most a stroke covers, however often it goes over a place." onChange={(v) => setBrush({ opacity: v })} />;
+
+  if (on === "mask") {
+    return (
+      <div className="brush-bar">
+        {pick}
+        {tool === "brush" ? (
+          <Segmented
+            value={brush.erase ? "erase" : "paint"}
+            options={[
+              { value: "erase", label: "Hide" },
+              { value: "paint", label: "Reveal" },
+            ]}
+            onChange={(mode) => setBrush({ erase: mode === "erase" })}
+            help="Hide paints the layer away; Reveal brings it back."
+          />
+        ) : (
+          <span className="brush-what">The eraser hides.</span>
+        )}
+        <TipTiles names={MASK_TIPS} brush={brush} setBrush={setBrush} />
+        {size}
+        {hardness}
+        {opacity}
+        <span {...helpAttrs("View", "Overlay washes the hidden parts in red; Result shows the picture; Mask shows the mask alone, white showing.")}>
           <Segmented
             value={maskView === layer.id ? "mask" : overlay ? "overlay" : "result"}
             options={[
@@ -96,6 +206,30 @@ export function BrushBar() {
             }}
           />
         </span>
+      </div>
+    );
+  }
+
+  const preset = TIP_PRESETS[brush.tipName];
+  return (
+    <div className="brush-bar">
+      {pick}
+      <TipTiles names={TIP_NAMES} brush={brush} setBrush={setBrush} />
+      {tool === "brush" ? <Colours brush={brush} setBrush={setBrush} /> : <span className="brush-what">Eraser</span>}
+      {size}
+      {hardness}
+      {opacity}
+      <Slider label="Flow" value={brush.flow} min={0.01} max={1} displayScale={100} digits={0} suffix="%" resetTo={preset.flow} help="How much each dab adds: low flow builds up where the brush goes over again." onChange={(v) => setBrush({ flow: v })} />
+      <button type="button" className="brush-more" aria-expanded={more} onClick={toggleMore} {...helpAttrs("Tip", "Spacing, angle, roundness and scatter of the tip.")}>
+        Tip {more ? "▴" : "▾"}
+      </button>
+      {more && (
+        <div className="brush-more-row">
+          <Slider label="Spacing" value={brush.spacing} min={0.01} max={2} log displayScale={100} digits={0} suffix="%" resetTo={preset.tip.spacing} help="The gap between dabs, as a share of the brush's width." onChange={(v) => setBrush({ spacing: v })} />
+          <Slider label="Angle" value={brush.angle} min={-90} max={90} digits={0} suffix="°" resetTo={preset.tip.angle} help="Which way a flat or narrow tip points." onChange={(v) => setBrush({ angle: v })} />
+          <Slider label="Roundness" value={brush.roundness} min={0.05} max={1} displayScale={100} digits={0} suffix="%" resetTo={preset.tip.roundness} help="How wide the tip is across, as a share of its length." onChange={(v) => setBrush({ roundness: v })} />
+          <Slider label="Scatter" value={brush.scatter} min={0} max={2} displayScale={100} digits={0} suffix="%" resetTo={preset.tip.scatter} help="How far dabs land from the line, as a share of the brush's width." onChange={(v) => setBrush({ scatter: v })} />
+        </div>
       )}
     </div>
   );

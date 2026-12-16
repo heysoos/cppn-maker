@@ -134,6 +134,14 @@ export class Stamper {
 
   /** The part of the buffer the stroke has touched so far. */
   box: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  private fresh: Box | null = null;
+
+  /** The part touched since the last call, or null: what to draw again. */
+  takeFresh(): Box | null {
+    const fresh = this.fresh;
+    this.fresh = null;
+    return fresh;
+  }
 
   lineTo(x: number, y: number): void {
     const [ax, ay] = this.last;
@@ -193,8 +201,9 @@ export class Stamper {
         } else if (c > s) cover[k] = s + flow * (c - s);
       }
     }
-    const b = this.box;
-    this.box = { x0: Math.min(b.x0, x0), y0: Math.min(b.y0, y0), x1: Math.max(b.x1, x1), y1: Math.max(b.y1, y1) };
+    const grow = (b: Box): Box => ({ x0: Math.min(b.x0, x0), y0: Math.min(b.y0, y0), x1: Math.max(b.x1, x1), y1: Math.max(b.y1, y1) });
+    this.box = grow(this.box);
+    this.fresh = grow(this.fresh ?? this.box);
   }
 }
 

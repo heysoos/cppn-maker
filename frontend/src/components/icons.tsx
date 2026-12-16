@@ -121,6 +121,12 @@ export const BrushIcon = () => (
     <path d="M5.500 10.500c-1.500 0-2.500 1-2.500 2.500 0 .500-.500 1-1 1 2.500.500 4.500-.500 4.500-2.500" />
   </Icon>
 );
+export const EraserIcon = () => (
+  <Icon>
+    <path d="M9.500 2.500 13.500 6.500 7 13H4.500L2.500 11Z" />
+    <path d="M6 6l4 4M7 13h6.500" />
+  </Icon>
+);
 export const MaskIcon = () => (
   <Icon>
     <rect x="2" y="3" width="12" height="10" rx="1.500" />

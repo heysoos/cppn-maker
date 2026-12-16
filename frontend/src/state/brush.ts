@@ -1,0 +1,63 @@
+// The brush and eraser's settings: a tip (render/tips.ts), its size, opacity and flow, and the two
+// colours. What keys do to them, and the paint command a stroke sends.
+import { TIP_PRESETS, type Tip, type TipName } from "../render/tips";
+
+/**
+ * `size` is the diameter in document units (the canvas is 2 high); `on` is what the brush paints;
+ * `erase` is Hide (rather than Reveal) on a mask; `tipName` is the preset the tip came from.
+ */
+export type Brush = Tip & {
+  tipName: TipName;
+  size: number;
+  opacity: number;
+  flow: number;
+  erase: boolean;
+  on: "mask" | "layer";
+  colour: string;
+  background: string;
+};
+
+export const SIZE_RANGE = [0.005, 2] as const;
+export const DEFAULT_BRUSH: Brush = {
+  ...TIP_PRESETS.hard.tip,
+  tipName: "hard",
+  flow: TIP_PRESETS.hard.flow,
+  size: 0.3,
+  opacity: 1,
+  erase: true,
+  on: "mask",
+  colour: "#ffffff", // theme-ok: paint, not a UI colour
+  background: "#000000", // theme-ok: paint, not a UI colour
+};
+
+export function tipOf(brush: Brush): Tip {
+  const { shape, hardness, angle, roundness, spacing, scatter } = brush;
+  return { shape, hardness, angle, roundness, spacing, scatter };
+}
+
+/** A preset tip and its flow; size, opacity and colours stay. */
+export function pickTip(name: TipName): Partial<Brush> {
+  return { ...TIP_PRESETS[name].tip, flow: TIP_PRESETS[name].flow, tipName: name };
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * What a key does to the brush while the brush or eraser is the tool, or null if nothing:
+ * `[` `]` size, Shift with them hardness, 0-9 opacity, X swaps the colours (on a mask, hide and reveal).
+ */
+export function brushKey(brush: Brush, key: string, shift: boolean, onMask: boolean, tool: "brush" | "eraser"): Partial<Brush> | null {
+  const down = key === "{" || (shift && key === "[");
+  const up = key === "}" || (shift && key === "]");
+  if (down || up) return { hardness: clamp(Math.round((brush.hardness + (up ? 0.25 : -0.25)) * 100) / 100, 0, 1) };
+  if (key === "[" || key === "]") return { size: clamp(brush.size * (key === "]" ? 1.2 : 1 / 1.2), SIZE_RANGE[0], SIZE_RANGE[1]) };
+  if (/^[0-9]$/.test(key)) return { opacity: key === "0" ? 1 : Number(key) / 10 };
+  if (key === "x") return onMask && tool === "brush" ? { erase: !brush.erase } : { colour: brush.background, background: brush.colour };
+  return null;
+}
+
+/** The paint command for a finished stroke. The eraser removes pixels, and on a mask hides. */
+export function strokeCommand(brush: Brush, tool: "brush" | "eraser", on: "mask" | "layer", id: string, points: [number, number][], seed: number) {
+  const erase = tool === "eraser" || (on === "mask" && brush.erase);
+  return { op: "paint", id, on, points, size: brush.size, opacity: brush.opacity, flow: brush.flow, tip: tipOf(brush), seed, erase, colour: brush.colour };
+}

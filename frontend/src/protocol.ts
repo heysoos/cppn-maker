@@ -1,4 +1,5 @@
 // Types shared with the engine, and the binary frame codec. See docs/superpowers/plans/2026-12-13-app.md.
+import type { Tip } from "./render/tips";
 
 export type Transform = { tx: number; ty: number; rotation: number; scale: number };
 /** [x, y, l, r, ml, mr]: a point, its handle lengths (fractions of the gap to each neighbour) and the slopes either side. */
@@ -253,7 +254,8 @@ export type Command =
   | { op: "reseed"; id: string; seed: number }
   | { op: "set_z"; id: string; z: number[] }
   | { op: "add_paint"; above?: string }
-  | { op: "paint"; id: string; on: "mask" | "layer"; points: [number, number][]; size: number; feather: number; opacity: number; erase: boolean; colour?: string }
+  // with `tip`, dabs of that tip (`flow` per dab, `seed` for its random parts); without, the original line brush (`feather`)
+  | { op: "paint"; id: string; on: "mask" | "layer"; points: [number, number][]; size: number; feather?: number; opacity: number; erase: boolean; colour?: string; tip?: Tip; flow?: number; seed?: number }
   | { op: "apply_preset"; id: string; name: string; props: Partial<Omit<NetworkSpec, "seed">>; z?: number[] }
   | { op: "set_mask"; id: string; mask: (Partial<Mask> & { asset: string }) | null }
   | { op: "set_mask_props"; id: string; props: Partial<Omit<Mask, "transform">> & { transform?: Partial<Transform> } }
