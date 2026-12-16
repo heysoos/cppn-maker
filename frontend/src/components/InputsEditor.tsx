@@ -1,11 +1,12 @@
 // What the network is fed: up to eight formulas over x, y, r and a, each with a thumbnail of what it
 // looks like across the canvas. Ported from the website's inputs page: type a formula, or roll
 // one; lock the ones you like before rolling the rest.
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { MAX_INPUTS } from "../expr/compile";
 import { evalProgram, makeVars } from "../expr/eval-js";
 import { canonical, GEN_PRESETS, generateExpression, type GenSettings } from "../expr/generator";
-import { GROUP_COLORS, OPS, type ExprGroup } from "../expr/optable";
+import { GROUP_COLORS, OPS } from "../expr/optable";
+import { paletteRows } from "../expr/palette";
 import { tryParse } from "../expr/parser";
 import { loadGenSettings, saveGenSettings } from "../expr/settings";
 import { compiledFor } from "../expr/thumb";
@@ -162,7 +163,16 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
     if (inputs.length === DEFAULT_INPUTS.length || (await mayRestart())) setNet({ inputs: [...DEFAULT_INPUTS], normalize_inputs: false });
   };
 
-  const groups: Exclude<ExprGroup, "typed">[] = ["smooth", "discrete"];
+  const chip = (name: string | undefined, group: keyof typeof GROUP_COLORS) => {
+    if (!name) return <span />;
+    const op = OPS.find((o) => o.name === name);
+    const help = op ? `${op.sig}: ${op.desc}` : VAR_HINTS.find(([v]) => v === name)?.[1];
+    return (
+      <button type="button" className="expr-chip" style={{ borderColor: GROUP_COLORS[group] }} {...helpAttrs(name, help)} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(op ? `${name}()` : name)}>
+        {name}
+      </button>
+    );
+  };
   return (
     <div className="inputs-editor">
       <div className="row inputs-head">
@@ -207,19 +217,24 @@ export function InputsEditor({ layer, setNet, mayRestart }: { layer: CPPNLayer; 
           + Input
         </Button>
       </div>
-      <div className="expr-hints" {...helpAttrs("Formulas", "Inserts a function where you are typing. Also + - * / ^, numbers, pi and e.")}>
-        {VAR_HINTS.map(([name, desc]) => (
-          <button type="button" key={name} className="expr-chip" style={{ borderColor: GROUP_COLORS.spatial }} title={desc} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(name)}>
-            {name}
-          </button>
+      <div className="expr-palette" {...helpAttrs("Formulas", "Inserts a name or function where you are typing. Also + - * / ^, numbers, pi and e.")}>
+        <span className="expr-head">
+          <i style={{ background: GROUP_COLORS.spatial }} /> in
+        </span>
+        <span className="expr-head expr-wide">
+          <i style={{ background: GROUP_COLORS.smooth }} /> smooth
+        </span>
+        <span className="expr-head">
+          <i style={{ background: GROUP_COLORS.discrete }} /> discrete
+        </span>
+        {paletteRows(VAR_HINTS.map(([name]) => name)).map((row, i) => (
+          <Fragment key={i}>
+            {chip(row.input, "spatial")}
+            {chip(row.smooth?.[0], "smooth")}
+            {chip(row.smooth?.[1], "smooth")}
+            {chip(row.discrete, "discrete")}
+          </Fragment>
         ))}
-        {groups.flatMap((group) =>
-          OPS.filter((op) => op.group === group).map((op) => (
-            <button type="button" key={op.name} className="expr-chip" style={{ borderColor: GROUP_COLORS[group] }} title={`${op.sig}: ${op.desc}`} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(`${op.name}()`)}>
-              {op.name}
-            </button>
-          )),
-        )}
       </div>
       <details className="fold">
         <summary>What Randomise makes</summary>
