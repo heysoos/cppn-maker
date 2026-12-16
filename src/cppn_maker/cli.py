@@ -89,12 +89,12 @@ def _cmd_export(args) -> None:
     from .device import get_device
     from .export.export import export_document, export_layers
     from .project.file import load_project
-    from .render.layer import RenderContext
+    from .render.layer import RenderContext, layer_finder
 
     device = get_device()
     with tempfile.TemporaryDirectory() as work:
         doc, nets, assets = load_project(Path(args.path), device, Path(work))
-        ctx = RenderContext(device, assets, nets)
+        ctx = RenderContext(device, assets, nets, find_layer=layer_finder(doc.layers))
         width, height, dpi = _export_size(args, doc.canvas)
         opts = ExportOptions(width, height, dpi, args.format, args.supersample, args.alpha, args.tile)
 

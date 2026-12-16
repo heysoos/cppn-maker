@@ -16,6 +16,8 @@ from ..net.coords import Region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import NetRegistry
 
 MIN_CHUNK_PX = 4096
+RGB = ("r", "g", "b")
+MAX_MASK_DEPTH = 8  # masks reading masks reading masks: loops are refused, this bounds long chains
 
 
 @dataclass
@@ -24,6 +26,12 @@ class RenderContext:
     assets: AssetStore
     nets: NetRegistry
     chunk_px: int = 262144  # pixels evaluated per network call; bounds VRAM
+    # Finds a layer of the document by id, for masks made from another layer; None: no document.
+    find_layer: Callable[[str], Layer | None] | None = None
+
+
+def layer_finder(layers: list[Layer]) -> Callable[[str], Layer | None]:
+    return lambda layer_id: next((l for l in layers if l.id == layer_id), None)
 
 
 class RenderCancelled(Exception):
@@ -155,12 +163,17 @@ def render_layer(
     return out.reshape(region.height, region.width, 4)
 
 
-def render_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext, apply_invert: bool = True) -> torch.Tensor | None:
+def render_mask(
+    layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext, apply_invert: bool = True, depth: int = 0
+) -> torch.Tensor | None:
     """(H, W) in [0, 1], or None when the layer has no mask. The preview asks for the mask as stored
     (`apply_invert=False`) and inverts it on the GPU, so the toggle never waits on a render."""
     mask = layer.mask
     if mask is None:
         return None
+    if mask.layer:
+        value = _layer_mask(layer, canvas, region, ctx, depth)
+        return 1.0 - value if mask.invert and apply_invert else value
     xy = region_grid(region, ctx.device)
     px = pixel_size(region) / mask.transform.scale
     if mask.linked:
@@ -169,7 +182,9 @@ def render_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext
     sampled = sample_image(ctx.assets, mask.asset, to_layer_space(xy, mask.transform), canvas.width_px / canvas.height_px, px)
 
     grey = sampled[..., :3].mean(dim=-1)
-    if mask.channel == "alpha":
+    if mask.channel in RGB:
+        value = sampled[..., RGB.index(mask.channel)] * sampled[..., 3]
+    elif mask.channel == "alpha":
         # A mask exported without an alpha channel is read as a greyscale mask instead.
         value = sampled[..., 3] if ctx.assets.has_alpha(mask.asset) else grey
     else:
@@ -177,3 +192,27 @@ def render_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext
     if mask.fill and not ctx.assets.has_alpha(mask.asset):
         value = value + mask.fill * (1.0 - sampled[..., 3])  # past the image's edge (a mask that moved with its layer)
     return 1.0 - value if mask.invert and apply_invert else value
+
+
+def _layer_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext, depth: int) -> torch.Tensor:
+    """A mask read from a layer's picture as it looks: colour settings applied, alpha times its own
+    mask (unless it is the layer being masked). A layer that is gone shows everything."""
+    from ..composite.adjust import adjust_alpha, apply_adjust
+
+    mask = layer.mask
+    own = mask.layer == layer.id
+    source = layer if own else (ctx.find_layer(mask.layer) if ctx.find_layer is not None else None)
+    if source is None or depth >= MAX_MASK_DEPTH:
+        return torch.ones(region.height, region.width, dtype=torch.float32, device=ctx.device)
+    rgba = render_layer(source, canvas, region, ctx)
+    rgb = apply_adjust(rgba[..., :3], source.adjust)
+    alpha = adjust_alpha(rgba[..., 3], source.adjust)
+    if not own:
+        below = render_mask(source, canvas, region, ctx, depth=depth + 1)
+        if below is not None:
+            alpha = alpha * below
+    if mask.channel == "alpha":
+        return alpha
+    if mask.channel in RGB:
+        return rgb[..., RGB.index(mask.channel)] * alpha
+    return rgb.mean(dim=-1) * alpha

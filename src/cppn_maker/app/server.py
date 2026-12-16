@@ -29,7 +29,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
 from ..composite.compositor import composite_region
-from ..document.model import BLEND_MODE_NAMES, CPPNLayer, ImageLayer
+from ..document.model import BLEND_MODE_NAMES, CPPNLayer, ImageLayer, Transform
 from ..document.serialize import DocumentError, validate_net
 from ..export.export import export_document, export_layers
 from ..export.options import ExportCancelled, ExportOptions
@@ -370,7 +370,7 @@ class Engine:
             return self.latest.get(slot) != req
 
         def picture_key(layer) -> str | None:
-            return mask_key(layer, s.doc.canvas) if kind == "mask" else s.state_key(layer)
+            return s.mask_key(layer) if kind == "mask" else s.state_key(layer)
 
         started: dict = {}
 
@@ -405,8 +405,8 @@ class Engine:
                 started["key"] = key
                 if kind == "mask":
                     mask = render_mask(layer, s.doc.canvas, region, s.ctx, apply_invert=False)
-                    to_local = local_affine(layer.mask.transform)
-                    if layer.mask.linked:
+                    to_local = local_affine(layer.mask.transform if not layer.mask.layer else Transform())
+                    if layer.mask.linked and not layer.mask.layer:
                         to_local = compose_affine(to_local, local_affine(layer.transform))
                     # the image and the switch the raster was made with: a stroke can replace both at once
                     made_from = {"asset": layer.mask.asset, "invert": layer.mask.invert}

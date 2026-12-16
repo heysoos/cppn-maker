@@ -55,7 +55,7 @@ from .presets import PresetStore
 from ..project.file import load_project, save_project
 from ..net.coords import canvas_region, compose, inverse, pixel_size, region_grid, to_layer_space
 from ..paint import brush, tips
-from ..render.layer import RenderContext, build_inputs, render_layer, render_mask, to_rgba
+from ..render.layer import MAX_MASK_DEPTH, RenderContext, build_inputs, render_layer, render_mask, to_rgba
 
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
@@ -102,6 +102,12 @@ def mask_key(layer: Layer, canvas: Canvas | None = None) -> str | None:
     mask = dataclasses.asdict(layer.mask)
     del mask["invert"]  # applied when compositing, so toggling it needs no new raster
     return _digest([mask, dataclasses.asdict(layer.transform) if layer.mask.linked else None, _shape(canvas)])
+
+
+def _own_mask(copy_: Layer, original_id: str) -> None:
+    """A copy of a layer that masks itself masks itself too, not the original."""
+    if copy_.mask is not None and copy_.mask.layer == original_id:
+        copy_.mask.layer = copy_.id
 
 
 @dataclass
@@ -186,7 +192,7 @@ class Session:
         self.workdir = Path(workdir)
         self.home = Path(home)
         self._projects_opened = 0
-        self.ctx = RenderContext(self.device, AssetStore(self.workdir / "assets"), NetRegistry(self.device))
+        self.ctx = RenderContext(self.device, AssetStore(self.workdir / "assets"), NetRegistry(self.device), find_layer=self.find_layer)
         self.presets = PresetStore(self.home)
         self.doc = Document(Canvas(3000, 2000, 300.0), [new_cppn_layer("Layer 1", self._seed(seed))])
         self._clipboard: list[_Copied] = []  # outlives undo, and opening another project
@@ -214,7 +220,7 @@ class Session:
         state = {
             "doc": json.loads(doc_to_json(self.doc)),
             "renderKeys": {l.id: self.state_key(l) for l in self.doc.layers},
-            "maskKeys": {l.id: mask_key(l, self.doc.canvas) for l in self.doc.layers},
+            "maskKeys": {l.id: self.mask_key(l) for l in self.doc.layers},
             # layers whose original (weights from before training) is kept, with a number that changes when it does
             "anchors": {l.id: self.ctx.nets.anchor_version(l) for l in self.doc.layers if isinstance(l, CPPNLayer) and self.ctx.nets.anchor(l) is not None},
             # layers whose training can be carried on, with the step it left off at
@@ -234,6 +240,22 @@ class Session:
         if self._recovery is not None:
             state["recovery"] = {"name": self._recovery["name"], "savedAt": self._recovery["savedAt"]}
         return state
+
+    def find_layer(self, layer_id: str) -> Layer | None:
+        return next((l for l in self.doc.layers if l.id == layer_id), None)
+
+    def mask_key(self, layer: Layer, depth: int = 0) -> str | None:
+        """Changes exactly when the layer's mask raster would: for a mask made from a layer, when
+        that layer's picture, colour settings or own mask change."""
+        mask = layer.mask
+        if mask is None or not mask.layer:
+            return mask_key(layer, self.doc.canvas)
+        source = layer if mask.layer == layer.id else self.find_layer(mask.layer)
+        parts: list = [mask.layer, mask.channel, _shape(self.doc.canvas)]
+        if source is not None and depth < MAX_MASK_DEPTH:
+            below = None if source is layer else self.mask_key(source, depth + 1)
+            parts += [self.state_key(source), dataclasses.asdict(source.adjust), below]
+        return _digest(parts)
 
     def state_key(self, layer: Layer) -> str:
         """The layer's current render key, as reported in state()."""
@@ -887,7 +909,7 @@ class Session:
 
         mask = layer.mask
         own = lambda m: (layer.transform, m.transform) if m.linked else (m.transform,)  # noqa: E731
-        usable = mask is not None and not mask.invert and not assets.has_alpha(mask.asset)
+        usable = mask is not None and not mask.layer and not mask.invert and not assets.has_alpha(mask.asset)
         if usable:
             pixels, radius = to_pixels(points, mask.asset, *own(mask))
             w, h = assets.size(mask.asset)
@@ -972,6 +994,7 @@ class Session:
         source = _find(doc, cmd["id"])
         dup = copy.deepcopy(source)
         dup.id, dup.name = new_id(), f"{source.name} copy"
+        _own_mask(dup, source.id)
         doc.layers.insert(doc.layers.index(source) + 1, dup)
         original = self.ctx.nets.anchor(source) if isinstance(source, CPPNLayer) else None
         if original is not None:
@@ -1015,6 +1038,7 @@ class Session:
                     self.ctx.assets.add_file(path)
             layer = copy.deepcopy(item.layer)
             layer.id, layer.name = new_id(), f"{item.layer.name} copy"
+            _own_mask(layer, item.layer.id)
             doc.layers.insert(at, layer)
             at, created = at + 1, layer.id
             if item.weights is not None:
@@ -1070,7 +1094,7 @@ class Session:
                 e = a0 / a1  # a linear gradient spans the canvas's width, like an image as wide as the canvas
             t = layer.transform
             t.tx, t.ty, t.scale = t.tx * k, t.ty * k, t.scale * k * e
-            if layer.mask is not None:
+            if layer.mask is not None and not layer.mask.layer:  # a mask made from a layer follows that layer
                 m, em = layer.mask.transform, refit(layer.mask.asset)
                 if layer.mask.linked:  # placed inside the layer, whose own units changed by 1 / e
                     m.tx, m.ty, m.scale = m.tx / e, m.ty / e, m.scale * em / e
@@ -1101,7 +1125,7 @@ class Session:
         except DocumentError as e:
             raise CommandError(str(e)) from e
         self.doc = doc
-        self.ctx = RenderContext(self.device, self.ctx.assets, NetRegistry(self.device), self.ctx.chunk_px)
+        self.ctx = RenderContext(self.device, self.ctx.assets, NetRegistry(self.device), self.ctx.chunk_px, find_layer=self.find_layer)
         self.path = None
         self._weights_version.clear()
         self.new_history()
@@ -1114,7 +1138,7 @@ class Session:
         self._projects_opened += 1
         doc, nets, assets = load_project(Path(path), self.device, self.workdir / f"project-{self._projects_opened}")
         self.doc = doc
-        self.ctx = RenderContext(self.device, assets, nets, self.ctx.chunk_px)
+        self.ctx = RenderContext(self.device, assets, nets, self.ctx.chunk_px, find_layer=self.find_layer)
         self._read_events()
         self._adopt_painted(doc)
         self.path = Path(path)
@@ -1131,7 +1155,7 @@ class Session:
         assets = self.ctx.assets
         for layer in doc.layers:
             m = layer.mask
-            if m is not None and m.fill == 0.0 and m.channel == "luma" and max(assets.size(m.asset)) == brush.PAINT_LONG_SIDE and not assets.has_alpha(m.asset):
+            if m is not None and not m.layer and m.fill == 0.0 and m.channel == "luma" and max(assets.size(m.asset)) == brush.PAINT_LONG_SIDE and not assets.has_alpha(m.asset):
                 m.fill = 1.0
             if isinstance(layer, ImageLayer) and not layer.paint and max(assets.size(layer.asset)) == brush.PAINT_LONG_SIDE and assets.has_alpha(layer.asset) and layer.name.startswith("Paint"):
                 layer.paint = True

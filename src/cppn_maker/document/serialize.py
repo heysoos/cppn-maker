@@ -34,7 +34,7 @@ ACTIVATIONS = ("tanh", "sine")
 FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")  # as in net/cppn.py
 LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid", "gauss", "gabor", "finer")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
-MASK_CHANNELS = ("alpha", "luma")
+MASK_CHANNELS = ("alpha", "luma", "r", "g", "b")
 OBJECTIVE_KINDS = ("image", "style", "spectral", "text", "anchor")
 OBJECTIVE_SOURCES = {
     "image": ("image", "layers", "layer", "original", "vignette"),
@@ -163,7 +163,7 @@ def _validate_fill(layer: FillLayer, fail) -> None:
 def referenced_assets(doc: Document) -> set[str]:
     ids: set[str] = set()
     for layer in doc.layers:
-        if layer.mask is not None:
+        if layer.mask is not None and not layer.mask.layer:
             ids.add(layer.mask.asset)
         if isinstance(layer, ImageLayer):
             ids.add(layer.asset)
@@ -420,6 +420,19 @@ def validate_net(spec: NetworkSpec, z: list[float]) -> None:
     _validate_net(spec, z, fail)
 
 
+def _validate_mask_sources(doc: Document) -> None:
+    """A mask may read another layer, or its own layer, but never back round to itself through others."""
+    source = {l.id: l.mask.layer for l in doc.layers if l.mask is not None and l.mask.layer and l.mask.layer != l.id}
+    names = {l.id: l.name for l in doc.layers}
+    for start in source:
+        at, path = start, {start}
+        while at in source:
+            at = source[at]
+            if at in path:
+                raise DocumentError(f"layer {names[start]!r}: masks would read each other in a loop")
+            path.add(at)
+
+
 def validate(doc: Document) -> None:
     """Raise DocumentError naming the layer and field of the first problem found."""
     if doc.canvas.width_px < 1 or doc.canvas.height_px < 1:
@@ -431,6 +444,7 @@ def validate(doc: Document) -> None:
             parse_hex(doc.canvas.background)
         except ValueError as e:
             raise DocumentError(f"canvas background {e}") from e
+    _validate_mask_sources(doc)
 
     seen: set[str] = set()
     for layer in doc.layers:
@@ -456,6 +470,8 @@ def validate(doc: Document) -> None:
                 fail("mask fill must be between 0 and 1")
             if layer.mask.channel not in MASK_CHANNELS:
                 fail(f"mask channel must be one of {MASK_CHANNELS}, got {layer.mask.channel!r}")
+            if not layer.mask.layer and not layer.mask.asset:
+                fail("a mask needs an image or a layer to be made from")
         if isinstance(layer, FillLayer):
             _validate_fill(layer, fail)
         if isinstance(layer, CPPNLayer):
