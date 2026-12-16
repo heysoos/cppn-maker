@@ -39,6 +39,16 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 - What the brush paints follows the thumbnails: click a layer's picture to paint its pixels, its mask thumbnail to paint the mask (the one painted is outlined). Alt-click the mask thumbnail to see the mask alone; the overlay shows it in red over the artwork. B on a live layer paints its mask.
 - A target layer is left out of the artwork and the export; it is what other layers train toward.
 
+## Painting
+
+- The **brush** (B) and the **eraser** (E) share one tip. Their bar sits along the top of the canvas.
+- **Tips**: hard round, soft round, airbrush, flat, calligraphy, chalk and spatter, as small pictures of a stroke. Right-click the tiles for the hard round tip.
+- **Size**, **Hardness** (how much of the tip is solid before it fades), **Opacity** (the most a stroke covers, however often it crosses itself) and **Flow** (how much each dab adds: the airbrush's low flow builds up where you go over it again).
+- **Tip** unfolds **Spacing** (the gap between dabs), **Angle** and **Roundness** (a flat or slanted tip) and **Scatter** (dabs land off the line).
+- On pixels the brush paints the front of its two colours; X swaps them. The eraser removes pixels.
+- On a mask the bar is shorter: **Hide** or **Reveal** (X swaps), four tips, Size, Hardness, Opacity, and how the mask is shown (**Overlay**, **Result**, **Mask**). The eraser hides.
+- While you draw, the canvas shows the stroke dab for dab as the engine paints it.
+
 ## Network
 
 - Under the diagram: the **seed**, **Randomise** (new values for everything that is not locked) and **Variations**.
@@ -69,7 +79,8 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 | V | move |
 | R | rotate (Shift for 15° steps) |
 | S | scale |
-| B | brush: `[` `]` size, X switches paint and erase |
+| B | brush: `[` `]` size, Shift+`[` `]` hardness, 0-9 opacity (0 is 100%), X swaps the colours (on a mask, hide and reveal) |
+| E | eraser: the same keys; removes pixels, on a mask hides |
 | H or Space | pan |
 | Wheel; Ctrl+0 or middle click | zoom; fit |
 | Ctrl+T | transform box: drag a corner to scale (Alt: about the centre), the inside to move, outside it to turn (Shift: 15° steps). Enter or Esc leaves. |
