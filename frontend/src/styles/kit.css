@@ -245,17 +245,16 @@ svg [data-lit] {
 }
 
 .kit-card-title {
-  min-width: 0;
-  overflow: hidden;
+  min-width: min-content; /* wraps by word, never cut short; the bar gives way first */
   font-weight: var(--fw-strong);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.15;
 }
 
 .kit-minibar {
   width: 48px;
+  min-width: 0;
   height: 5px;
-  flex: none;
+  flex: 0 1 auto;
   margin-left: auto;
   overflow: hidden;
   border-radius: 3px;
@@ -349,13 +348,18 @@ svg [data-lit] {
 }
 
 .kit-addgrid-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   color: var(--c-ink-faint);
   font-size: 10.5px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.kit-addgrid-head .kit-anchor {
+  width: 11px;
+  height: 11px;
 }
 
 .kit-addgrid-head:nth-child(2) {
@@ -365,6 +369,7 @@ svg [data-lit] {
 .kit-addgrid-row {
   display: flex;
   align-items: center;
+  gap: 5px;
   height: var(--row);
   padding-right: 4px;
   color: var(--c-ink-dim);
@@ -384,7 +389,7 @@ svg [data-lit] {
   gap: 5px;
   min-width: 0;
   height: var(--row);
-  padding: 0 6px;
+  padding: 0 4px;
   border: 1px solid transparent;
   border-radius: var(--r-1);
   background: var(--c-field);
@@ -406,24 +411,17 @@ svg [data-lit] {
 .kit-add span {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.1; /* two short lines fit the row; never cut short */
 }
 
-.kit-add i {
+.kit-addgrid-row i {
   flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
 }
 
-.kit-add .kit-anchor {
-  width: 11px;
-  height: 11px;
-  color: var(--c-ink-dim);
-}
 
 .kit-lr {
   display: block;
@@ -982,9 +980,7 @@ path.net-wire {
 }
 .kit-omap-tile span {
   min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.15;
 }
 .kit-omap-tile small {
   display: block;

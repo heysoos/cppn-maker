@@ -24,14 +24,15 @@ import { AnchorIcon, Bars, Block, Card, CategoryLegend, CheckedPicture, Choice, 
 import { TRAIN } from "../settings/train";
 import { ADD_ITEMS, CATEGORIES, describeObjective, OBJECTIVE, weightBar, type AddItem, type Category } from "../settings/objectives";
 
-const KIND_LABEL: Record<Objective["kind"], string> = { image: "Match an image", style: "Match a style", spectral: "Match a spectrum", text: "Match a description", anchor: "Stay near the original weights" };
+const KIND_LABEL: Record<Objective["kind"], string> = { image: "An image", style: "A style image", spectral: "A spectrum", text: "A description", anchor: "Its weights" };
 
+/** A goal's name: one or two words, the same as on its + button. Its colour dot says what kind it is. */
 function title(o: Objective): string {
-  if (o.kind === "image" && o.source === "vignette") return o.channels === "a" ? "Fade out toward the edges" : "Match a vignette";
-  if (o.kind === "image" && o.source === "layer") return o.channels === "a" ? "Take transparency from a layer" : "Match a layer";
-  if (o.kind === "image" && o.source === "original") return "Match the original picture";
-  if (o.source === "layers") return o.kind === "image" ? "Match the target layers" : o.kind === "style" ? "Match the target layers' style" : "Match the target layers' spectrum";
-  if (o.source === "original") return o.kind === "style" ? "Keep the original look" : "Keep the original spectrum";
+  if (o.kind === "image" && o.source === "vignette") return "A vignette";
+  if (o.kind === "image" && o.source === "layer") return "A layer";
+  if (o.kind === "image" && o.source === "original") return "Its picture";
+  if (o.source === "layers") return o.kind === "image" ? "Target layers" : o.kind === "style" ? "Target style" : "Target spectrum";
+  if (o.source === "original") return o.kind === "style" ? "Its look" : "Its spectrum";
   return KIND_LABEL[o.kind];
 }
 
@@ -853,9 +854,7 @@ function AddGrid({ onAdd, disabled }: { onAdd: (item: AddItem) => void; disabled
     <div className="kit-add-cell" style={{ "--cols": anchor ? 1 : 2 } as React.CSSProperties}>
       {ADD_ITEMS.filter((i) => i.category === c && i.anchor === anchor).map((item) => (
         <button key={item.label} type="button" className="kit-add" disabled={disabled(item)} onClick={() => onAdd(item)} {...helpAttrs(item.label, item.help)}>
-          <i style={{ background: CATEGORIES[c].colour }} />
           <span>{item.label}</span>
-          {anchor && <AnchorIcon />}
         </button>
       ))}
     </div>
@@ -864,10 +863,13 @@ function AddGrid({ onAdd, disabled }: { onAdd: (item: AddItem) => void; disabled
     <div className="kit-addgrid">
       <span />
       <span className="kit-addgrid-head">Toward something new</span>
-      <span className="kit-addgrid-head">Anchor to the start</span>
+      <span className="kit-addgrid-head">
+        <AnchorIcon /> Anchors
+      </span>
       {rows.map((c) => (
         <Fragment key={c}>
           <span className="kit-addgrid-row" data-link={`cat:${c}`} {...helpAttrs(CATEGORIES[c].label, CATEGORIES[c].help)}>
+            <i style={{ background: CATEGORIES[c].colour }} />
             {CATEGORIES[c].label}
           </span>
           {cell(c, false)}

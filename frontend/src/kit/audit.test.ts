@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { overlap, sharedLinks, shortOf } from "./audit";
+import { cutShort, overlap, sharedLinks, shortOf } from "./audit";
 
 describe("layout audit helpers", () => {
   it("finds rectangles that overlap, not ones that only touch", () => {
@@ -13,6 +13,13 @@ describe("layout audit helpers", () => {
     expect(sharedLinks([z, z, z, { link: "a", inside: [] }])).toEqual(["z"]);
     expect(sharedLinks([z, z])).toEqual([]); // a picture part and its setting
     expect(sharedLinks([{ link: "out", inside: [] }, { link: "out", inside: ["out"] }])).toEqual([]);
+  });
+
+  it("flags text wider than its box unless the box scrolls", () => {
+    expect(cutShort({ scroll: 140, client: 120, overflow: "hidden" })).toBe(true);
+    expect(cutShort({ scroll: 120.6, client: 120, overflow: "hidden" })).toBe(false);
+    expect(cutShort({ scroll: 300, client: 120, overflow: "auto" })).toBe(false);
+    expect(cutShort({ scroll: 140, client: 0, overflow: "visible" })).toBe(false);
   });
 
   it("says how far a row falls short of its container", () => {

@@ -58,8 +58,8 @@ export const TRAIN = {
     help: "Which places a training step compares with the target. Point at each choice to read what it does.",
     default: "grid",
     options: [
-      { value: "grid", label: "Whole canvas", help: "An even grid over the whole canvas, the same every step." },
-      { value: "area", label: "Target area", help: "The even grid, fitted to the part of the canvas the image goals cover, so it is seen more closely." },
+      { value: "grid", label: "Canvas", help: "An even grid over the whole canvas, the same every step." },
+      { value: "area", label: "Target", help: "The even grid, fitted to the part of the canvas the image goals cover, so it is seen more closely." },
       { value: "scatter", label: "Scattered", help: "New points every step where the image goals ask for something. Goals that compare whole pictures keep the grid." },
       { value: "patches", label: "Patches", help: "The whole canvas, plus close-up squares cut afresh each step where the target has detail." },
     ],

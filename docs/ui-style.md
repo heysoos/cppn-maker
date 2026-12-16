@@ -115,7 +115,7 @@ in `KINDS`; a new kind of comparison is one entry in `CATEGORIES` plus a token i
 - [ ] If it has a part in a diagram: the same `link` on both.
 - [ ] `npx vitest run`, `npm run check:theme` and `npm run build` pass; it looks right in `?kit`.
 - [ ] `?audit` (or `cppnAudit()` in the console) finds nothing on the tab: it checks that sections
-      fold, links are not shared, rows fill the width, tile pictures stay small and no text
-      crosses a line.
+      fold, links are not shared, rows fill the width, tile pictures stay small, no text
+      crosses a line and no text is wider than its box. Run it with the panel at 320 px.
 - [ ] Its words are in the vocabulary (rule 14), and it looks like a control at any value.
 - [ ] Anything the approved mockup draws for it is drawn: see `docs/ui-mockup-parity.md`.

@@ -1667,9 +1667,9 @@ input[type="range"]::-moz-range-thumb {
 
 .preset-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 4px;
-  max-height: 252px; /* three rows and the top of a fourth, so it reads as scrollable */
+  max-height: 290px; /* three rows and the top of a fourth, so it reads as scrollable */
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding-right: 2px;
@@ -1743,9 +1743,7 @@ input[type="range"]::-moz-range-thumb {
 .preset-tile span {
   padding: 1px 3px 2px;
   font-size: var(--fs-small);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.2; /* a long name takes a second line, never cut short */
 }
 
 .preset-tile:hover,

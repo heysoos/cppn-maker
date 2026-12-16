@@ -23,6 +23,12 @@ export function shortOf(row: number, container: number): number {
   return d < 1 ? 0 : d;
 }
 
+/** Text wider than its box: cut off or spilling out (docs/ui-style.md: names are never cut short).
+ *  A box that scrolls is meant to hold more than it shows. */
+export function cutShort({ scroll, client, overflow }: { scroll: number; client: number; overflow: string }): boolean {
+  return client > 0 && overflow !== "auto" && overflow !== "scroll" && scroll - client >= 1;
+}
+
 export type Finding = { rule: string; what: string; el: Element };
 
 function name(el: Element) {
@@ -77,6 +83,11 @@ export function runAudit(root: ParentNode = document): Finding[] {
   for (const pic of root.querySelectorAll(".kit-tiles .kit-picture, .kit-tiles .kit-icon"))
     if (pic.getBoundingClientRect().height > tileCap + 1) out.push({ rule: "tile-pic", what: `a tile picture in ${name(pic)} is taller than --tile-pic`, el: pic });
   for (const svg of root.querySelectorAll<SVGSVGElement>(".side svg")) textOnLines(svg, out);
+  for (const el of root.querySelectorAll<HTMLElement>(".side *, .dialog *")) {
+    const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
+    if (own && el.offsetParent && cutShort({ scroll: el.scrollWidth, client: el.clientWidth, overflow: getComputedStyle(el).overflowX }))
+      out.push({ rule: "cut-short", what: `"${el.textContent!.trim().slice(0, 40)}" is ${el.scrollWidth - el.clientWidth}px too wide in ${name(el)}`, el });
+  }
   return out;
 }
 
