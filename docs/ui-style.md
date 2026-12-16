@@ -73,6 +73,7 @@ in `frontend/src/kit/`; the gallery shows them all (open the app with `?kit`, e.
     | Solo           | the dot on a layer row                           | Show only this layer        |
     | Reset          | back to the default (right-click)                | Restore, Clear              |
     | Lock           | keep a value when randomising (Alt-click)        | Pin, Freeze                 |
+    | Paint mask     | a label: one or two words, a verb or + Noun      | Add a mask and paint on it  |
 
 15. **Every control looks like one, at any value.** A meter always draws its track, and a tick
     where right-click puts it back, so a meter at 0 still reads as a control. No native

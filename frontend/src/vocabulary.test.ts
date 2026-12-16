@@ -12,6 +12,16 @@ const REPLACED: [RegExp, string][] = [
   [/Import mask/, "+ Mask: adding is always + Noun"],
   [/Show only this layer/, "the solo dot on the layer row"],
   [/helpAttrs\("Curve/, "Tone curve: the curve is always named for what it does"],
+  // a label is one or two words, never a sentence (docs/ui-style.md, "Words")
+  [/Add a mask and paint on it|Paint on the mask/, "Paint mask, or + Mask"],
+  [/Show the mask|Back to the picture/, "Show mask / Hide mask"],
+  [/Remove the mask/, "Delete mask"],
+  [/New paint layer above/, "+ Layer"],
+  [/Clip to the layer below|Release from the layer below/, "Clip / Release"],
+  [/"(Move|Rotate|Scale) layer/, "Move, Rotate, Scale"],
+  [/"Add (a CPPN|image|a paint|a fill) layer/, "+ Noun: + CPPN layer, + Image, + Paint layer, + Fill"],
+  [/Pan the view|Fit canvas in window/, "Hand, Fit to window"],
+  [/Change the canvas|Save as a preset|Use the current picture instead|Show the target|Same as the grid/, "a one or two word label"],
 ];
 
 describe("the UI's words", () => {

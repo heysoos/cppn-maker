@@ -17,11 +17,11 @@ import { TopBar } from "./TopBar";
 import { TrainTab } from "./TrainTab";
 
 const TOOLS: { tool: Tool; title: string; icon: JSX.Element }[] = [
-  { tool: "move", title: "Move layer (V)", icon: <MoveIcon /> },
-  { tool: "rotate", title: "Rotate layer (R). Hold Shift for 15° steps", icon: <RotateIcon /> },
-  { tool: "scale", title: "Scale layer (S)", icon: <ScaleIcon /> },
-  { tool: "brush", title: "Brush (B): paint a layer's mask, or on an image or paint layer. [ and ] change the size, X swaps hide and reveal", icon: <BrushIcon /> },
-  { tool: "hand", title: "Pan the view (H, or hold Space)", icon: <HandIcon /> },
+  { tool: "move", title: "Move (V)", icon: <MoveIcon /> },
+  { tool: "rotate", title: "Rotate (R) · Shift snaps to 15°", icon: <RotateIcon /> },
+  { tool: "scale", title: "Scale (S)", icon: <ScaleIcon /> },
+  { tool: "brush", title: "Brush (B) · [ ] size · X hide or reveal", icon: <BrushIcon /> },
+  { tool: "hand", title: "Hand (H, or hold Space)", icon: <HandIcon /> },
 ];
 
 function Toolbar() {
@@ -36,7 +36,7 @@ function Toolbar() {
         </IconButton>
       ))}
       <span className="toolbar-gap" />
-      <IconButton title="Fit canvas in window (Ctrl+0)" onClick={requestFit}>
+      <IconButton title="Fit to window (Ctrl+0)" onClick={requestFit}>
         <FitIcon />
       </IconButton>
     </nav>
@@ -162,7 +162,7 @@ function StatusBar() {
   const gb = (bytes: number) => (bytes / 2 ** 30).toFixed(1);
   return (
     <footer className="statusbar">
-      <button type="button" className="status-link" onClick={() => useUi.getState().open("canvas")} title="Change the canvas size">
+      <button type="button" className="status-link" onClick={() => useUi.getState().open("canvas")} title="Canvas size…">
         <span>
           {c.width_px} × {c.height_px} px
         </span>

@@ -117,7 +117,7 @@ export function TopBar() {
       <Menu
         label="View"
         items={[
-          { label: "Fit canvas in window", keys: "Ctrl+0", run: requestFit },
+          { label: "Fit to window", keys: "Ctrl+0", run: requestFit },
           ...THEMES.map((t) => ({
             label: `${t.label} theme`,
             checked: theme === t.id,

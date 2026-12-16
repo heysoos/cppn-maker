@@ -135,15 +135,15 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
       style={{ left: (place ?? at).x, top: (place ?? at).y, visibility: place ? "visible" : "hidden" }}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {item(layer.mask ? "Paint on the mask" : "Add a mask and paint on it", paintMask)}
-      {layer.mask && item(maskView === layer.id ? "Back to the picture" : "Show the mask", () => setMaskView(maskView === layer.id ? null : layer.id))}
-      {layer.mask && item("Remove the mask", () => sendCmd({ op: "set_mask", id: layer.id, mask: null }))}
-      {item("New paint layer above", () => {
+      {item(layer.mask ? "Paint mask" : "+ Mask", paintMask)}
+      {layer.mask && item(maskView === layer.id ? "Hide mask" : "Show mask", () => setMaskView(maskView === layer.id ? null : layer.id))}
+      {layer.mask && item("Delete mask", () => sendCmd({ op: "set_mask", id: layer.id, mask: null }))}
+      {item("+ Layer", () => {
         sendCmd({ op: "add_paint", above: layer.id });
         setBrush({ on: "layer", erase: false });
         setTool("brush");
       })}
-      {item(layer.clip ? "Release from the layer below" : "Clip to the layer below", () => sendCmd({ op: "set_layer", id: layer.id, props: { clip: !layer.clip } }), index === 0 && !layer.clip)}
+      {item(layer.clip ? "Release" : "Clip", () => sendCmd({ op: "set_layer", id: layer.id, props: { clip: !layer.clip } }), index === 0 && !layer.clip)}
     </ul>
   );
 }
@@ -322,14 +322,14 @@ export function LayersPanel() {
               <StopIcon /> Stop training
             </button>
           )}
-          <IconButton title="Add a CPPN layer" onClick={() => sendCmd({ op: "add_cppn" })}>
+          <IconButton title="+ CPPN layer" onClick={() => sendCmd({ op: "add_cppn" })}>
             <PlusIcon />
           </IconButton>
-          <IconButton title="Add image layers (choose one or several files, or drop them on the window)" onClick={() => void addImages()}>
+          <IconButton title="+ Image (or drop files on the window)" onClick={() => void addImages()}>
             <ImageIcon />
           </IconButton>
           <IconButton
-            title="Add a paint layer: an empty layer to draw on with the brush"
+            title="+ Paint layer"
             onClick={() => {
               sendCmd({ op: "add_paint", above: selected?.id });
               useApp.getState().setBrush({ on: "layer", erase: false });
@@ -338,13 +338,13 @@ export function LayersPanel() {
           >
             <BrushIcon />
           </IconButton>
-          <IconButton title="Add a fill layer: one colour or a gradient" onClick={() => sendCmd({ op: "add_fill", above: selected?.id })}>
+          <IconButton title="+ Fill (colour or gradient)" onClick={() => sendCmd({ op: "add_fill", above: selected?.id })}>
             <FillIcon />
           </IconButton>
-          <IconButton title="Duplicate layer (Ctrl+D)" disabled={!selected} onClick={() => selected && sendCmd({ op: "duplicate_layer", id: selected.id })}>
+          <IconButton title="Duplicate (Ctrl+D)" disabled={!selected} onClick={() => selected && sendCmd({ op: "duplicate_layer", id: selected.id })}>
             <CopyIcon />
           </IconButton>
-          <IconButton title="Delete layer (Delete)" disabled={!selected} onClick={() => selected && sendCmd({ op: "remove_layer", id: selected.id })}>
+          <IconButton title="Delete (Delete)" disabled={!selected} onClick={() => selected && sendCmd({ op: "remove_layer", id: selected.id })}>
             <TrashIcon />
           </IconButton>
         </div>

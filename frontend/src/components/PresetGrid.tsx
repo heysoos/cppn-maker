@@ -116,7 +116,7 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
       {naming === null ? (
         <div className="row">
           <Button onClick={() => setNaming("")} title="Keep this network's shape, inputs, zoom and colour output as a preset">
-            Save as a preset
+            Save preset
           </Button>
         </div>
       ) : (

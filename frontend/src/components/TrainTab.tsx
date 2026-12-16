@@ -53,7 +53,7 @@ function Original({ layerId, children }: { layerId: string; children: ReactNode 
       <div className="original-text">
         <p className="hint">{children}</p>
         <Button onClick={() => send({ type: "train", action: "anchor", layer: layerId })} title="Replace the original with the picture as it is right now. Pausing, resuming, undoing and reopening the project all keep the original; only this button, a new seed or a preset change it.">
-          Use the current picture instead
+          Use current
         </Button>
       </div>
     </div>
@@ -745,7 +745,7 @@ function ObjectiveCard({ objective: o, index, value, layerId, hasAlpha, open, on
               <TargetPicture layerId={layerId} objective={o} />
               <p className="hint">Trains toward the layers marked as target (the target icon in the layer list), as you arranged them. Where they leave the canvas empty, this layer is free.</p>
               <Button onClick={() => setTargetView("target")} title="Show only the target layers on the canvas">
-                Show the target
+                Show target
               </Button>
             </div>
           )}
@@ -1169,7 +1169,7 @@ function PointsPerStep({ layer, spec, onChange }: { layer: CPPNLayer; spec: Trai
       <Slider label={TRAIN.scatter_points.label} help={TRAIN.scatter_points.help} value={shown} min={TRAIN.scatter_points.min} max={top} log digits={0} resetTo={evenGrid} onChange={(v, gesture) => onChange(storedPoints(v, evenGrid), gesture)} />
       <div className="row points-note">
         <Button onClick={() => onChange(0)} disabled={spec.points === 0} help="Use as many points as the even grid has pixels at this resolution, and keep following it when the resolution changes.">
-          Same as the grid
+          Match grid
         </Button>
         <span className="hint">
           {spec.points === 0 ? `${evenGrid.toLocaleString()} points, as many as the ${g.w} × ${g.h} grid` : `${times >= 10 ? times.toFixed(0) : times.toFixed(1)}× the grid's ${evenGrid.toLocaleString()}`}

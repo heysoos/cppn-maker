@@ -47,7 +47,7 @@ export function CanvasSizeDialog() {
         <>
           <Button onClick={close}>Cancel</Button>
           <Button kind="primary" disabled={!changed} onClick={apply}>
-            Change the canvas
+            Apply
           </Button>
         </>
       }
