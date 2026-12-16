@@ -121,3 +121,23 @@ export const MaskIcon = () => (
     <circle cx="8" cy="8" r="2.600" />
   </Icon>
 );
+export const LayerIcon = () => (
+  <Icon>
+    <path d="M8 2.5 14 5.5 8 8.5 2 5.5Z" />
+    <path d="m2 8.5 6 3 6-3" opacity="0.5" />
+  </Icon>
+);
+/** Before training: a turn back. */
+export const OriginalIcon = () => (
+  <Icon>
+    <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v3h3" />
+    <path d="M8 5v3l2 1.5" />
+  </Icon>
+);
+/** Fading out toward the edges. */
+export const FadeIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="3" />
+    <circle cx="8" cy="8" r="6" strokeDasharray="1.5 2" />
+  </Icon>
+);

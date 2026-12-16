@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addMenu, afterRemove, selectedGoal } from "./goals";
-import { ADD_ITEMS, CATEGORIES } from "../settings/objectives";
+import { afterRemove, selectedGoal } from "./goals";
+import { describeObjective, goalItem, goalName, METHODS, OTHER_GOALS, SOURCES, type GoalMethod, type GoalSource } from "../settings/objectives";
+import { newObjective } from "../protocol";
 
 describe("goal tiles", () => {
   it("shows the chosen goal's settings, or the first goal's when none is chosen or it is gone", () => {
@@ -15,16 +16,49 @@ describe("goal tiles", () => {
     expect(afterRemove(["a", "b", "c"], "c")).toBe("b");
     expect(afterRemove(["a"], "a")).toBeNull();
   });
+});
 
-  it("groups the + Goal menu by category in legend order, new targets before anchors", () => {
-    const groups = addMenu(ADD_ITEMS);
-    const order = Object.keys(CATEGORIES);
-    expect(groups.map((g) => order.indexOf(g.category))).toEqual([...groups.map((g) => order.indexOf(g.category))].sort((x, y) => x - y));
-    expect(groups.flatMap((g) => g.items)).toHaveLength(ADD_ITEMS.length);
-    for (const g of groups) {
-      const anchors = g.items.map((i) => i.anchor);
-      expect(anchors).toEqual([...anchors].sort((x, y) => Number(x) - Number(y)));
-      expect(g.items.every((i) => i.category === g.category)).toBe(true);
-    }
+describe("+ Goal: a source, then a method", () => {
+  const sources = Object.keys(SOURCES) as GoalSource[];
+  const methods = Object.keys(METHODS) as GoalMethod[];
+
+  it("every source can be matched by every method, and makes the goal it names", () => {
+    for (const source of sources)
+      for (const method of methods) {
+        const item = goalItem(source, method);
+        const o = item.make({ asset: "a1", layer: "L2" });
+        expect([o.kind, o.source]).toEqual([METHODS[method].kind, source === "image" ? "image" : source]);
+        expect(goalName(o)).toBe(item.label);
+        expect(item.help.length).toBeGreaterThan(20);
+        expect(item.pick).toBe(source === "image");
+        if (source === "layer") expect([o.layer, item.needs]).toEqual(["L2", expect.arrayContaining(["other-layer"])]);
+        expect(item.needs?.includes("style") ?? false).toBe(method === "style");
+      }
+  });
+
+  it("an image's detail aims at the image's spectrum", () => {
+    expect(goalItem("image", "detail").make({ asset: "a1" }).spectrum).toBe("image");
+  });
+
+  it("names are plain nouns: no articles, no 'its'", () => {
+    const names = [...sources.flatMap((s) => methods.map((m) => goalItem(s, m).label)), ...OTHER_GOALS.map((g) => g.label)];
+    for (const name of names) expect(name).not.toMatch(/^(a|an|its|the) /i);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it("the other goals are a fade at the edges and holding the network", () => {
+    const made = OTHER_GOALS.map((g) => g.make());
+    expect(made.map((o) => [o.kind, o.source])).toEqual([["image", "vignette"], ["anchor", "image"]]);
+    expect(OTHER_GOALS.map((g) => goalName(g.make()))).toEqual(OTHER_GOALS.map((g) => g.label));
+  });
+
+  it("anchors are what the Original source and Hold net make", () => {
+    for (const m of methods) expect(describeObjective(goalItem("original", m).make()).anchor).toBe(true);
+    expect(describeObjective(newObjective("anchor", null)).anchor).toBe(true);
+    expect(describeObjective(goalItem("image", "pixels").make({ asset: "a" })).anchor).toBe(false);
+  });
+
+  it("a spectrum toward a falloff, with no image, is called Falloff", () => {
+    expect(goalName(newObjective("spectral", null))).toBe("Falloff");
   });
 });

@@ -101,11 +101,13 @@ where the layer started). Both come from `frontend/src/settings/objectives.ts`:
 | Meaning  | `--c-cat-meaning` | what a picture shows                          | text                               |
 | Weights  | `--c-cat-weights` | the network itself                            | weight anchor (L2-SP)              |
 
-The category colours the bar on the goal's tile, the dot by its settings and its group in
-the + Goal menu. Anchors carry the anchor icon. Names follow the literature: *Style anchor* (a style
-loss against the layer's own starting picture), *Weight anchor* (L2-SP). A new loss is one entry
-in `KINDS`; a new kind of comparison is one entry in `CATEGORIES` plus a token in
-`themes/tokens.css`.
+The category colours the bar on the goal's tile and the dot by its settings. The + Goal menu
+asks two things: what to match (`SOURCES`: Image, Targets, Layer, Original) and how (`METHODS`:
+Pixels, Style, Detail), plus the goals that match nothing (`OTHER_GOALS`: Edge fade, Hold net).
+A goal's name is its source, then its method unless that is pixels: *Image*, *Target style*,
+*Original detail*. Names are plain nouns, never "a", "an" or "its". Anchors (the Original source
+and Hold net) carry the anchor icon. A new loss is one entry in `KINDS` and one in `METHODS`; a
+new kind of comparison is one entry in `CATEGORIES` plus a token in `themes/tokens.css`.
 
 ## Adding a setting: checklist
 

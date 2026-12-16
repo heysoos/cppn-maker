@@ -434,6 +434,56 @@ svg [data-lit] {
   left: auto;
 }
 
+/* + Goal: a source, a method under it, and the goals that match nothing */
+.kit-add {
+  width: 252px;
+  padding: var(--s-2);
+}
+
+.kit-add-head {
+  display: block;
+  margin: 6px 0 3px;
+  color: var(--c-ink-faint);
+  font-size: 11px;
+}
+
+.kit-add-head:first-child {
+  margin-top: 0;
+}
+
+.kit-add-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.menu-list .kit-add-tile {
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  height: 52px;
+  padding: 4px 2px;
+  border: 1px solid var(--c-line);
+  text-align: center;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+
+.kit-add-tiles.kit-add-other {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.kit-add-tile svg {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  color: var(--c-ink-dim);
+}
+
+.kit-add-tile:hover svg {
+  color: var(--c-ink);
+}
+
 .kit-goal-menu button:disabled {
   opacity: 0.4;
 }
@@ -1111,4 +1161,10 @@ path.net-wire {
 
 .loss-chart[data-zoomed]:active {
   cursor: grabbing;
+}
+
+.kit-add-tile .kit-anchor {
+  width: 18px;
+  height: 18px;
+  color: var(--c-ink-dim);
 }

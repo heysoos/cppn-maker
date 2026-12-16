@@ -2,7 +2,7 @@
 // Settings are ordinary document edits; the engine re-reads them every few milliseconds, so
 // everything here can be changed while a run is going.
 import type { ReactNode } from "react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainEvent, type TrainSpec } from "../protocol";
 import { EVENT_KINDS, eventMarks, markHelp, type EventMark } from "../kit/events";
@@ -10,7 +10,7 @@ import { panView, shownSteps, wheelZooms, zoomView, type ChartView } from "../ki
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
-import { TrashIcon } from "./icons";
+import { FadeIcon, ImageIcon, LayerIcon, OriginalIcon, TargetIcon, TrashIcon } from "./icons";
 import { useWidth } from "../kit/useWidth";
 import { lrPlan } from "../kit/lr";
 import { coarseSize, trainingGrid } from "../kit/coarse";
@@ -18,22 +18,15 @@ import { maxPoints, othersKey, shownPoints, storedPoints } from "../training";
 import type { Patches } from "../patches";
 import { PatchStrip, usePatches } from "./PatchStrip";
 import { gridDots, samplingHint, type Samples } from "../kit/samples";
-import { addMenu, afterRemove, selectedGoal } from "../kit/goals";
+import { afterRemove, selectedGoal } from "../kit/goals";
 import { AnchorIcon, Bars, Block, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
 import { TRAIN } from "../settings/train";
-import { ADD_ITEMS, CATEGORIES, describeObjective, OBJECTIVE, weightBar, type AddItem } from "../settings/objectives";
+import { CATEGORIES, describeObjective, goalItem, goalName, METHODS, OBJECTIVE, OTHER_GOALS, SOURCES, weightBar, type AddItem, type GoalMethod, type GoalSource } from "../settings/objectives";
 
-const KIND_LABEL: Record<Objective["kind"], string> = { image: "An image", style: "A style image", spectral: "A spectrum", text: "A description", anchor: "Its weights" };
+const title = goalName;
 
-/** A goal's name: one or two words, the same as on its + button. Its colour dot says what kind it is. */
-function title(o: Objective): string {
-  if (o.kind === "image" && o.source === "vignette") return "A vignette";
-  if (o.kind === "image" && o.source === "layer") return "A layer";
-  if (o.kind === "image" && o.source === "original") return "Its picture";
-  if (o.source === "layers") return o.kind === "image" ? "Target layers" : o.kind === "style" ? "Target style" : "Target spectrum";
-  if (o.source === "original") return o.kind === "style" ? "Its look" : "Its spectrum";
-  return KIND_LABEL[o.kind];
-}
+const SOURCE_ICONS: Record<GoalSource, () => JSX.Element> = { image: ImageIcon, layers: TargetIcon, layer: LayerIcon, original: OriginalIcon };
+const OTHER_ICONS = [FadeIcon, () => <AnchorIcon />];
 
 /** What the original's picture changes with: the kept weights, and the layer's colour settings. */
 function useOriginalVersion(layerId: string): string | null {
@@ -632,7 +625,12 @@ function useThumb(o: Objective, layerId: string): string | undefined {
  * Clicking one shows its settings below; the last tile adds a goal. */
 function GoalTiles({ objectives, layerId, chosen, onChoose, onAdd, disabled }: { objectives: Objective[]; layerId: string; chosen: string | null; onChoose: (id: string) => void; onAdd: (item: AddItem) => void; disabled: (item: AddItem) => boolean }) {
   const [menu, setMenu] = useState(false);
+  const [method, setMethod] = useState<GoalMethod>("pixels");
   const ref = useRef<HTMLDivElement>(null);
+  const pick = (item: AddItem) => {
+    setMenu(false);
+    onAdd(item);
+  };
   useEffect(() => {
     if (!menu) return;
     const away = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setMenu(false);
@@ -657,7 +655,7 @@ function GoalTiles({ objectives, layerId, chosen, onChoose, onAdd, disabled }: {
             data-selected={o.id === chosen || undefined}
             data-off={!o.enabled || undefined}
             onClick={() => onChoose(o.id)}
-            {...helpAttrs(title(o), `${CATEGORIES[look.category].label}. ${look.help}`, `Bar: its ${look.anchor ? "strength" : "weight"} · click shows its settings below`)}
+            {...helpAttrs(title(o), `${CATEGORIES[look.category].label}. ${look.help}`, `Bar: its ${look.anchor ? "strength" : "weight"} Â· click shows its settings below`)}
           >
             <GoalThumb o={o} layerId={layerId} />
             <span className="kit-goal-name">
@@ -674,31 +672,34 @@ function GoalTiles({ objectives, layerId, chosen, onChoose, onAdd, disabled }: {
         +
       </button>
       {menu && (
-        <div className="menu-list kit-goal-menu" role="menu" ref={(el) => el?.scrollIntoView({ block: "nearest" })}>
-          {addMenu(ADD_ITEMS).map((g) => (
-            <Fragment key={g.category}>
-              <span className="kit-goal-menu-head" {...helpAttrs(CATEGORIES[g.category].label, CATEGORIES[g.category].help)}>
-                <i style={{ background: CATEGORIES[g.category].colour }} />
-                {CATEGORIES[g.category].label}
-              </span>
-              {g.items.map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  role="menuitem"
-                  disabled={disabled(item)}
-                  onClick={() => {
-                    setMenu(false);
-                    onAdd(item);
-                  }}
-                  {...helpAttrs(item.label, item.help)}
-                >
-                  <span>{item.label}</span>
-                  {item.anchor && <AnchorIcon />}
+        <div className="menu-list kit-goal-menu kit-add" role="menu" ref={(el) => el?.scrollIntoView({ block: "nearest" })}>
+          <span className="kit-add-head">Match</span>
+          <div className="kit-add-tiles">
+            {(Object.keys(SOURCES) as GoalSource[]).map((source) => {
+              const item = goalItem(source, method);
+              const Icon = SOURCE_ICONS[source];
+              return (
+                <button key={source} type="button" role="menuitem" className="kit-add-tile" disabled={disabled(item)} onClick={() => pick(item)} {...helpAttrs(item.label, item.help)}>
+                  <Icon />
+                  <span>{SOURCES[source].label}</span>
                 </button>
-              ))}
-            </Fragment>
-          ))}
+              );
+            })}
+          </div>
+          <span className="kit-add-head">By</span>
+          <Segmented value={method} resetTo="pixels" options={(Object.keys(METHODS) as GoalMethod[]).map((m) => ({ value: m, label: METHODS[m].label }))} onChange={setMethod} help="How the source is compared: pixel by pixel, by texture and colour, or by how much detail there is." />
+          <span className="kit-add-head">Other</span>
+          <div className="kit-add-tiles kit-add-other">
+            {OTHER_GOALS.map((item, i) => {
+              const Icon = OTHER_ICONS[i];
+              return (
+                <button key={item.label} type="button" role="menuitem" className="kit-add-tile" disabled={disabled(item)} onClick={() => pick(item)} {...helpAttrs(item.label, item.help)}>
+                  <Icon />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>
@@ -954,8 +955,8 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const [chosenId, setChosenId] = useState<string | null>(null);
   const chosen = selectedGoal(spec.objectives.map((o) => o.id), chosenId);
   const add = async (item: AddItem) => {
-    if (item.needs === "style" && !caps.style) notify("The style model (VGG19, 548 MB) will be downloaded the first time this objective runs.");
-    if (item.needs === "alpha" && layer.net.output !== "rgba") notify("A fade needs transparency. Set this layer's output to RGBA in the Network tab first; that starts its network again.");
+    if (item.needs?.includes("style") && !caps.style) notify("The style model (VGG19, 548 MB) will be downloaded the first time this objective runs.");
+    if (item.needs?.includes("alpha") && layer.net.output !== "rgba") notify("A fade needs transparency. Set this layer's output to RGBA in the Network tab first; that starts its network again.");
     let asset: string | null = null;
     if (item.pick) {
       const got = await chooseImage();
@@ -1041,7 +1042,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section title="Objectives" help="What this layer learns. Several goals are added together by their weights.">
-        <GoalTiles objectives={spec.objectives} layerId={layer.id} chosen={chosen} onChoose={setChosenId} onAdd={add} disabled={(item) => item.needs === "other-layer" && others.length === 0} />
+        <GoalTiles objectives={spec.objectives} layerId={layer.id} chosen={chosen} onChoose={setChosenId} onAdd={add} disabled={(item) => !!item.needs?.includes("other-layer") && others.length === 0} />
         {spec.objectives.length === 0 && <p className="caption">No goals yet</p>}
         {spec.objectives.map(
           (o, i) =>

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { newObjective, type Objective } from "../protocol";
 import { ALL_SETTINGS } from "./registry";
 import { problems, type SettingSpec } from "./spec";
-import { ADD_ITEMS, CATEGORIES, describeObjective, OBJECTIVE, weightBar } from "./objectives";
+import { CATEGORIES, describeObjective, OBJECTIVE, weightBar } from "./objectives";
 import { TRAIN } from "./train";
 import { DEFAULT_TRAIN, type TrainSpec } from "../protocol";
 
@@ -44,9 +44,9 @@ describe("training goals", () => {
     expect(d.help.length).toBeGreaterThan(20);
   });
 
-  it("names the anchors as the literature does", () => {
-    expect(describeObjective(newObjective("style", null, "original")).name).toBe("Style anchor");
-    expect(describeObjective(newObjective("anchor", null)).name).toBe("Weight anchor");
+  it("names a goal by its source and method", () => {
+    expect(describeObjective(newObjective("style", null, "original")).name).toBe("Original style");
+    expect(describeObjective(newObjective("anchor", null)).name).toBe("Hold net");
   });
 
   it("every category has a colour token and help", () => {
@@ -78,16 +78,6 @@ describe("train tab", () => {
     const fresh = newObjective("image", null);
     for (const [key, spec] of Object.entries(OBJECTIVE)) expect([key, spec.default]).toEqual([key, fresh[key as keyof Objective]]);
     expect(Object.keys(OBJECTIVE)).toEqual(expect.arrayContaining(["weight", "detail", "outside", "feather", "edge", "size", "softness", "metric", "fit"]));
-  });
-
-  it("each + Goal entry has a category and says whether it is an anchor", () => {
-    expect(ADD_ITEMS.length).toBeGreaterThanOrEqual(8);
-    for (const item of ADD_ITEMS) {
-      const d = describeObjective(item.make());
-      expect([item.label, d.category, d.anchor]).toEqual([item.label, item.category, item.anchor]);
-      expect(item.help.length).toBeGreaterThan(20);
-    }
-    expect(ADD_ITEMS.filter((i) => i.anchor).map((i) => i.category)).toEqual(expect.arrayContaining(["pixels", "texture", "weights"]));
   });
 
   it("the weight bar grows with the weight, 0 to 1 across the slider's range", () => {
