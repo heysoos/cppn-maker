@@ -24,10 +24,10 @@ in `frontend/src/kit/`; the gallery shows them all (open the app with `?kit`, e.
    activation curve, the output's colours. When a setting changes *where* or *how much* something
    applies (a fade, a feather, a vignette, a mask, a threshold), draw a small live picture of the
    result next to its sliders, updated as they move. A slider alone is not enough.
-4. **Help in the help bar, not in tooltips.** Every control takes `help`; the panel's help bar
-   shows it while the mouse is over it, after the label in bold. Write it as a short plain
-   sentence that does not repeat the label. Say what the extremes do. Outside a panel with a help
-   bar (the Layers panel, the top bar, the tools, dialogs) the same text shows as a tooltip, by
+4. **Help in the help bar, not in tooltips.** Every control takes `help`; the help bar under the
+   canvas shows it while the mouse is over it, after the label in bold. Write it as a short plain
+   sentence that does not repeat the label. Say what the extremes do. Outside the settings panel,
+   a `HoverScope` (the Layers panel, the top bar, the tools, dialogs) the same text shows as a tooltip, by
    itself (`installTooltips` in `kit/help.ts`): nothing is ever left without hover text.
    - **Two lines at most: 120 characters.** Say what the control is for, not how it works
      inside; no citations. `helpText.test.ts` fails on longer help.

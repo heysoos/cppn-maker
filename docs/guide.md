@@ -22,6 +22,10 @@ Every value is a one-line meter.
 | Right-click | reset |
 | Alt-click | lock: Randomise and presets leave it alone |
 
+Point at a setting in the side panel to read what it does in the help bar along the bottom of the
+canvas, above the status line; its last line says how to use it. Elsewhere (the layer list, the top
+bar, the tools, dialogs) the same text shows as a tooltip.
+
 ## Layers
 
 - Add CPPN, image (several at once), paint and fill layers. Drag to reorder, double-click to rename.
