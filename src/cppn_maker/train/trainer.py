@@ -18,7 +18,7 @@ from ..device import memory_limit
 from ..document.model import CPPNLayer, Document, Objective
 from ..composite.compositor import composite_region, groups
 from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
-from ..net.cppn import CPPNNet
+from ..net.cppn import CPPNNet, fourier_window
 from ..render.layer import RenderContext, build_inputs, render_mask, to_rgba
 from . import losses as L
 from . import sampling as S
@@ -181,6 +181,15 @@ class Trainer:
                         pass  # it no longer fits this network: start the optimiser afresh
         self._set_lr(spec)
         return self._opt
+
+    def _anneal(self, net, spec) -> None:
+        """Open the Fourier window as far as this step has come: the picture shown is the one trained."""
+        band = getattr(net, "band", None)
+        if band is None:
+            return
+        progress = self.step / spec.fourier_anneal if spec.fourier_anneal > 0 else 1.0
+        if progress < 1 or not bool((band == 1).all()):
+            band.copy_(fourier_window(net.waves, progress))
 
     def _set_lr(self, spec) -> None:
         """The rate for the next step, on every group: the first layer's times first_lr."""
@@ -620,6 +629,7 @@ class Trainer:
             net = ctx.nets.get(layer)
             ctx.nets.ensure_anchor(layer)  # the original is whatever the layer was when training first began
             opt = self._optimizer(net, spec)
+            self._anneal(net, spec)
             keys: dict = {}  # what each objective's source looks like now, worked out once a slice
             region, crop = whole, None
             if spec.sampling == "area" and pictures:
@@ -745,6 +755,7 @@ class Trainer:
                 opt.step()
 
                 self.step += 1
+                self._anneal(net, spec)
                 result["steps"] += 1
                 self.last = {"total": total.item(), "objectives": {k: v.item() for k, v in values.items()}}
                 self._record()

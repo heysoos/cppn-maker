@@ -170,6 +170,8 @@ class TrainSpec:
     grad_norm: bool = False  # every tensor's gradient rescaled to unit size ("Equalise gradients")
     clip_norm: float = 1.0  # the whole gradient clipped to this length (clip_grad_norm_); 0 = off
     first_lr: float = 1.0  # the Fourier features' and the first layer's rate, times the learning rate
+    # Fourier waves (not classic) fade in coarsest first over this many steps (BARF); 0 = all at once
+    fourier_anneal: int = 0
     resolution: int = 256  # long side of the training grid, in pixels
     z_noise: float = 0.0
     coord_noise: float = 0.0  # in training pixels

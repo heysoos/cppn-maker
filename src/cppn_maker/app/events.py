@@ -19,6 +19,7 @@ TRAIN_LABELS = {
     "grad_norm": "Equalise gradients",
     "clip_norm": "Clip gradients",
     "first_lr": "First layer rate",
+    "fourier_anneal": "Coarse to fine",
     "resolution": "Resolution",
     "z_noise": "Latent noise",
     "coord_noise": "Position noise",

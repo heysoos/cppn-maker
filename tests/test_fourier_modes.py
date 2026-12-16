@@ -92,3 +92,62 @@ def test_an_unknown_mode_is_refused_and_a_known_one_round_trips():
     doc.layers[0].net.fourier_mode = "wobbly"
     with pytest.raises(DocumentError, match="fourier_mode"):
         validate(doc)
+
+
+# ---- coarse to fine: the finer waves fade in over the first steps (BARF) ----
+
+from cppn_maker.net.cppn import fourier_window  # noqa: E402
+from test_train_schedule import session  # noqa: E402,F401  (the fixture)
+from test_training import _steps  # noqa: E402
+
+
+def test_the_window_opens_from_the_coarsest_waves_to_all_of_them():
+    net = build_network(_spec("gaussian", fourier_dim=256), "cpu")
+    assert torch.equal(net.band, torch.ones(256))  # no annealing: every wave in full
+    size = net.waves.detach().norm(dim=1)
+    order = size.argsort()
+    start = fourier_window(net.waves, 0.0)
+    assert start[order[0]] == 1 and start[order[-1]] == 0
+    assert (start[order].diff() <= 1e-6).all()  # finer waves never get more than coarser ones
+    half = fourier_window(net.waves, 0.5)
+    assert (half >= start).all() and half.sum() > start.sum()
+    assert torch.equal(fourier_window(net.waves, 1.0), torch.ones(256))
+
+
+def test_the_window_scales_the_features_the_render_sees():
+    net = build_network(_spec("gaussian"), "cpu")
+    x = torch.rand(10, 3) * 4 - 2
+    net.band.copy_(fourier_window(net.waves, 0.0))
+    with torch.no_grad():
+        f = net.features(x)
+    off = net.band == 0
+    assert (f[:, :64][:, off] == 0).all() and (f[:, 64:][:, off] == 0).all()
+
+
+def test_training_anneals_the_waves_and_ends_with_all_of_them(session):
+    layer = session.doc.layers[0].id
+    session.apply({"op": "set_net", "id": layer, "props": {"fourier": True, "fourier_mode": "octaves", "fourier_dim": 16, "activation": "tanh"}})
+    session.apply({"op": "set_train", "id": layer, "props": {"fourier_anneal": 1000}})
+    session.train_start(layer)
+    _steps(session, 2)
+    net = session.ctx.nets.get(session.doc.layers[0])
+    assert float(net.band.min()) == 0 and float(net.band.max()) == 1
+    session.apply({"op": "set_train", "id": layer, "props": {"fourier_anneal": 0}})
+    _steps(session, 1)
+    assert torch.equal(net.band, torch.ones(16))
+    session.train_stop()
+
+
+def test_annealing_must_be_a_whole_number_of_steps():
+    from cppn_maker.document.model import TrainSpec
+
+    doc = _anneal_doc(TrainSpec(fourier_anneal=-5))
+    with pytest.raises(DocumentError, match="anneal"):
+        validate(doc)
+    assert TrainSpec().fourier_anneal == 0
+
+
+def _anneal_doc(train):
+    from cppn_maker.document.model import Canvas, CPPNLayer, Document, new_id
+
+    return Document(canvas=Canvas(100, 50), layers=[CPPNLayer(id=new_id(), name="c", net=_spec("gaussian"), z=[0.0] * 4, train=train)])

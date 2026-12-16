@@ -122,6 +122,8 @@ class CPPNNet(nn.Module):
             if self.fourier and not self.classic:
                 p = spec.fourier_dim
                 self.waves = nn.Parameter(torch.empty(p, n_in))  # cycles per coordinate unit
+                # how much of each wave is fed in: all of it, but for annealing (fourier_window)
+                self.register_buffer("band", torch.ones(p))
                 self.inp = nn.Linear(2 * p, w[0], bias=False)
             elif self.fourier:
                 p = spec.fourier_dim
@@ -160,7 +162,7 @@ class CPPNNet(nn.Module):
         """The Fourier features of `inputs` (N, n_inputs): (N, 2 * fourier_dim), cosines first."""
         if not self.classic:
             p = 2 * math.pi * (inputs @ self.waves.T)
-            return torch.cat([torch.cos(p), torch.sin(p)], dim=-1)
+            return torch.cat([torch.cos(p) * self.band, torch.sin(p) * self.band], dim=-1)
         p = self.proj(inputs)
         return torch.cat(
             [
@@ -169,6 +171,24 @@ class CPPNNet(nn.Module):
             ],
             dim=-1,
         )
+
+
+ANNEAL_START = 0.1  # the share of the waves, coarsest first, fed in fully from the first step
+ANNEAL_SOFT = 0.25  # how gradually each wave fades in, as a share of all of them
+
+
+@torch.no_grad()
+def fourier_window(waves: torch.Tensor, progress: float) -> torch.Tensor:
+    """How much of each wave to feed in, `progress` (0..1) through a coarse-to-fine run (BARF):
+    the coarsest first, every wave in full at 1. Ranked by size, so any way of drawing them works."""
+    p = waves.shape[0]
+    if progress >= 1:
+        return torch.ones(p, device=waves.device)
+    rank = torch.empty(p, device=waves.device)
+    rank[waves.norm(dim=1).argsort()] = torch.arange(p, device=waves.device, dtype=rank.dtype) / p
+    reach = ANNEAL_START + ANNEAL_SOFT + (1 - ANNEAL_START) * max(0.0, progress)
+    w = ((reach - rank) / ANNEAL_SOFT).clamp(0, 1)
+    return (1 - torch.cos(math.pi * w)) / 2
 
 
 def _waves(t: torch.Tensor, mode: str, scale: float, g: torch.Generator) -> None:

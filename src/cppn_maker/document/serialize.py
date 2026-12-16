@@ -336,6 +336,8 @@ def _validate_train(spec: TrainSpec, fail) -> None:
         bad("gradient clipping must be a number of at least 0, 0 for none")
     if not _finite(spec.first_lr) or not 0 < spec.first_lr <= 10:
         bad("the first layer's rate must be greater than 0 and at most 10")
+    if not _whole(spec.fourier_anneal, 0) or spec.fourier_anneal > 100000:
+        bad("the Fourier annealing must be a whole number of steps from 0 to 100000")
     if not _whole(spec.max_steps, 0):
         bad("the step limit must be a whole number, 0 for none")
     if not _whole(spec.resolution, TRAIN_RESOLUTION[0]) or spec.resolution > TRAIN_RESOLUTION[1]:

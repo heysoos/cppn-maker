@@ -84,6 +84,16 @@ export const TRAIN = {
     suffix: "x",
     default: 1,
   }),
+  fourier_anneal: amount({
+    label: "Coarse to fine",
+    help: "The Fourier waves fade in over these steps, broadest first: layout before detail. 0: all at once.",
+    min: 0,
+    max: 5000,
+    step: 1,
+    digits: 0,
+    suffix: " steps",
+    default: 0,
+  }),
   grad_norm: flag({
     label: "Equalise layer gradients",
     help: "Rescales each layer's gradient to unit size every step, so all layers move alike. Not clipping.",

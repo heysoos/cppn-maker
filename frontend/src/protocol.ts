@@ -125,6 +125,8 @@ export type TrainSpec = {
   clip_norm: number;
   /** The Fourier features' and first layer's rate, as a share of lr. */
   first_lr: number;
+  /** Fourier waves (not classic) fade in coarsest first over this many steps; 0 = all at once. */
+  fourier_anneal: number;
   resolution: number;
   z_noise: number;
   coord_noise: number;
@@ -166,6 +168,7 @@ export const DEFAULT_TRAIN: TrainSpec = {
   grad_norm: false,
   clip_norm: 1,
   first_lr: 1,
+  fourier_anneal: 0,
   resolution: 256,
   z_noise: 0,
   coord_noise: 0,

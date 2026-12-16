@@ -1141,6 +1141,9 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         </LrGroup>
         <Setting spec={TRAIN.clip_norm} value={spec.clip_norm} onChange={(clip_norm, g) => set({ clip_norm }, g)} />
         <Setting spec={TRAIN.first_lr} value={spec.first_lr} onChange={(first_lr, g) => set({ first_lr }, g)} />
+        {layer.net.fourier && layer.net.activation !== "sine" && (layer.net.fourier_mode ?? "classic") !== "classic" && (
+          <Setting spec={TRAIN.fourier_anneal} value={spec.fourier_anneal ?? 0} onChange={(v, g) => set({ fourier_anneal: Math.max(0, Math.round(v)) }, g)} />
+        )}
         <Setting spec={TRAIN.grad_norm} value={spec.grad_norm} onChange={(grad_norm) => set({ grad_norm })} />
       </Section>
 
