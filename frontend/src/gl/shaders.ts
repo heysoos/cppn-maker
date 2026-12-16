@@ -114,8 +114,8 @@ uniform float uSaturation;
 uniform mat3 uHue;
 uniform bool uAdjust;
 uniform sampler2D uCurves;  // 257 x 2: row 0 the r, g, b and a curves, row 1 the All curve (in red)
-uniform bool uCurveAll;     // the All curve has points
-uniform bvec4 uCurveOn;     // the r, g, b and a curves have points
+uniform bool uCurveAll;     // the All curve has levels or points
+uniform bvec4 uCurveOn;     // the r, g, b and a curves have levels or points
 uniform vec4 uChanExposure; // each channel's own exposure, already 2^stops
 uniform vec4 uChanContrast;
 out vec4 outColor;

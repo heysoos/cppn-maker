@@ -1,7 +1,8 @@
 // Point curves for colour adjustments, the same maths as the engine's composite/adjust.py: cubic
 // Bezier segments between points [x, y, l, r, ml, mr], sampled into a lookup table that the
-// shader reads with linear interpolation. tests/fixtures/curves.json holds both sides to it.
-import type { ChannelCurve, ColorAdjust, CurvePoint } from "../protocol";
+// shader reads with linear interpolation. Levels come first and are folded into the same table.
+// tests/fixtures/curves.json holds both sides to it.
+import type { ChannelCurve, ColorAdjust, CurvePoint, Levels } from "../protocol";
 
 export const CURVE_LUT_SIZE = 257;
 const T = 1 / 3;
@@ -39,32 +40,68 @@ export function curveAt(points: CurvePoint[], v: number): number {
   return bezier(y0, y1, y2, y3, (lo + hi) / 2);
 }
 
-/** The curve sampled at `size` evenly spaced inputs over [0, 1], clamped to [0, 1]. */
-export function curveLut(points: CurvePoint[], size = CURVE_LUT_SIZE): Float32Array {
+/** Levels then the curve, sampled at `size` evenly spaced inputs over [0, 1], clamped to [0, 1]. */
+export function curveLut(points: CurvePoint[] | undefined, size = CURVE_LUT_SIZE, levels?: Levels): Float32Array {
+  const pts = points?.length ? points : DEFAULT_POINTS;
   const out = new Float32Array(size);
-  for (let k = 0; k < size; k++) out[k] = Math.min(1, Math.max(0, curveAt(points, k / (size - 1))));
+  for (let k = 0; k < size; k++) {
+    const v = k / (size - 1);
+    out[k] = Math.min(1, Math.max(0, curveAt(pts, levels ? levelsAt(v, levels) : v)));
+  }
   return out;
 }
+
+// ------------------------------------------------------------------ levels
+
+export const IDENTITY_LEVELS: Levels = [0, 1, 1, 0, 1];
+
+/** One input through levels: its input range stretched to 0..1, bent by the grey, laid on its output range. */
+export function levelsAt(v: number, [ib, grey, iw, ob, ow]: Levels): number {
+  const t = Math.min(1, Math.max(0, (v - ib) / (iw - ib)));
+  return ob + (ow - ob) * t ** (1 / grey);
+}
+
+/** The input that levels take to x, for x inside the output range. */
+export function levelsInverse(x: number, [ib, grey, iw, ob, ow]: Levels): number {
+  const t = ow === ob ? 0 : Math.min(1, Math.max(0, (x - ob) / (ow - ob)));
+  return ib + (iw - ib) * t ** grey;
+}
+
+/** Where the grey triangle sits: the input that comes out mid way between the output black and white. */
+export const greyAt = ([ib, grey, iw]: Levels) => ib + (iw - ib) * 0.5 ** grey;
+
+/** The grey (gamma) that puts the grey triangle at input g, kept to 0.1..10. */
+export function gammaFromGrey(g: number, [ib, , iw]: Levels): number {
+  const t = Math.min(0.999, Math.max(0.001, (g - ib) / (iw - ib)));
+  return Math.min(10, Math.max(0.1, Math.log(t) / Math.log(0.5)));
+}
+
+/** Whether a channel's lookup table is used: it has levels or points. */
+export const curveOn = (c: ChannelCurve | undefined) => !!c && (!!c.levels || (c.points?.length ?? 0) > 0);
 
 /** Exposure (stops) then contrast about mid grey. */
 export const tone = (v: number, exposure: number, contrast: number) => (v * 2 ** exposure - 0.5) * (1 + contrast) + 0.5;
 
 /** Whether a channel's curve changes anything. */
-export const curveActive = (c: ChannelCurve | undefined) => !!c && (!!c.exposure || !!c.contrast || (c.points?.length ?? 0) > 0);
+export const curveActive = (c: ChannelCurve | undefined) => !!c && (!!c.exposure || !!c.contrast || curveOn(c));
 
 export function adjustActive(a: ColorAdjust): boolean {
   return a.invert || a.exposure !== 0 || a.contrast !== 0 || a.saturation !== 0 || a.hue !== 0 || Object.values(a.curves ?? {}).some(curveActive);
 }
 
-/** A channel's whole curve as one function, for drawing: its tone, then its points. */
+/** A channel's whole curve as one function, for drawing: its tone, its levels, then its points. */
 export function channelFn(a: ColorAdjust, channel: keyof ColorAdjust["curves"]): (v: number) => number {
   const c = a.curves?.[channel];
   const e = channel === "all" ? a.exposure : (c?.exposure ?? 0);
   const k = channel === "all" ? a.contrast : (c?.contrast ?? 0);
   const pts = c?.points;
+  const lv = c?.levels;
   return (v) => {
-    const t = tone(v, e, k);
-    return pts && pts.length ? Math.min(1, Math.max(0, curveAt(pts, Math.min(1, Math.max(0, t))))) : t;
+    let t = tone(v, e, k);
+    if (!lv && !pts?.length) return t;
+    t = Math.min(1, Math.max(0, t));
+    if (lv) t = levelsAt(t, lv);
+    return pts?.length ? Math.min(1, Math.max(0, curveAt(pts, t))) : t;
   };
 }
 
@@ -124,6 +161,22 @@ export function toggleCorner(points: CurvePoint[], i: number): CurvePoint[] {
   const p = points[i];
   const corner = p[2] === 0 && p[3] === 0;
   return points.map((x, j) => (j === i ? [p[0], p[1], corner ? T : 0, corner ? T : 0, p[4], p[5]] : x));
+}
+
+// ------------------------------------------------------------------ histogram
+
+/** How many pixels have each value of a channel (All: brightness), in `bins` bins, the tallest 1.
+ * Fully transparent pixels count only for A. */
+export function histogram(src: Uint8ClampedArray, channel: keyof ColorAdjust["curves"], bins = 64): Float32Array {
+  const out = new Float32Array(bins);
+  for (let i = 0; i < src.length; i += 4) {
+    if (channel !== "a" && src[i + 3] === 0) continue;
+    const v = channel === "all" ? 0.3 * src[i] + 0.59 * src[i + 1] + 0.11 * src[i + 2] : src[i + "rgba".indexOf(channel)];
+    out[Math.min(bins - 1, Math.floor((v / 256) * bins))] += 1;
+  }
+  const most = Math.max(...out);
+  if (most > 0) for (let k = 0; k < bins; k++) out[k] /= most;
+  return out;
 }
 
 // ------------------------------------------------------------------ a small picture, adjusted

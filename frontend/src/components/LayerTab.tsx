@@ -1,5 +1,5 @@
 // Properties every layer has: where it sits, how its colours are adjusted, and its mask.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { chooseImage, onFrame, send } from "../net/socket";
 import type {
   ColorAdjust,
@@ -7,16 +7,17 @@ import type {
   CurveChannel,
   CurvePoint,
   Layer,
+  Levels,
   Transform,
 } from "../protocol";
 import { canvasRect } from "../render/scheduler";
 import { thumbAsk } from "../render/thumbs";
 import { LAYER, type Channel } from "../settings/layer";
 import { newGestureId, useApp } from "../state/store";
-import { adjustActive, adjustPixels } from "../gl/curves";
+import { adjustActive, adjustPixels, histogram } from "../gl/curves";
 import { helpAttrs, Setting } from "../kit";
 import { Button, Section } from "./controls";
-import { CurveEditor } from "./CurveEditor";
+import { CurveEditor, LevelsRow } from "./CurveEditor";
 import { FillSection } from "./FillSection";
 
 type LayerProps = Extract<Command, { op: "set_layer" }>["props"];
@@ -35,6 +36,10 @@ export function LayerTab({ layer }: { layer: Layer }) {
   const set = (props: LayerProps, gesture?: string) =>
     sendCmd({ op: "set_layer", id: layer.id, props }, gesture);
   const [channel, setChannel] = useState<Channel>("all");
+  // the layer's own picture, from Before and after: its histogram goes behind the curve
+  const [pixels, setPixels] = useState<ImageData | null>(null);
+  useEffect(() => setPixels(null), [layer.id]);
+  const hist = useMemo(() => (pixels ? histogram(pixels.data, channel) : undefined), [pixels, channel]);
   const t = layer.transform;
   const a = layer.adjust;
   const moved = t.tx !== 0 || t.ty !== 0 || t.rotation !== 0 || t.scale !== 1;
@@ -59,14 +64,15 @@ export function LayerTab({ layer }: { layer: Layer }) {
       exposure?: number;
       contrast?: number;
       points?: CurvePoint[] | null;
+      levels?: Levels | null;
     },
     gesture?: string,
   ) => {
-    if (ch === "all" && patch.points === undefined)
+    if (ch === "all" && patch.points === undefined && patch.levels === undefined)
       return set({ adjust: patch as Partial<ColorAdjust> }, gesture);
     const next = { ...a.curves };
     const own: Record<string, unknown> = { ...next[ch], ...patch };
-    for (const k of ["points", "exposure", "contrast"])
+    for (const k of ["points", "levels", "exposure", "contrast"])
       if (!own[k]) delete own[k];
     if (Object.keys(own).length) next[ch] = own;
     else delete next[ch];
@@ -125,14 +131,16 @@ export function LayerTab({ layer }: { layer: Layer }) {
           )
         }
       >
-        <BeforeAfter layer={layer} />
+        <BeforeAfter layer={layer} onPixels={setPixels} />
         <Setting spec={LAYER.channel} value={channel} onChange={setChannel} />
         <CurveEditor
           adjust={a}
           channel={channel}
           onPoints={(points, g) => setCurve(channel, { points }, g)}
           onTone={(patch, g) => setCurve(channel, patch, g)}
+          histogram={hist}
         />
+        <LevelsRow levels={a.curves[channel]?.levels} onChange={(levels, g) => setCurve(channel, { levels }, g)} />
         <div className="kit-stack">
           <Setting
             spec={LAYER.exposure}
@@ -263,7 +271,7 @@ function TransformGrid({
 const PIC = 160;
 
 /** The layer's own picture before the colour settings and after them, side by side. */
-function BeforeAfter({ layer }: { layer: Layer }) {
+function BeforeAfter({ layer, onPixels }: { layer: Layer; onPixels: (pixels: ImageData) => void }) {
   const before = useRef<HTMLCanvasElement>(null);
   const after = useRef<HTMLCanvasElement>(null);
   const raw = useRef<ImageData | null>(null);
@@ -285,6 +293,7 @@ function BeforeAfter({ layer }: { layer: Layer }) {
         frame.header.width,
         frame.header.height,
       );
+      onPixels(raw.current);
       setGot((n) => n + 1);
     });
     const timer = window.setTimeout(

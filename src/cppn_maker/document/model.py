@@ -59,9 +59,10 @@ class ColorAdjust:
     saturation: float = 0.0  # -1..1
     hue: float = 0.0  # degrees
     invert: bool = False
-    # Point curves by channel ("all", "r", "g", "b", "a"), each {"exposure", "contrast", "points"};
-    # a missing channel or key is unchanged. "all" takes the exposure and contrast above. Points are
-    # [x, y, l, r, ml, mr]: see composite/adjust.py.
+    # Point curves by channel ("all", "r", "g", "b", "a"), each {"exposure", "contrast", "levels",
+    # "points"}; a missing channel or key is unchanged. "all" takes the exposure and contrast above.
+    # Levels are [in black, grey, in white, out black, out white] and points [x, y, l, r, ml, mr]:
+    # see composite/adjust.py.
     curves: dict[str, dict] = field(default_factory=dict)
 
 

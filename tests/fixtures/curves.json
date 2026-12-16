@@ -1,6 +1,6 @@
 {
  "size": 257,
- "about": "Curve lookup tables shared by composite/adjust.py and frontend/src/gl/curves.ts. Points are [x, y, l, r, ml, mr]; expect is [index, value] in a table of `size` values over [0, 1]. Regenerate only on purpose: both sides must change together.",
+ "about": "Curve lookup tables shared by composite/adjust.py and frontend/src/gl/curves.ts. Points are [x, y, l, r, ml, mr]; levels, where given, are [in black, grey, in white, out black, out white] and come first; expect is [index, value] in a table of `size` values over [0, 1]. Regenerate only on purpose: both sides must change together.",
  "cases": [
   {
    "name": "straight",
@@ -425,6 +425,154 @@
     [
      256,
      1.0
+    ]
+   ]
+  },
+  {
+   "name": "levels: input range and gamma",
+   "points": [
+    [
+     0,
+     0,
+     0.3333333333333333,
+     0.3333333333333333,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     0.3333333333333333,
+     0.3333333333333333,
+     1,
+     1
+    ]
+   ],
+   "levels": [
+    0.1,
+    1.6,
+    0.85,
+    0.0,
+    1.0
+   ],
+   "expect": [
+    [
+     0,
+     0.0
+    ],
+    [
+     16,
+     0.0
+    ],
+    [
+     40,
+     0.198113
+    ],
+    [
+     64,
+     0.365716
+    ],
+    [
+     90,
+     0.505231
+    ],
+    [
+     128,
+     0.675109
+    ],
+    [
+     150,
+     0.762429
+    ],
+    [
+     192,
+     0.914445
+    ],
+    [
+     230,
+     1.0
+    ],
+    [
+     256,
+     1.0
+    ]
+   ]
+  },
+  {
+   "name": "levels: output range, then a lift",
+   "points": [
+    [
+     0,
+     0,
+     0.3333333333333333,
+     0.3333333333333333,
+     1,
+     1
+    ],
+    [
+     0.5,
+     0.75,
+     0.3333333333333333,
+     0.3333333333333333,
+     0,
+     0
+    ],
+    [
+     1,
+     1,
+     0.3333333333333333,
+     0.3333333333333333,
+     1,
+     1
+    ]
+   ],
+   "levels": [
+    0.0,
+    0.7,
+    1.0,
+    0.15,
+    0.9
+   ],
+   "expect": [
+    [
+     0,
+     0.2355
+    ],
+    [
+     16,
+     0.263762
+    ],
+    [
+     40,
+     0.341898
+    ],
+    [
+     64,
+     0.444504
+    ],
+    [
+     90,
+     0.567164
+    ],
+    [
+     128,
+     0.717247
+    ],
+    [
+     150,
+     0.749998
+    ],
+    [
+     192,
+     0.771683
+    ],
+    [
+     230,
+     0.8362
+    ],
+    [
+     256,
+     0.91
     ]
    ]
   }

@@ -2,7 +2,7 @@
 // masks, order, colour adjustments and in-flight transforms are all resolved from what is cached.
 import { layerGroups } from "../targetView";
 import type { Affine, ColorAdjust, CurveChannel, Doc, Frame, Layer, Region } from "../protocol";
-import { adjustActive, curveLut, CURVE_LUT_SIZE, DEFAULT_POINTS } from "./curves";
+import { adjustActive, curveLut, curveOn, CURVE_LUT_SIZE } from "./curves";
 import { keepWhole, showWhole, type Cached, type View } from "../render/scheduler";
 import { layerLookup, maskLookup, toMat3 } from "./affine";
 import type { PendingStrokes } from "../render/strokes";
@@ -292,7 +292,7 @@ export class Compositor {
     const active = adjustActive(a);
     gl.uniform1i(p.loc("uAdjust"), active ? 1 : 0);
     const curves = a.curves ?? {};
-    const has = (ch: CurveChannel) => (curves[ch]?.points?.length ?? 0) > 0;
+    const has = (ch: CurveChannel) => curveOn(curves[ch]);
     gl.activeTexture(gl.TEXTURE7);
     gl.bindTexture(gl.TEXTURE_2D, active ? this.curvesFor(layer.id, curves) : this.white);
     gl.uniform1i(p.loc("uCurves"), 7);
@@ -318,10 +318,10 @@ export class Compositor {
     const n = CURVE_LUT_SIZE;
     const data = new Float32Array(n * 2 * 4);
     (["r", "g", "b", "a"] as const).forEach((ch, c) => {
-      const lut = curveLut(curves[ch]?.points?.length ? curves[ch]!.points! : DEFAULT_POINTS);
+      const lut = curveLut(curves[ch]?.points, CURVE_LUT_SIZE, curves[ch]?.levels);
       for (let k = 0; k < n; k++) data[k * 4 + c] = lut[k];
     });
-    const all = curveLut(curves.all?.points?.length ? curves.all.points : DEFAULT_POINTS);
+    const all = curveLut(curves.all?.points, CURVE_LUT_SIZE, curves.all?.levels);
     for (let k = 0; k < n; k++) data[(n + k) * 4] = all[k];
     const tex = this.texture(n, 2, this.gl.RGBA16F, this.gl.RGBA, this.gl.FLOAT, data);
     this.curveTex.set(id, { key, tex });

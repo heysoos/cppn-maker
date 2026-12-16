@@ -953,6 +953,16 @@ path.net-wire {
 .kit-curve-knob:hover, [data-lit] > .kit-curve-knob { fill: var(--c-accent-strong); r: 7; }
 .kit-curve text { font-size: 10px; fill: var(--c-ink-faint); pointer-events: none; user-select: none; }
 .kit-curve-caption { margin: 4px 0 6px; min-height: 1.4em; }
+.kit-curve-hist { fill: var(--c-ink-faint); opacity: 0.22; pointer-events: none; }
+.kit-levels { display: block; width: 100%; height: auto; margin-top: 2px; touch-action: none; overflow: visible; }
+.kit-levels-bar { pointer-events: none; }
+.kit-levels-dark { stop-color: var(--c-well); }
+.kit-levels-light { stop-color: var(--c-paper); }
+.kit-levels-tri { stroke: var(--c-ink-dim); stroke-width: 1; cursor: ew-resize; }
+.kit-levels-tri[data-kind="black"] { fill: var(--c-well); }
+.kit-levels-tri[data-kind="grey"] { fill: var(--c-ink-faint); }
+.kit-levels-tri[data-kind="white"] { fill: var(--c-paper); }
+.kit-levels-tri:hover { stroke: var(--c-accent); stroke-width: 1.5; }
 
 .kit-wheelrow { display: grid; grid-template-columns: 100px 1fr; gap: 10px; align-items: center; margin-top: 10px; }
 .kit-wheel {

@@ -1,13 +1,20 @@
 // One channel's curve, drawn and edited in place: input across, output up. Points are added by
 // clicking, moved by dragging and removed by dragging them out or right-clicking; a selected point
 // shows its two handles. The orange dots are the channel's exposure and contrast, dragged up and
-// down. The other channels' curves are drawn faintly behind. Same maths as the engine (gl/curves.ts).
+// down. The other channels' curves are drawn faintly behind, the picture's histogram behind those.
+// Under it, the Levels row: input black, grey and white, then output black and white. Same maths as
+// the engine (gl/curves.ts).
 import { useEffect, useRef, useState } from "react";
-import type { ColorAdjust, CurveChannel, CurvePoint } from "../protocol";
+import type { ColorAdjust, CurveChannel, CurvePoint, Levels } from "../protocol";
 import {
   addPoint,
   channelFn,
   DEFAULT_POINTS,
+  gammaFromGrey,
+  greyAt,
+  IDENTITY_LEVELS,
+  levelsAt,
+  levelsInverse,
   movePoint,
   removePoint,
   segment,
@@ -53,6 +60,8 @@ type Props = {
     patch: { exposure?: number; contrast?: number },
     gesture: string,
   ) => void;
+  /** This channel's histogram of the layer's own picture, the tallest bin 1. */
+  histogram?: Float32Array;
 };
 
 type Drag =
@@ -60,7 +69,7 @@ type Drag =
   | { kind: "tan"; i: number; side: "l" | "r" }
   | { kind: "e" | "c"; y0: number; v0: number };
 
-export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
+export function CurveEditor({ adjust, channel, onPoints, onTone, histogram }: Props) {
   const box = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const gesture = useRef("");
@@ -87,19 +96,20 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
     local?.contrast ??
     (channel === "all" ? adjust.contrast : (own?.contrast ?? 0));
   // what is drawn: the adjustment as it will be once the drag is sent
+  const lv = own?.levels;
   const shownAdjust: ColorAdjust =
     channel === "all"
       ? {
           ...adjust,
           exposure: e,
           contrast: c,
-          curves: { ...adjust.curves, all: { points } },
+          curves: { ...adjust.curves, all: { levels: lv, points } },
         }
       : {
           ...adjust,
           curves: {
             ...adjust.curves,
-            [channel]: { exposure: e, contrast: c, points },
+            [channel]: { exposure: e, contrast: c, levels: lv, points },
           },
         };
   const f = channelFn(shownAdjust, channel);
@@ -136,7 +146,11 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
       r,
     };
   };
-  const after = (u: number) => Math.min(1, Math.max(0, tone(u, e, c))); // where an input lands on the points' scale
+  // where an input lands on the points' scale: through the tone, then the levels
+  const after = (u: number) => {
+    const t = Math.min(1, Math.max(0, tone(u, e, c)));
+    return lv ? levelsAt(t, lv) : t;
+  };
 
   const begin = (ev: React.PointerEvent, d: Drag) => {
     ev.preventDefault();
@@ -244,8 +258,8 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
       onPoints(toggleCorner(points, Number(node)), newGestureId());
   };
 
-  // drawing: X of a point is where its input lands before the tone
-  const X = (x: number) => toneInverse(x, e, c) * W;
+  // drawing: X of a point is the input that the tone and levels take to it
+  const X = (x: number) => toneInverse(lv ? levelsInverse(x, lv) : x, e, c) * W;
   const Y = (y: number) => (1 - y) * H;
   const path = (fn: (v: number) => number) => {
     let d = "";
@@ -274,6 +288,16 @@ export function CurveEditor({ adjust, channel, onPoints, onTone }: Props) {
         {...helpAttrs("Tone curve", HELP.curve)}
       >
         <rect className="kit-curve-bg" width={W} height={H} />
+        {histogram && (
+          <path
+            className="kit-curve-hist"
+            d={
+              `M0 ${H}` +
+              [...histogram].map((v, k) => `L${((k / histogram.length) * W).toFixed(1)} ${(H - v * H * 0.9).toFixed(1)}H${(((k + 1) / histogram.length) * W).toFixed(1)}`).join("") +
+              `L${W} ${H}Z`
+            }
+          />
+        )}
         {[1, 2, 3].map((k) => (
           <g key={k} className="kit-curve-grid">
             <line x1={(W * k) / 4} x2={(W * k) / 4} y1={0} y2={H} />
@@ -378,4 +402,98 @@ function curveCaption(
   return p
     ? `Point: in ${Math.round(p[0] * 255)} → out ${Math.round(p[1] * 255)}`
     : "";
+}
+
+const LV_H = 38;
+const LV_HELP = "Levels: the input range below black and above white is clipped, the grey bends the middle; then the output range.";
+const LV_KEYS = "Drag a triangle · right-click one resets it · right-click the row resets them all";
+
+/** Levels under the curve: on the top bar the input black, grey and white, on the bottom bar the
+ * output black and white. Lined up with the curve's box, so the black triangle sits under the input
+ * it clips. One drag is one undo step. */
+export function LevelsRow({ levels, onChange }: { levels: Levels | undefined; onChange: (levels: Levels | null, gesture: string) => void }) {
+  const box = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ k: number; gesture: string } | null>(null);
+  const [local, setLocal] = useState<Levels | null>(null);
+  const l = local ?? levels ?? IDENTITY_LEVELS;
+  const [ib, grey, iw, ob, ow] = l;
+  const u = (ev: { clientX: number }) => {
+    const r = box.current!.getBoundingClientRect();
+    const k = r.width / (W + 2 * PAD);
+    return Math.min(1, Math.max(0, (ev.clientX - r.left - PAD * k) / (W * k)));
+  };
+  /** Triangle k (0 in black, 1 grey, 2 in white, 3 out black, 4 out white) moved to v. */
+  const moved = (k: number, v: number): Levels => {
+    const n: Levels = [...l];
+    if (k === 0) n[0] = Math.min(v, iw - 0.02);
+    else if (k === 2) n[2] = Math.max(v, ib + 0.02);
+    else if (k === 1) n[1] = gammaFromGrey(v, l);
+    else n[k] = v;
+    return n;
+  };
+  const send = (n: Levels, gesture: string) => {
+    const same = n.every((v, i) => Math.abs(v - IDENTITY_LEVELS[i]) < 1e-4);
+    onChange(same ? null : n, gesture);
+  };
+  const onDown = (ev: React.PointerEvent<SVGSVGElement>) => {
+    const k = (ev.target as SVGElement).dataset.lv;
+    if (ev.button !== 0 || k === undefined) return;
+    ev.preventDefault();
+    drag.current = { k: Number(k), gesture: newGestureId() };
+    box.current!.setPointerCapture(ev.pointerId);
+  };
+  const onMove = (ev: React.PointerEvent<SVGSVGElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const n = moved(d.k, u(ev));
+    setLocal(n);
+    send(n, d.gesture);
+  };
+  const onUp = () => {
+    drag.current = null;
+    setLocal(null);
+  };
+  const onContext = (ev: React.MouseEvent<SVGSVGElement>) => {
+    ev.preventDefault();
+    const k = (ev.target as SVGElement).dataset.lv;
+    if (k === undefined) return onChange(null, newGestureId());
+    const n: Levels = [...l];
+    n[Number(k)] = IDENTITY_LEVELS[Number(k)];
+    send(n, newGestureId());
+  };
+  const tri = (k: number, at: number, y: number, kind: "black" | "grey" | "white", name: string) => (
+    <path key={k} className="kit-levels-tri" data-lv={k} data-kind={kind} d={`M${at * W} ${y}l-6.5 10h13z`} {...helpAttrs(name, LV_HELP, LV_KEYS)} />
+  );
+  return (
+    <>
+      <svg
+        ref={box}
+        className="kit-levels"
+        viewBox={`${-PAD} 0 ${W + 2 * PAD} ${LV_H}`}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onContextMenu={onContext}
+        {...helpAttrs("Levels", LV_HELP, LV_KEYS)}
+      >
+        <defs>
+          <linearGradient id="kit-levels-ramp">
+            <stop offset="0" className="kit-levels-dark" />
+            <stop offset="1" className="kit-levels-light" />
+          </linearGradient>
+        </defs>
+        <rect className="kit-levels-bar" width={W} height={5} fill="url(#kit-levels-ramp)" />
+        {tri(0, ib, 5, "black", "Input black")}
+        {tri(1, greyAt(l), 5, "grey", "Input grey")}
+        {tri(2, iw, 5, "white", "Input white")}
+        <rect className="kit-levels-bar" y={21} width={W} height={5} fill="url(#kit-levels-ramp)" />
+        {tri(3, ob, 26, "black", "Output black")}
+        {tri(4, ow, 26, "white", "Output white")}
+      </svg>
+      <p className="caption kit-curve-caption">
+        {levels || local ? `Levels: in ${Math.round(ib * 255)} · ${grey.toFixed(2)} · ${Math.round(iw * 255)}, out ${Math.round(ob * 255)} · ${Math.round(ow * 255)}` : ""}
+      </p>
+    </>
+  );
 }

@@ -5,7 +5,9 @@ export type Transform = { tx: number; ty: number; rotation: number; scale: numbe
 export type CurvePoint = [number, number, number, number, number, number];
 export type CurveChannel = "all" | "r" | "g" | "b" | "a";
 /** One channel's curve; "all" takes the adjustment's own exposure and contrast and has points only. */
-export type ChannelCurve = { exposure?: number; contrast?: number; points?: CurvePoint[] };
+/** [in black, grey, in white, out black, out white]; grey is a gamma, 1 leaves mid grey. */
+export type Levels = [number, number, number, number, number];
+export type ChannelCurve = { exposure?: number; contrast?: number; levels?: Levels; points?: CurvePoint[] };
 export type ColorAdjust = { exposure: number; contrast: number; saturation: number; hue: number; invert: boolean; curves: Partial<Record<CurveChannel, ChannelCurve>> };
 /** `fill` is the mask past the edge of its image: 0 hides (imported masks), 1 shows (painted ones). */
 export type Mask = { asset: string; transform: Transform; invert: boolean; linked: boolean; channel: "alpha" | "luma"; fill?: number };

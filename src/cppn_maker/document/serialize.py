@@ -184,7 +184,7 @@ def _validate_curves(curves, fail) -> None:
             fail(f"curve channel must be one of {CURVE_CHANNELS}, got {channel!r}")
         if not isinstance(curve, dict):
             fail(f"the {channel} curve must be an object")
-        unknown = set(curve) - {"exposure", "contrast", "points"}
+        unknown = set(curve) - {"exposure", "contrast", "points", "levels"}
         if unknown:
             fail(f"unknown curve setting {sorted(unknown)[0]!r}")
         exposure, contrast = curve.get("exposure", 0.0), curve.get("contrast", 0.0)
@@ -192,6 +192,17 @@ def _validate_curves(curves, fail) -> None:
             fail("curve exposure and contrast must be finite numbers")
         if channel == "all" and (exposure or contrast):
             fail("the All curve takes the layer's own exposure and contrast")
+        levels = curve.get("levels")
+        if levels is not None:
+            if not isinstance(levels, (list, tuple)) or len(levels) != 5 or not _finite(*levels):
+                fail("curve levels are [in black, grey, in white, out black, out white], all finite numbers")
+            ib, grey, iw, ob, ow = levels
+            if not all(0.0 <= v <= 1.0 for v in (ib, iw, ob, ow)):
+                fail("levels' blacks and whites must be between 0 and 1")
+            if iw - ib < 0.01:
+                fail("levels' in black must sit below its in white")
+            if not 0.1 <= grey <= 10.0:
+                fail("levels' grey must be between 0.1 and 10")
         points = curve.get("points") or []
         if not isinstance(points, list):
             fail("curve points must be a list")

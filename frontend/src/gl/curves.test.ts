@@ -3,13 +3,14 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../../tests/fixtures/curves.json";
 import type { CurvePoint } from "../protocol";
-import { addPoint, adjustActive, adjustPixels, curveLut, CURVE_LUT_SIZE, DEFAULT_POINTS, movePoint, removePoint, setHandle, toggleCorner, tone, toneInverse } from "./curves";
+import { addPoint, adjustActive, adjustPixels, channelFn, curveLut, curveOn, CURVE_LUT_SIZE, DEFAULT_POINTS, gammaFromGrey, greyAt, histogram, IDENTITY_LEVELS, levelsAt, levelsInverse, movePoint, removePoint, setHandle, toggleCorner, tone, toneInverse } from "./curves";
+import type { Levels } from "../protocol";
 
 describe("curves", () => {
   it("use the engine's table size", () => expect(CURVE_LUT_SIZE).toBe(fixture.size));
 
   it.each(fixture.cases.map((c) => [c.name, c] as const))("%s matches the engine", (_name, c) => {
-    const lut = curveLut(c.points as CurvePoint[]);
+    const lut = curveLut(c.points as CurvePoint[], CURVE_LUT_SIZE, ("levels" in c ? c.levels : undefined) as Levels | undefined);
     for (const [index, value] of c.expect) expect(lut[index]).toBeCloseTo(value, 4);
   });
 
@@ -92,5 +93,53 @@ describe("adjusting a small picture as the engine does", () => {
 
   it("turns red into green at +120° and bends alpha with its own curve", () => {
     expect([...adjustPixels(px(255, 0, 0, 64), { ...base, hue: 120, curves: { a: { exposure: 1 } } })]).toEqual([0, 255, 0, 128]);
+  });
+});
+
+describe("levels", () => {
+  const base = { exposure: 0, contrast: 0, saturation: 0, hue: 0, invert: false, curves: {} };
+
+  it("stretch the input range, bend the middle by the grey, and set the output range", () => {
+    expect(levelsAt(0.5, IDENTITY_LEVELS)).toBeCloseTo(0.5);
+    expect(levelsAt(0.2, [0.25, 1, 0.75, 0, 1])).toBe(0);
+    expect(levelsAt(0.5, [0.25, 1, 0.75, 0, 1])).toBeCloseTo(0.5);
+    expect(levelsAt(0.25, [0, 2, 1, 0, 1])).toBeCloseTo(0.5);
+    expect(levelsAt(1, [0, 1, 1, 0.2, 0.8])).toBeCloseTo(0.8);
+  });
+
+  it("can be undone inside the output range, for placing points", () => {
+    const l: Levels = [0.1, 1.6, 0.85, 0.15, 0.9];
+    for (const v of [0.2, 0.5, 0.8]) expect(levelsAt(levelsInverse(levelsAt(v, l), l), l)).toBeCloseTo(levelsAt(v, l), 5);
+  });
+
+  it("place the grey triangle where the output is mid grey, and read a gamma back from it", () => {
+    const l: Levels = [0.2, 1.8, 0.9, 0, 1];
+    expect(levelsAt(greyAt(l), l)).toBeCloseTo(0.5, 5);
+    expect(gammaFromGrey(greyAt(l), l)).toBeCloseTo(1.8, 5);
+    expect(greyAt(IDENTITY_LEVELS)).toBeCloseTo(0.5);
+  });
+
+  it("turn a channel on, and act on its own", () => {
+    expect(curveOn({ levels: [0, 1, 0.5, 0, 1] })).toBe(true);
+    expect(curveOn({ exposure: 1 })).toBe(false);
+    expect(adjustActive({ ...base, curves: { g: { levels: [0, 1, 0.5, 0, 1] } } })).toBe(true);
+    expect(channelFn({ ...base, curves: { all: { levels: [0, 1, 0.5, 0, 1] } } }, "all")(0.25)).toBeCloseTo(0.5);
+    const px = new Uint8ClampedArray([64, 64, 64, 255]);
+    expect([...adjustPixels(px, { ...base, curves: { g: { levels: [0, 1, 0.5, 0, 1] } } })]).toEqual([64, 128, 64, 255]);
+  });
+});
+
+describe("histogram", () => {
+  // two pixels: black and white, plus one transparent red that counts for nothing
+  const px = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0]);
+
+  it("counts each value of a channel into bins, the tallest at 1", () => {
+    const h = histogram(px, "r", 4);
+    expect([...h]).toEqual([1, 0, 0, 1]);
+  });
+
+  it("reads brightness for All and transparency for A, every pixel counting for A", () => {
+    expect([...histogram(px, "all", 4)]).toEqual([1, 0, 0, 1]);
+    expect([...histogram(px, "a", 4)]).toEqual([0.5, 0, 0, 1]);
   });
 });
