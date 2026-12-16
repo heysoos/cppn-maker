@@ -392,3 +392,89 @@ def test_apply_effects_on_a_transformed_layer_looks_the_same(session):
     before = _look(session, _layer(session))
     session.apply({"op": "apply_effects", "id": _layer(session).id})
     assert (_look(session, _layer(session)) - before).abs().max() <= 1 / 255 + 1e-6
+
+
+# ------------------------------------------------------------------ param values
+
+BAD_PARAMS = [
+    ("blur", {"radius": "abc"}),
+    ("blur", {"radius": None}),
+    ("blur", {"radius": [1, 2]}),
+    ("blur", {"radius": True}),
+    ("blur", {"radius": float("nan")}),
+    ("twirl", {"centre": 5}),
+    ("twirl", {"centre": [0.1]}),
+    ("twirl", {"centre": [0.1, "x"]}),
+    ("edges", {"colour": "red"}),
+    ("edges", {"colour": "#12345"}),
+    ("edges", {"keep": "nope"}),
+    ("threshold", {"channel": 1}),
+]
+
+
+@pytest.mark.parametrize("kind,params", BAD_PARAMS)
+def test_add_effect_rejects_bad_values(session, kind, params):
+    with pytest.raises(CommandError, match=next(iter(params))):
+        _add(session, kind=kind, params=params)
+    assert _layer(session).effects == [] and session.state()["undo"]["undoLabel"] is None or "Add" not in str(session.state()["undo"]["undoLabel"])
+
+
+@pytest.mark.parametrize("kind,params", BAD_PARAMS)
+def test_set_effect_rejects_bad_values_without_an_undo_step(session, kind, params):
+    fx = _add(session, kind=kind)
+    label = session.state()["undo"]["undoLabel"]
+    with pytest.raises(CommandError, match=next(iter(params))):
+        session.apply({"op": "set_effect", "id": _layer(session).id, "effect": fx, "props": {"params": params}})
+    assert _layer(session).effects[0].params == {}
+    assert session.state()["undo"]["undoLabel"] == label
+    session.thumbnail(_layer(session).id) if hasattr(session, "thumbnail") else None
+
+
+@pytest.mark.parametrize("kind,params", BAD_PARAMS)
+def test_validate_rejects_bad_values(kind, params):
+    with pytest.raises(DocumentError, match=next(iter(params))):
+        validate(_doc(effects=[Effect(id="a", kind=kind, params=params)]))
+
+
+def test_good_values_of_every_kind_are_accepted(session):
+    lid = _layer(session).id
+    _add(session, kind="edges", params={"colour": "#A0b0C0", "keep": "lines", "strength": 2})
+    _add(session, kind="twirl", params={"centre": [0.25, -0.5]})
+    _add(session, kind="threshold", params={"channel": "alpha"})
+    assert _layer(session).effects[1].params == {"centre": [0.25, -0.5]}
+    validate(session.doc)
+    assert lid
+
+
+def test_amounts_are_clamped_and_snapped_on_commands(session):
+    fx = _add(session, kind="blur", params={"radius": 5.0})
+    assert _layer(session).effects[0].params["radius"] == pytest.approx(0.1)
+    session.apply({"op": "set_effect", "id": _layer(session).id, "effect": fx, "props": {"params": {"radius": -1}}})
+    assert _layer(session).effects[0].params["radius"] == pytest.approx(0.0)
+    _add(session, kind="mirror", params={"segments": 3.4})
+    assert _layer(session).effects[1].params["segments"] == 3
+
+
+def test_in_range_amounts_are_stored_as_given(session):
+    _add(session, params={"radius": 0.02})
+    assert _layer(session).effects[0].params == {"radius": 0.02}
+
+
+def test_unknown_param_names_and_kinds_are_left_alone():
+    validate(_doc(effects=[Effect(id="a", kind="blur", params={"extra": "anything"}), Effect(id="b", kind="from_the_future", params={"x": "y"})]))
+
+
+@pytest.mark.parametrize("kind,params", BAD_PARAMS)
+def test_a_saved_bad_value_loads_as_the_default_with_a_warning(kind, params):
+    data = json.loads(doc_to_json(_doc(effects=[Effect(id="a", kind=kind, params={"extra": 1})])))
+    data["layers"][0]["effects"][0]["params"].update(params)
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        back = doc_from_json(json.dumps(data))
+    validate(back)
+    name = next(iter(params))
+    spec = {p.name: p for p in registry.effects()[kind].SPEC.params}[name]
+    default = list(spec.default) if isinstance(spec.default, tuple) else spec.default
+    assert back.layers[0].effects[0].params[name] == default
+    assert back.layers[0].effects[0].params["extra"] == 1
+    assert any(name in str(x.message) for x in w)

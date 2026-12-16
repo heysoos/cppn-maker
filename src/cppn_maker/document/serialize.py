@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import math
+import warnings
 
 from ..color import parse_hex, parse_hex_alpha
 from ..net import expr
@@ -123,7 +124,28 @@ def _effects(raw) -> list[Effect]:
     # only the fields this version knows: a file from a newer one may carry more
     if not isinstance(raw, list) or not all(isinstance(e, dict) for e in raw):
         raise DocumentError("effects must be a list of objects")
-    return [Effect(**{k: e[k] for k in _EFFECT_FIELDS if k in e}) for e in raw]
+    return [_repaired(Effect(**{k: e[k] for k in _EFFECT_FIELDS if k in e})) for e in raw]
+
+
+def _repaired(effect: Effect) -> Effect:
+    """A saved effect whose known params hold bad values gets their defaults back, with a warning,
+    so the file opens and renders. Unknown kinds and unknown param names are kept as they are."""
+    from ..effects.base import check_param
+    from ..effects.registry import effects
+
+    mod = effects().get(effect.kind) if isinstance(effect.kind, str) else None
+    if mod is None or not isinstance(effect.params, dict):
+        return effect
+    params = dict(effect.params)
+    for p in mod.SPEC.params:
+        if p.name not in params:
+            continue
+        try:
+            check_param(p, params[p.name])
+        except ValueError as e:
+            params[p.name] = list(p.default) if isinstance(p.default, tuple) else p.default
+            warnings.warn(f"effect {effect.id!r} ({effect.kind}): {e}; using the default", stacklevel=2)
+    return dataclasses.replace(effect, params=params)
 
 
 def _layer(d: dict) -> Layer:
@@ -437,6 +459,9 @@ def _validate_train(spec: TrainSpec, fail) -> None:
 
 
 def _validate_effects(layer, fail) -> None:
+    from ..effects.base import check_params
+    from ..effects.registry import effects
+
     if not isinstance(layer.effects_on, bool):
         fail("effects_on must be true or false")
     if not isinstance(layer.effects, list):
@@ -452,6 +477,12 @@ def _validate_effects(layer, fail) -> None:
             fail(f"effect {e.id!r}: enabled must be true or false")
         if not isinstance(e.params, dict):
             fail(f"effect {e.id!r}: params must be an object")
+        mod = effects().get(e.kind)
+        if mod is not None:
+            try:
+                check_params(mod.SPEC, e.params)
+            except ValueError as err:
+                fail(f"effect {e.id!r} ({e.kind}): {err}")
 
 
 def validate_net(spec: NetworkSpec, z: list[float]) -> None:

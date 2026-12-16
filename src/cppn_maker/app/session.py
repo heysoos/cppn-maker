@@ -30,7 +30,7 @@ from ..color import parse_hex, parse_hex_alpha
 from ..device import limit_memory, release
 from ..composite.adjust import apply_adjust
 from ..composite.compositor import effected, layer_rgba, thumbnail
-from ..effects.base import Space
+from ..effects.base import Space, check_params
 from ..document.model import (
     Canvas,
     ColorAdjust,
@@ -803,6 +803,13 @@ class Session:
         mod = effect_registry.effects().get(effect.kind)
         return mod.SPEC.label if mod is not None else effect.kind
 
+    @staticmethod
+    def _checked_params(mod, params: dict) -> dict:
+        try:
+            return check_params(mod.SPEC, params)
+        except ValueError as e:
+            raise CommandError(f"{mod.SPEC.label}: {e}") from e
+
     def _op_add_effect(self, doc, cmd):
         layer, kind = _find(doc, cmd["id"]), cmd["kind"]
         mod = effect_registry.effects().get(kind)
@@ -811,10 +818,11 @@ class Session:
         params = cmd.get("params") or {}
         if not isinstance(params, dict):
             raise CommandError("effect params must be an object")
+        params = self._checked_params(mod, params)
         at = cmd.get("at")
         if at is not None and not 0 <= int(at) <= len(layer.effects):
             raise CommandError(f"effect position {at} is out of range")
-        effect = Effect(id=f"fx-{secrets.token_hex(3)}", kind=kind, params=dict(params))
+        effect = Effect(id=f"fx-{secrets.token_hex(3)}", kind=kind, params=params)
         layer.effects.insert(len(layer.effects) if at is None else int(at), effect)
         return f"Add {mod.SPEC.label}", effect.id, {}
 
@@ -827,7 +835,8 @@ class Session:
             elif key == "params":
                 if not isinstance(value, dict):
                     raise CommandError("effect params must be an object")
-                effect.params = {**effect.params, **value}
+                mod = effect_registry.effects().get(effect.kind)
+                effect.params = {**effect.params, **(self._checked_params(mod, value) if mod is not None else value)}
             else:
                 raise CommandError(f"unknown effect property {key!r}")
         return f"{self._effect_label(effect)} settings", None, {}

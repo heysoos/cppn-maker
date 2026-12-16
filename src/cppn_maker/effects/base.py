@@ -7,6 +7,7 @@ Each effect folder holds effect.py (SPEC, REACH, apply), effect.glsl and icon.sv
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -129,6 +130,50 @@ def clamp_amount(p: Param, v: float) -> float:
     if p.max is not None:
         v = min(p.max, v)
     return v
+
+
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+def _number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def check_param(p: Param, v):
+    """A param's value as it is stored, or ValueError naming what is wrong with it.
+
+    Amounts must be finite numbers and come back held to their range and step (a value already
+    in range keeps its exact form), choices one of the choices, flags true or false, colours
+    "#rrggbb", points two finite numbers (returned as a list).
+    """
+    if p.kind == "amount":
+        if not _number(v):
+            raise ValueError(f"{p.name} must be a finite number, got {v!r}")
+        held = clamp_amount(p, v)
+        return v if abs(held - v) <= 1e-9 * max(1.0, abs(v)) else held
+    if p.kind == "choice":
+        if not isinstance(v, str) or v not in p.choices:
+            raise ValueError(f"{p.name} must be one of {list(p.choices)}, got {v!r}")
+        return v
+    if p.kind == "flag":
+        if not isinstance(v, bool):
+            raise ValueError(f"{p.name} must be true or false, got {v!r}")
+        return v
+    if p.kind == "colour":
+        if not isinstance(v, str) or not _HEX.fullmatch(v):
+            raise ValueError(f"{p.name} must be a colour like #rrggbb, got {v!r}")
+        return v
+    if p.kind == "point":
+        if not isinstance(v, (list, tuple)) or len(v) != 2 or not all(_number(c) for c in v):
+            raise ValueError(f"{p.name} must be a point of two finite numbers, got {v!r}")
+        return [v[0], v[1]]
+    raise ValueError(f"{p.name} has an unknown kind {p.kind!r}")
+
+
+def check_params(spec: EffectSpec, params: dict) -> dict:
+    """The params with every known one checked by check_param; names the spec lacks are kept as they are."""
+    by_name = {p.name: p for p in spec.params}
+    return {k: check_param(by_name[k], v) if k in by_name else v for k, v in params.items()}
 
 
 def resolve(spec: EffectSpec, params: dict, space: Space) -> dict:

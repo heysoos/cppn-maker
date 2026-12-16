@@ -79,7 +79,7 @@ Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight
 | `apply_effects` | `id`: bake the layer's colour settings and active effects into pixels at the canvas's full resolution (like `rasterize_layer`), then clear them. Keeps name, blend, opacity, clip, mask and target. Fails when there are no effects switched on. Stops training on it |
 | `move_layer` | `id`, `index` (0 is the bottom) |
 | `add_effect` | `id` (the layer), `kind` (an effect folder name, e.g. `blur`), `at?` (position in the stack, 0 first; default the end), `params?`. Returns the new effect's id (`fx-` and six hex digits) |
-| `set_effect` | `id`, `effect`, `props`: `enabled`, `params` (merged into the effect's current ones; each is clamped to its range when drawn) |
+| `set_effect` | `id`, `effect`, `props`: `enabled`, `params` (merged into the effect's current ones). Each known param must have the right type: a number for an amount (held to its range and step), one of its choices, `#rrggbb` for a colour, `[x, y]` for a point. A wrong type is refused; names the effect doesn't have are kept as they are |
 | `move_effect` | `id`, `effect`, `to` (the final position in the stack) |
 | `remove_effect` | `id`, `effect` |
 | `set_mask` | `id`, `mask`: {`asset` (an image) or `layer` (a layer's id, its own included: the mask is that layer's picture as it looks, live), `channel`: `alpha`, `luma`, `r`, `g` or `b`, `invert`, `linked`} or `null` to remove. Masks that would read each other in a loop are refused; painting on a layer's mask paints on an image copy of it |
