@@ -14,6 +14,7 @@ from .model import (
     ColorAdjust,
     CPPNLayer,
     Document,
+    Effect,
     FILL_STYLES,
     FillLayer,
     ImageInputSpec,
@@ -122,6 +123,7 @@ def _layer(d: dict) -> Layer:
         "transform": Transform(**d["transform"]),
         "mask": _mask(d["mask"]),
         "adjust": ColorAdjust(**d["adjust"]),
+        "effects": [Effect(**e) for e in d.get("effects", [])],
     }
     if d["kind"] == "cppn":
         return CPPNLayer(**{**common, "net": _net(d["net"]), "train": train_spec(d.get("train"))})
@@ -424,6 +426,24 @@ def _validate_train(spec: TrainSpec, fail) -> None:
             bad("text needs 1 to 16 latent samples and a novelty of at least 0")
 
 
+def _validate_effects(layer, fail) -> None:
+    if not isinstance(layer.effects_on, bool):
+        fail("effects_on must be true or false")
+    if not isinstance(layer.effects, list):
+        fail("effects must be a list")
+    seen: set[str] = set()
+    for e in layer.effects:
+        if not isinstance(e.id, str) or not e.id or e.id in seen:
+            fail("every effect needs its own id")
+        seen.add(e.id)
+        if not isinstance(e.kind, str) or not e.kind:
+            fail("every effect needs a kind")
+        if not isinstance(e.enabled, bool):
+            fail(f"effect {e.id!r}: enabled must be true or false")
+        if not isinstance(e.params, dict):
+            fail(f"effect {e.id!r}: params must be an object")
+
+
 def validate_net(spec: NetworkSpec, z: list[float]) -> None:
     """Raise DocumentError when a network recipe cannot be built (thumbnails of recipes outside a document)."""
 
@@ -489,6 +509,7 @@ def validate(doc: Document) -> None:
         if not _finite(a.exposure, a.contrast, a.saturation, a.hue):
             fail("colour adjustments must be finite numbers")
         _validate_curves(a.curves, fail)
+        _validate_effects(layer, fail)
         if layer.mask is not None:
             _validate_transform(layer.mask.transform, "mask transform", fail)
             if not _finite(layer.mask.fill) or not 0.0 <= layer.mask.fill <= 1.0:
@@ -503,5 +524,7 @@ def validate(doc: Document) -> None:
             _validate_net(layer.net, layer.z, fail)
             if layer.train is not None:
                 _validate_train(layer.train, fail)
+                if not isinstance(layer.train.through_effects, bool):
+                    fail("training: through_effects must be true or false")
             if not _whole(layer.trained_steps, 0):
                 fail("trained_steps must be a whole number of at least 0")

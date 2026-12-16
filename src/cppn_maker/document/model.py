@@ -215,6 +215,17 @@ class TrainSpec:
     max_steps: int = 0  # 0 = until stopped
     preview_every: int = 20
     snapshot_every: int = 250
+    through_effects: bool = True  # the loss sees the layer after its effects
+
+
+@dataclass(kw_only=True)
+class Effect:
+    """One effect in a layer's stack. `kind` names a folder in effects/; unknown kinds are kept."""
+
+    id: str
+    kind: str
+    enabled: bool = True
+    params: dict = field(default_factory=dict)  # by name; a missing one takes the effect's default
 
 
 @dataclass(kw_only=True)
@@ -232,6 +243,8 @@ class CPPNLayer:
     adjust: ColorAdjust = field(default_factory=ColorAdjust)
     target: bool = False  # part of the training target, not of the picture
     clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
+    effects: list[Effect] = field(default_factory=list)  # applied in order, after the layer is drawn
+    effects_on: bool = True  # the whole stack on or off, keeping each effect's own eye
     train: TrainSpec | None = None
     trained_steps: int = 0  # training steps behind the current weights; 0 = straight from the seed
 
@@ -251,6 +264,8 @@ class ImageLayer:
     target: bool = False  # part of the training target, not of the picture
     paint: bool = False  # made in the app to draw on: its raster is redrawn to cover the canvas when a stroke needs room
     clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
+    effects: list[Effect] = field(default_factory=list)  # applied in order, after the layer is drawn
+    effects_on: bool = True  # the whole stack on or off, keeping each effect's own eye
 
 
 FILL_STYLES = ("solid", "linear", "radial")
@@ -278,6 +293,8 @@ class FillLayer:
     adjust: ColorAdjust = field(default_factory=ColorAdjust)
     target: bool = False  # part of the training target, not of the picture
     clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
+    effects: list[Effect] = field(default_factory=list)  # applied in order, after the layer is drawn
+    effects_on: bool = True  # the whole stack on or off, keeping each effect's own eye
 
 
 Layer = CPPNLayer | ImageLayer | FillLayer

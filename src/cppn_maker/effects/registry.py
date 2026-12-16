@@ -12,7 +12,7 @@ from types import ModuleType
 
 import torch
 
-from .base import GLSL_PRELUDE, Space, reach_of, resolve
+from .base import GLSL_PRELUDE, Space, clamp_amount, reach_of, resolve
 
 _DIR = Path(__file__).parent
 
@@ -38,6 +38,11 @@ def split_passes(src: str) -> list[str]:
 
 def folder_of(kind: str) -> Path:
     return _DIR / kind
+
+
+def active_effects(layer) -> list:
+    """The effects that act on a layer: none while its fx switch is off, else the enabled ones."""
+    return [e for e in layer.effects if e.enabled] if layer.effects_on else []
 
 
 def apply_stack(rgba: torch.Tensor, effects_list, space: Space, training: bool = False) -> torch.Tensor:
@@ -70,7 +75,11 @@ def stack_reach(effects_list) -> float:
         mod = known.get(e.kind)
         if not e.enabled or mod is None:
             continue
-        params = {p.name: e.params.get(p.name, p.default) for p in mod.SPEC.params}
+        params = {
+            p.name: clamp_amount(p, v) if p.kind == "amount" else v
+            for p in mod.SPEC.params
+            for v in [e.params.get(p.name, p.default)]
+        }
         total += reach_of(mod.REACH, params)
     return total if not math.isnan(total) else math.inf
 

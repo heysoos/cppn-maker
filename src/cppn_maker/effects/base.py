@@ -97,6 +97,16 @@ def _hex_to_rgb(value: str) -> tuple[float, float, float]:
     return tuple(int(v[i : i + 2], 16) / 255.0 for i in (0, 2, 4))  # type: ignore[return-value]
 
 
+def clamp_amount(p: Param, v: float) -> float:
+    """An amount held to its parameter's range."""
+    v = float(v)
+    if p.min is not None:
+        v = max(p.min, v)
+    if p.max is not None:
+        v = min(p.max, v)
+    return v
+
+
 def resolve(spec: EffectSpec, params: dict, space: Space) -> dict:
     """Fill defaults, clamp to ranges and convert by unit, for apply().
 
@@ -107,11 +117,7 @@ def resolve(spec: EffectSpec, params: dict, space: Space) -> dict:
     for p in spec.params:
         v = params.get(p.name, p.default)
         if p.kind == "amount":
-            v = float(v)
-            if p.min is not None:
-                v = max(p.min, v)
-            if p.max is not None:
-                v = min(p.max, v)
+            v = clamp_amount(p, v)
             if p.unit == "size":
                 v = space.px(v)
             elif p.unit == "angle":
