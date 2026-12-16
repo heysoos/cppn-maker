@@ -71,11 +71,11 @@ function straightProgram(gl: WebGL2RenderingContext): WebGLProgram {
 /**
  * `pixels` (RGBA8, straight alpha, colour settings already in) with `stack` run over them, as
  * straight-alpha RGBA8 rows in the same order. `region` is the pixels' part of the canvas and
- * `toLocal` the layer placement they were rendered under: effect sizes are resolved against them,
+ * `toLocal` the layer placement they were rendered under, `short` the canvas's short side: effect sizes are resolved against them,
  * so a blur looks the same, relative to the picture, at any picture size. Null when there is no
  * WebGL2 here.
  */
-export function runEffects(pixels: Uint8ClampedArray, width: number, height: number, stack: Effect[], region: Region, toLocal: Affine, catalogue: Record<string, EffectSpec> = useApp.getState().effectCatalogue): Uint8ClampedArray<ArrayBuffer> | null {
+export function runEffects(pixels: Uint8ClampedArray, width: number, height: number, stack: Effect[], region: Region, toLocal: Affine, short: number, catalogue: Record<string, EffectSpec> = useApp.getState().effectCatalogue): Uint8ClampedArray<ArrayBuffer> | null {
   const off = offscreenRunner();
   if (!off) return null;
   const { gl, runner } = off;
@@ -97,7 +97,7 @@ export function runEffects(pixels: Uint8ClampedArray, width: number, height: num
   try {
     for (;;) {
       try {
-        out = runner.run(input, width, height, stack, region, toLocal);
+        out = runner.run(input, width, height, stack, region, toLocal, short);
         break;
       } catch (e) {
         // that effect's shader failed here: the runner leaves it out from now on, as the canvas does

@@ -189,6 +189,26 @@ def test_padded_grows_but_stops_at_the_canvas():
     assert crop == (10, 10, 10, 10)
 
 
+def test_padded_measures_reach_against_the_short_side():
+    portrait = Canvas(100, 200)  # x spans 1 canvas unit each side; 0.01 per pixel
+    inner = Region(-0.2, -0.2, 0.2, 0.2, 40, 40)
+    big, crop = padded(inner, 0.1, portrait)  # a tenth of the short side (100 px) = 10 px
+    assert crop == (10, 10, 10, 10)
+
+
+def test_effects_on_a_portrait_canvas_use_its_short_side(ctx, tmp_path, monkeypatch):
+    import cppn_maker.composite.compositor as compositor_module
+
+    layer = _half(ctx, tmp_path)
+    layer.effects = [Effect(id="b", kind="blur")]
+    spaces = []
+    real = compositor_module.effected
+    monkeypatch.setattr(compositor_module, "effected", lambda rgba, layer, fx, space, **k: spaces.append(space) or real(rgba, layer, fx, space, **k))
+    portrait = Canvas(100, 200)
+    layer_rgba(layer, portrait, canvas_region(portrait), ctx)
+    assert spaces[0].px(0.5) == pytest.approx(50)
+
+
 def test_layer_rgba_blurs(ctx, tmp_path):
     layer = _half(ctx, tmp_path)
     plain = layer_rgba(layer, CANVAS, REGION, ctx)

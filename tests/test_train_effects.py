@@ -209,3 +209,13 @@ def test_area_sampling_with_mirror_matches_the_canvas(tmp_path, monkeypatch):
     got, want, region = pairs[0]
     assert region.width < 64 or region.height < 64  # it really is a part of the canvas
     assert torch.allclose(got[..., :3], want[..., :3], atol=1e-3)
+
+
+def test_training_on_a_portrait_canvas_measures_sizes_against_its_short_side(tmp_path, monkeypatch):
+    s, layer = _session(tmp_path, [("blur", {"radius": 0.05})])
+    s.apply({"op": "set_canvas", "props": {"width_px": 32, "height_px": 64}})
+    spaces = []
+    real = T.effected
+    monkeypatch.setattr(T, "effected", lambda rgba, l, fx, space, **k: spaces.append(space) or real(rgba, l, fx, space, **k))
+    _run(s, layer)
+    assert spaces and all(sp.short == pytest.approx(1.0) for sp in spaces)

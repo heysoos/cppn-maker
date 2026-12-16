@@ -123,11 +123,21 @@ def test_space_fixture():
     cases = json.loads(FIXTURE.read_text())
     assert len(cases) >= 4
     for c in cases:
-        space = Space(Region(**c["region"]), Transform(**c["transform"]))
+        space = Space(Region(**c["region"]), Transform(**c["transform"]), c.get("short", 2.0))
         want = c["expect"]
         assert space.px(c["size"]) == pytest.approx(want["px"], abs=1e-6)
         assert space.point(tuple(c["point"])) == pytest.approx(tuple(want["point_px"]), abs=1e-6)
         assert space.angle(c["angle"]) == pytest.approx(want["angle_px"], abs=1e-9)
+
+
+def test_sizes_are_shares_of_the_short_side():
+    from cppn_maker.document.model import Canvas
+    from cppn_maker.effects.base import short_side
+    from cppn_maker.net.coords import canvas_region
+
+    for canvas in (Canvas(100, 200), Canvas(200, 100), Canvas(150, 150)):
+        space = Space(canvas_region(canvas), Transform(), short_side(canvas))
+        assert space.px(0.5) == pytest.approx(min(canvas.width_px, canvas.height_px) / 2)
 
 
 def test_registry_apply_stack_and_reach():

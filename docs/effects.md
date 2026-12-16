@@ -41,7 +41,7 @@ an effect is written in the frontend unless it needs a control of its own. The b
 
 ## Units and the pixel convention
 
-- **Sizes are a share of the canvas's short side** (which spans 2), not pixels, so an effect looks
+- **Sizes are a share of the canvas's short side** (its width on a portrait canvas, else its height), not pixels, so an effect looks
   the same on the zoomed canvas, a thumbnail, an export and the training grid. Give the param
   `unit="size"`; `resolve()` hands `apply` pixels.
 - **Angles** are `unit="angle"` in radians, and `resolve()` adds the layer's rotation. A range for

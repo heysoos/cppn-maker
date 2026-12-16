@@ -166,12 +166,12 @@ export class EffectRunner {
 
   /**
    * Run the enabled effects of `stack` over `input` (premultiplied RGBA of `region`'s pixels,
-   * rendered with the placement `toLocal`; a texture from `target`). Returns a premultiplied
+   * rendered with the placement `toLocal`, on a canvas whose short side is `short`; a texture from `target`). Returns a premultiplied
    * texture of the same size, owned by the runner, `input` itself if no pass ran: hand it back
    * with `release` when done with it. Changes the bound
    * framebuffer, program, viewport and texture units 0 and 1.
    */
-  run(input: WebGLTexture, width: number, height: number, stack: Effect[], region: Region, toLocal: Affine): WebGLTexture {
+  run(input: WebGLTexture, width: number, height: number, stack: Effect[], region: Region, toLocal: Affine, short: number): WebGLTexture {
     const gl = this.gl;
     const transform = transformOf(toLocal);
     let current = null as Target | null; // null: still the input
@@ -180,7 +180,7 @@ export class EffectRunner {
     for (const effect of stack) {
       const spec = effect.enabled && !this.broken.has(effect.kind) ? this.catalogue[effect.kind] : undefined;
       if (!spec) continue;
-      const uniforms = resolveParams(spec, effect.params, region, transform);
+      const uniforms = resolveParams(spec, effect.params, region, transform, short);
       const orig: Target | null = current;
       for (let i = 0; i < spec.passes.length; i++) {
         let pass: Pass | null;

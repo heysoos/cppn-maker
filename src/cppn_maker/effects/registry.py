@@ -94,7 +94,7 @@ def apply_stack(rgba: torch.Tensor, effects_list, space: Space, training: bool =
 
 
 def stack_reach(effects_list) -> float:
-    """The summed reach (canvas units) of the enabled effects; inf if any reads anywhere."""
+    """The summed reach (shares of the canvas's short side) of the enabled effects; inf if any reads anywhere."""
     known = effects()
     total = 0.0
     for e in effects_list:

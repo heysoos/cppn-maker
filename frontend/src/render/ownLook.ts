@@ -6,6 +6,7 @@
 import { localAffine } from "../gl/affine";
 import { adjustActive, adjustPixels } from "../gl/curves";
 import { runEffects } from "../effects/offscreen";
+import { shortSide } from "../effects/space";
 import type { Affine, Effect, Frame, Layer, Region } from "../protocol";
 import { useApp } from "../state/store";
 import { canvasRect } from "./scheduler";
@@ -34,6 +35,12 @@ export function stackFor(layer: Pick<Layer, "effects" | "effects_on">, upTo = In
   return layer.effects_on ? layer.effects.filter((e) => e.enabled).slice(0, upTo) : [];
 }
 
+/** The canvas's short side, which effect sizes are shares of: the document's, or the picture's own when there is none. */
+function short(raw: RawPicture): number {
+  const doc = useApp.getState().doc;
+  return shortSide(doc ? doc.canvas : { width_px: raw.width, height_px: raw.height });
+}
+
 function wholeCanvas(raw: RawPicture): Region {
   const doc = useApp.getState().doc;
   const rect = doc ? canvasRect(doc) : { x0: -raw.width / raw.height, y0: -1, x1: raw.width / raw.height, y1: 1 };
@@ -45,7 +52,7 @@ export function ownLook(raw: RawPicture, look: Look, upTo?: number): Uint8Clampe
   const adjusted = adjustActive(look.adjust) ? adjustPixels(raw.pixels, look.adjust) : raw.pixels;
   const stack = stackFor(look, upTo);
   if (!stack.length) return adjusted;
-  return runEffects(adjusted, raw.width, raw.height, stack, raw.region ?? wholeCanvas(raw), raw.toLocal ?? localAffine(look.transform)) ?? adjusted;
+  return runEffects(adjusted, raw.width, raw.height, stack, raw.region ?? wholeCanvas(raw), raw.toLocal ?? localAffine(look.transform), short(raw)) ?? adjusted;
 }
 
 /** Draw a layer's picture as the canvas shows it. Nothing happens until both are there. */

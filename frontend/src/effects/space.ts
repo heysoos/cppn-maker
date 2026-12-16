@@ -17,12 +17,18 @@ function hexToRgb(value: string): number[] {
   return [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) / 255);
 }
 
-/** Fill defaults, clamp to ranges and convert by unit; uniforms are named `p_<name>`. */
+/** The canvas's short side in canvas units: 2 (the height) unless the canvas is portrait. Effect sizes are shares of it. */
+export function shortSide(canvas: { width_px: number; height_px: number }): number {
+  return 2 * Math.min(canvas.width_px / canvas.height_px, 1);
+}
+
+/** Fill defaults, clamp to ranges and convert by unit; uniforms are named `p_<name>`. `short` is the canvas's short side (see shortSide). */
 export function resolveParams(
   spec: EffectSpec,
   params: Record<string, Value>,
   region: Region,
   transform: Transform,
+  short: number,
 ): Uniforms {
   const dx = (region.x1 - region.x0) / region.width;
   const dy = (region.y1 - region.y0) / region.height;
@@ -34,7 +40,7 @@ export function resolveParams(
     let r: number | number[];
     if (p.kind === "amount") {
       r = clampAmount(p, Number(v));
-      if (p.unit === "size") r = (r * 2 * transform.scale) / dx;
+      if (p.unit === "size") r = (r * short * transform.scale) / dx;
       else if (p.unit === "angle") r = r + transform.rotation;
     } else if (p.kind === "choice") {
       const i = p.choices.indexOf(v as string);
@@ -81,7 +87,7 @@ export function stackReach(effects: Effect[], catalogue: Record<string, EffectSp
   return Number.isNaN(total) ? Infinity : total;
 }
 
-/** How far (canvas units) a layer's active effects read from, its scale included: what its renders are padded by. */
+/** How far (shares of the canvas's short side) a layer's active effects read from, its scale included: what its renders are padded by. */
 export function layerReach(layer: Layer, catalogue: Record<string, EffectSpec>): number {
   return layer.effects_on ? stackReach(layer.effects, catalogue) * layer.transform.scale : 0;
 }

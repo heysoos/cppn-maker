@@ -24,7 +24,7 @@ import torch
 
 from ..color import parse_hex
 from ..document.model import Canvas, Document, Layer
-from ..effects.base import Space
+from ..effects.base import Space, short_side
 from ..effects.registry import active_effects, apply_stack, stack_reach
 from ..net.coords import Region, canvas_region
 from ..render.layer import RenderContext, render_layer, render_mask
@@ -54,7 +54,7 @@ def _over(cb: torch.Tensor, ab: torch.Tensor, src: torch.Tensor, blend: str) -> 
 
 
 def padded(region: Region, reach: float, canvas: Canvas) -> tuple[Region, tuple[int, int, int, int]]:
-    """The region grown by `reach` (canvas units) on each side, and the crop back: (left, top, right, bottom) pixels.
+    """The region grown by `reach` (shares of the canvas's short side) on each side, and the crop back: (left, top, right, bottom) pixels.
 
     The pixel size stays the region's (per axis), and a side stops at the canvas edge (a side already
     at or past the edge grows by nothing). An infinite reach grows each side out to the canvas edge.
@@ -73,7 +73,7 @@ def padded(region: Region, reach: float, canvas: Canvas) -> tuple[Region, tuple[
         room(c.x1 - region.x1, dx),
         room(c.y1 - region.y1, dy),
     )
-    n = None if math.isinf(reach) else math.ceil(reach * 2.0 / min(dx, dy) - eps)
+    n = None if math.isinf(reach) else math.ceil(reach * short_side(canvas) / min(dx, dy) - eps)
     left, top, right, bottom = (a if n is None else max(0, min(n, a)) for a in avail)
     big = Region(
         region.x0 - left * dx,
@@ -127,14 +127,14 @@ def _with_effects(
         return _crop(cache[key], crop).to(ctx.device)
     rgba = render_layer(layer, canvas, big, ctx, should_cancel)
     try:
-        out = effected(rgba, layer, fx, Space(big, layer.transform))
+        out = effected(rgba, layer, fx, Space(big, layer.transform, short_side(canvas)))
     except torch.OutOfMemoryError:
         if cache is None:
             raise
         # The one whole-canvas pass may not fit on the device at very large sizes: run it on the CPU.
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-        out = effected(rgba.cpu(), layer, fx, Space(big, layer.transform))
+        out = effected(rgba.cpu(), layer, fx, Space(big, layer.transform, short_side(canvas)))
     if cache is not None:
         cache[key] = out.cpu()  # a whole canvas can be large: keep it off the device, send each tile's crop back
     return _crop(out, crop).to(ctx.device)

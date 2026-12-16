@@ -98,12 +98,12 @@ describe("EffectRunner with a shader that does not compile", () => {
     const runner = new EffectRunner(gl);
     runner.setCatalogue({ blur });
     const input = runner.target(4, 4);
-    expect(() => runner.run(input.tex, 4, 4, [fx("blur")], region, toLocal)).toThrow(/blur/);
+    expect(() => runner.run(input.tex, 4, 4, [fx("blur")], region, toLocal, 2)).toThrow(/blur/);
     expect(runner.failed.has("blur")).toBe(true);
     expect((runner as unknown as { leased: Map<unknown, unknown> }).leased.size).toBe(1); // only the caller's input
     expect(calls.deleteShader).toBeGreaterThanOrEqual(1);
     expect(calls.deleteProgram).toBe(1);
-    expect(runner.run(input.tex, 4, 4, [fx("blur")], region, toLocal)).toBe(input.tex);
+    expect(runner.run(input.tex, 4, 4, [fx("blur")], region, toLocal, 2)).toBe(input.tex);
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
@@ -113,7 +113,7 @@ describe("EffectRunner with a shader that does not compile", () => {
     const runner = new EffectRunner(gl);
     runner.setCatalogue({ blur });
     const input = runner.target(4, 4);
-    runner.run(input.tex, 4, 4, [fx("blur")], region, toLocal);
+    runner.run(input.tex, 4, 4, [fx("blur")], region, toLocal, 2);
     expect(calls.createShader).toBe(4); // two passes, a vertex and a fragment shader each
     expect(calls.deleteShader).toBe(4);
   });
@@ -181,6 +181,15 @@ describe("paddedRegion", () => {
     expect(r.height).toBe(500 + 2 * n);
     expect(r.x0).toBeCloseTo(-0.5 - n * 0.002, 12);
     expect(r.y1).toBeCloseTo(0.5 + n * 0.002, 12);
+  });
+
+  it("measures reach against the short side on a portrait canvas", () => {
+    // a 2 x 3 canvas: x in [-2/3, 2/3] spans the short side, 4/3 canvas units
+    const portrait = { canvas: { width_px: 400, height_px: 600 } } as Doc;
+    const r = paddedRegion(inside, reach, portrait);
+    const n = Math.ceil((reach * (4 / 3)) / 0.002 - 1e-6);
+    expect(n).toBe(20);
+    expect(r.width).toBe(500 + 2 * n);
   });
 
   it("does not grow past the canvas edge, and pads an infinite reach out to it", () => {

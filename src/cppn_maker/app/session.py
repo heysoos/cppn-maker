@@ -30,7 +30,7 @@ from ..color import parse_hex, parse_hex_alpha
 from ..device import limit_memory, release
 from ..composite.adjust import apply_adjust
 from ..composite.compositor import effected, layer_rgba, thumbnail
-from ..effects.base import Space, check_params
+from ..effects.base import Space, check_params, short_side
 from ..document.model import (
     Canvas,
     ColorAdjust,
@@ -568,7 +568,7 @@ class Session:
             rgba = to_rgba(original(inputs, torch.tensor(layer.z, dtype=torch.float32, device=device)), layer.net)
         rgba = rgba.reshape(region.height, region.width, 4).clamp(0, 1)
         if through(layer):  # what training compares the layer's original with: the layer as the canvas shows it
-            rgb = effected(rgba, layer, trained_effects(layer), Space(region, layer.transform))[..., :3].clamp(0, 1)
+            rgb = effected(rgba, layer, trained_effects(layer), Space(region, layer.transform, short_side(canvas)))[..., :3].clamp(0, 1)
         else:
             rgb = apply_adjust(rgba[..., :3], layer.adjust)
         return (rgb * 255).round().to(torch.uint8).reshape(region.height, region.width, 3).cpu().numpy()

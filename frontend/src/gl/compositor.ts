@@ -6,6 +6,7 @@ import { adjustActive, curveLut, curveOn, CURVE_LUT_SIZE } from "./curves";
 import { keepWhole, showWhole, type Cached, type View } from "../render/scheduler";
 import { invert, layerLookup, maskLookup, toMat3 } from "./affine";
 import { EffectFailed, EffectRunner, effectKey, planPasses } from "../effects/runner";
+import { shortSide } from "../effects/space";
 import type { PendingStrokes } from "../render/strokes";
 import { BLEND_INDEX, GRID_VERTEX, hueMatrix, LAYER_FRAGMENT, PRESENT_FRAGMENT, SOURCE_FRAGMENT, VERTEX } from "./shaders";
 
@@ -77,6 +78,7 @@ export class Compositor {
   private serial = 0;
   /** The view being composited: where the screen-space live stroke sits. */
   private window: Window = { cx: 0, cy: 0, halfX: 1, halfY: 1 };
+  private short = 2; // the canvas's short side (canvas units): effect sizes are shares of it
   private readonly presentProgram: Program;
   private readonly floatTargets: boolean;
   private readonly white: WebGLTexture;
@@ -345,7 +347,7 @@ export class Compositor {
     const onPixels = (stroke && stroke.mode !== 1) || (pending && pending.kind === "layer");
     // strokes are looked up by document (and the live one by screen) position: then the placement counts too
     const strokes = onPixels ? [this.strokeVersion, lookup, stroke && { ...this.window, mode: stroke.mode, opacity: stroke.opacity, colour: stroke.colour }] : null;
-    const key = effectKey(layer, raster.serial, strokes);
+    const key = effectKey(layer, raster.serial, [strokes, this.short]);
     const cached = this.effected.get(layer.id);
     if (cached?.key === key) return cached.tex;
 
@@ -360,7 +362,7 @@ export class Compositor {
       gl.useProgram(this.sourceProgram.program);
       this.bindSource(this.sourceProgram, layer, raster, live, lookup);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      const out = this.effects.run(source.tex, width, height, layer.effects, raster.region, raster.toLocal);
+      const out = this.effects.run(source.tex, width, height, layer.effects, raster.region, raster.toLocal, this.short);
       if (out !== source.tex) this.effects.release(source.tex);
       this.dropEffected(layer.id);
       this.effected.set(layer.id, { key, tex: out });
@@ -467,6 +469,7 @@ export class Compositor {
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     this.window = view;
+    this.short = shortSide(doc.canvas);
     gl.useProgram(this.layerProgram.program);
     for (const { base, clipped } of layerGroups(doc.layers)) {
       const baseRaster = this.layers.get(base.id);

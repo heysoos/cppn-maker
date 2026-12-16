@@ -17,7 +17,7 @@ import torch.nn.functional as F
 from ..device import memory_limit
 from ..document.model import CPPNLayer, Document, Objective
 from ..composite.compositor import composite_region, effected, groups, padded
-from ..effects.base import Space
+from ..effects.base import Space, short_side
 from ..effects.registry import active_effects, effects as effect_modules, stack_reach
 from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import CPPNNet, fourier_window
@@ -71,13 +71,14 @@ def sampling_of(layer: CPPNLayer) -> str:
     return "grid" if s in ("scatter", "patches") and needs_grid(layer) else s
 
 
-def through_effects(rgba: torch.Tensor, layer: CPPNLayer, region: Region, crop: tuple[int, int, int, int] = (0, 0, 0, 0)) -> torch.Tensor:
+def through_effects(rgba: torch.Tensor, layer: CPPNLayer, region: Region, crop: tuple[int, int, int, int] = (0, 0, 0, 0), *, canvas) -> torch.Tensor:
     """Straight-alpha (H, W, 4) pixels on `region` as the canvas shows the layer: its colour settings, then its
     effects (see compositor.effected), in their training form; then cut back by `crop` (left, top, right, bottom)
-    pixels, when `region` was padded for effects that read around them. Straight alpha in and out."""
+    pixels, when `region` was padded for effects that read around them. Straight alpha in and out. `canvas` sets
+    what effect sizes are shares of (its short side)."""
     if not through(layer):
         return rgba
-    out = effected(rgba, layer, trained_effects(layer), Space(region, layer.transform), training=True)
+    out = effected(rgba, layer, trained_effects(layer), Space(region, layer.transform, short_side(canvas)), training=True)
     left, top, right, bottom = crop
     return out[top : out.shape[0] - bottom, left : out.shape[1] - right]
 
@@ -292,7 +293,7 @@ class Trainer:
             drawn, pad = grid_for(layer, s["doc"].canvas, s["region"])  # as wide as the effects need to read around
             flat = self._flat() if drawn == s["region"] else to_layer_space(region_grid(drawn, ctx.device), layer.transform).reshape(-1, 2)
             kept = to_rgba(original(build_inputs(layer.net, flat, ctx, s["aspect"], pixel_size(drawn) / layer.transform.scale), z), layer.net).reshape(drawn.height, drawn.width, 4)
-            return through_effects(kept, layer, drawn, pad)  # seen as the layer is, so it compares like with like
+            return through_effects(kept, layer, drawn, pad, canvas=s["doc"].canvas)  # seen as the layer is, so it compares like with like
         return self._part(lambda w, h: L.fit_target(ctx.assets, o.asset, w, h, o.fit, ctx.device), width, height)
 
     def _part(self, make, width: int, height: int) -> torch.Tensor:
@@ -382,7 +383,7 @@ class Trainer:
         with torch.no_grad():
             z = torch.tensor(layer.z, dtype=torch.float32, device=device)
             made = to_rgba(self.ctx.nets.get(layer)(build_inputs(layer.net, flat, self.ctx, self._slice["aspect"], self._slice["px"]), z), layer.net).reshape(height, width, 4)
-            made = through_effects(made, layer, region)  # the layer as the canvas shows it, as training compares it
+            made = through_effects(made, layer, region, canvas=canvas)  # the layer as the canvas shows it, as training compares it
             if o.kind == "spectral":
                 target = self._target(o, width, height)
                 if target.dim() == 2:  # in colour: their brightness's shape is what the chart shows
@@ -774,16 +775,16 @@ class Trainer:
 
                 values = {}
                 if scattered:
-                    out = through_effects(made["points"].unsqueeze(1), layer, cloud["region"])
+                    out = through_effects(made["points"].unsqueeze(1), layer, cloud["region"], canvas=canvas)
                     there = S.read(cloud["planes"], points).unsqueeze(1)
                     shown = there[..., -1] if cloud["masked"] else None
                     for i, o in enumerate(scattered):
                         values[o.id] = self._loss(o, out, shown, net, target=there[..., 5 * i : 5 * i + 5])
-                rgba = through_effects(made["grid"].reshape(canvas_grid.height, canvas_grid.width, 4), layer, canvas_grid, pad) if grid_picture else None
+                rgba = through_effects(made["grid"].reshape(canvas_grid.height, canvas_grid.width, 4), layer, canvas_grid, pad, canvas=canvas) if grid_picture else None
                 for o in this_grid:
                     values[o.id] = self._loss(o, rgba, weight, net)
                 if cut is not None:  # the whole canvas and the close-ups count the same
-                    close = self._close_up(cloud, cut, through_effects(made["patches"].unsqueeze(1), layer, whole).squeeze(1), patched, net)
+                    close = self._close_up(cloud, cut, through_effects(made["patches"].unsqueeze(1), layer, whole, canvas=canvas).squeeze(1), patched, net)
                     for o in patched:
                         values[o.id] = 0.5 * (values[o.id] + close[o.id]) if o.id in values else close[o.id]
                 total = sum(o.weight * values[o.id] for o in objectives)

@@ -14,7 +14,7 @@ from typing import Any, Literal
 import torch
 import torch.nn.functional as F
 
-from ..document.model import Transform
+from ..document.model import Canvas, Transform
 from ..net.coords import Region, pixel_size
 
 GROUPS = ("Blur", "Edges", "Tone", "Alpha", "Distort", "Stylise")
@@ -59,16 +59,23 @@ class EffectSpec:
     training_note: str = ""  # required for "soft" (the surrogate) and "skip" (why left out)
 
 
+def short_side(canvas: Canvas) -> float:
+    """The canvas's short side in canvas units: 2 (the height) unless the canvas is portrait."""
+    return 2.0 * min(canvas.width_px / canvas.height_px, 1.0)
+
+
 @dataclass(frozen=True)
 class Space:
-    """Where a layer's pixels sit: the render region and the layer's placement."""
+    """Where a layer's pixels sit: the render region, the layer's placement and the canvas's short
+    side (canvas units, see short_side; 2 on a square or landscape canvas)."""
 
     region: Region
     transform: Transform
+    short: float = 2.0
 
     def px(self, size: float) -> float:
-        """Canvas units to pixels (a size is a share of the canvas's short side, which spans 2)."""
-        return size * 2 * self.transform.scale / pixel_size(self.region)
+        """A size (a share of the canvas's short side) to pixels."""
+        return size * self.short * self.transform.scale / pixel_size(self.region)
 
     def point(self, xy: tuple[float, float]) -> tuple[float, float]:
         """A layer-space point to (col, row) of the region's pixels."""
@@ -86,7 +93,7 @@ class Space:
 
 
 def reach_of(reach, params: dict) -> float:
-    """How far (canvas units) an effect reads from. 0 = local, "inf" = anywhere."""
+    """How far (a share of the canvas's short side, like sizes) an effect reads from. 0 = local, "inf" = anywhere."""
     if reach == 0:
         return 0.0
     if reach == "inf":

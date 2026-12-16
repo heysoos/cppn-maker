@@ -1,5 +1,6 @@
 // Decides which layer rasters to ask the engine for. A raster is reused until its render key
 // changes or it no longer covers what is on screen at a useful resolution.
+import { shortSide } from "../effects/space";
 import type { Doc, Region } from "../protocol";
 
 export type View = { cx: number; cy: number; zoom: number; width: number; height: number; dpr: number };
@@ -46,7 +47,7 @@ export function wantedRegion(doc: Doc, view: View): Region | null {
 }
 
 /**
- * `region` grown by `reach` (canvas units, the layer's scale included) on each side, for effects
+ * `region` grown by `reach` (shares of the canvas's short side, the layer's scale included) on each side, for effects
  * that read around each pixel: the twin of the engine's compositor.padded. The pixel size stays
  * the region's, and a side stops at the canvas edge; an infinite reach grows out to the canvas
  * edge. If the long side would pass `maxSide` pixels the resolution is lowered instead.
@@ -59,7 +60,7 @@ export function paddedRegion(region: Region, reach: number, doc: Doc, maxSide = 
   const eps = 1e-6;
   const room = (inside: number, step: number) => Math.max(0, Math.floor(inside / step + eps)); // whole pixels to the canvas edge
   const avail = [room(region.x0 - c.x0, dx), room(region.y0 - c.y0, dy), room(c.x1 - region.x1, dx), room(c.y1 - region.y1, dy)];
-  const n = Number.isFinite(reach) ? Math.ceil((reach * 2) / Math.min(dx, dy) - eps) : null;
+  const n = Number.isFinite(reach) ? Math.ceil((reach * shortSide(doc.canvas)) / Math.min(dx, dy) - eps) : null;
   const [left, top, right, bottom] = avail.map((a) => (n === null ? a : Math.max(0, Math.min(n, a))));
   const big = {
     x0: region.x0 - left * dx,
