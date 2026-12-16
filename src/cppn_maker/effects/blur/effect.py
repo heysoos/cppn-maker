@@ -34,14 +34,35 @@ SPEC = EffectSpec(
 REACH = {"param": "radius", "factor": 3}
 
 
+TAPS = 16  # taps a side at most: past that they spread out (and the GPU reads between pixels)
+
+
+def kernel(sigma: float, n: int) -> torch.Tensor:
+    """The 1-D kernel over offsets -n..n. Up to TAPS a side it is one gaussian tap per pixel; past
+    that, 2 * TAPS + 1 taps at a stride of n / TAPS, each split between the two pixels around it by
+    linear interpolation: exactly what effect.glsl reads with its bilinear lookups."""
+    if n <= TAPS:
+        t = torch.arange(-n, n + 1, dtype=torch.float64)
+        k = torch.exp(-(t * t) / (2 * sigma * sigma))
+    else:
+        t = torch.arange(-TAPS, TAPS + 1, dtype=torch.float64) * (n / TAPS)
+        w = torch.exp(-(t * t) / (2 * sigma * sigma))
+        f = torch.floor(t)
+        a = t - f
+        lo = (f + n).long()
+        k = torch.zeros(2 * n + 2, dtype=torch.float64)  # one spare slot for the last tap's (zero) upper share
+        k.index_add_(0, lo, w * (1 - a))
+        k.index_add_(0, lo + 1, w * a)
+        k = k[: 2 * n + 1]
+    return (k / k.sum()).float()
+
+
 def apply(rgba: torch.Tensor, p: dict, soft: bool = False) -> torch.Tensor:
     sigma = float(p["radius"])
     if sigma < 1e-4:
         return rgba
     n = max(1, math.ceil(3 * sigma))
-    k = torch.arange(-n, n + 1, dtype=rgba.dtype, device=rgba.device)
-    k = torch.exp(-(k * k) / (2 * sigma * sigma))
-    k = k / k.sum()
+    k = kernel(sigma, n).to(dtype=rgba.dtype, device=rgba.device)
     x = rgba.permute(2, 0, 1).unsqueeze(0)  # 1, 4, H, W
     h, w = x.shape[-2:]
     # Replicate padding can't exceed the size - 1 in one call, so pad in steps.

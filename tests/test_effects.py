@@ -189,3 +189,44 @@ def test_blur_zero_is_identity():
 def test_blur_reach():
     mod = registry.effects()["blur"]
     assert reach_of(mod.REACH, {"radius": 0.02}) == pytest.approx(0.06)
+
+
+def _blur_kernel(sigma: float) -> torch.Tensor:
+    """Blur's 1-D kernel by its rule: n = ceil(3 sigma) integer taps up to 16 a side; past that, 16 taps a
+    side at a stride of n / 16, each split between the two pixels around it by linear interpolation."""
+    n, K = max(1, math.ceil(3 * sigma)), 16
+    k = torch.zeros(2 * n + 1, dtype=torch.float64)
+    if n <= K:
+        for i in range(-n, n + 1):
+            k[i + n] = math.exp(-i * i / (2 * sigma * sigma))
+    else:
+        for i in range(-K, K + 1):
+            t = i * n / K
+            w = math.exp(-t * t / (2 * sigma * sigma))
+            f = math.floor(t)
+            a = t - f
+            k[f + n] += w * (1 - a)
+            if a > 0:
+                k[f + 1 + n] += w * a
+    return (k / k.sum()).float()
+
+
+def _conv_clamped(x: torch.Tensor, k: torch.Tensor, dim: int) -> torch.Tensor:
+    """Each pixel the weighted sum of its neighbours along `dim`, edges repeated."""
+    n = (len(k) - 1) // 2
+    size = x.shape[dim]
+    out = torch.zeros_like(x)
+    for j in range(-n, n + 1):
+        idx = (torch.arange(size) + j).clamp(0, size - 1)
+        out += k[j + n] * x.index_select(dim, idx)
+    return out
+
+
+@pytest.mark.parametrize("sigma", [4.0, 5.3, 20.0, 41.7])
+def test_blur_kernel_rule(sigma):
+    """Up to 16 taps a side the blur is a plain gaussian; past that its cost stays bounded (33 taps)."""
+    mod = registry.effects()["blur"]
+    x = ref_image()
+    want = _conv_clamped(_conv_clamped(x, _blur_kernel(sigma), 1), _blur_kernel(sigma), 0)
+    got = mod.apply(x, {"radius": sigma})
+    assert (got - want).abs().max() < 1e-5

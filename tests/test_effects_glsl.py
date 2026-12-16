@@ -1,5 +1,7 @@
 """Each effect's GLSL (the live canvas) must agree with its torch apply() (render, export, training)."""
 
+import math
+
 import numpy as np
 import pytest
 import torch
@@ -133,3 +135,13 @@ def test_parity(ctx, kind):
 def test_parity_transformed(ctx, kind):
     base = space_for()
     _check(ctx, kind, Space(base.region, Transform(tx=0.2, ty=-0.1, rotation=0.5, scale=1.5)))
+
+
+def test_parity_large_radius(ctx):
+    """Blur far past 16 taps a side (n around 60): its bounded, interpolated taps agree too."""
+    base = space_for()
+    space = Space(base.region, Transform(scale=4.2))
+    mod = registry.effects()["blur"]
+    sigma = resolve(mod.SPEC, {"radius": 0.1}, space)["radius"]
+    assert math.ceil(3 * sigma) > 50
+    _check(ctx, "blur", space)
