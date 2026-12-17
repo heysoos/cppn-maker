@@ -2,6 +2,12 @@
 
 Each effect folder holds effect.py (SPEC, REACH, apply), effect.glsl and icon.svg. Tensors are
 (H, W, 4) float32 premultiplied RGBA. apply() gets *resolved* params: see resolve().
+
+An effect that only moves the picture (each output pixel is the input read somewhere else) also
+gives warp(xs, ys, p) -> (xs', ys'): where output positions (col, row, any shape) read from, in
+apply's pixels, with apply = sample_at(rgba, *warp(*pixel_centres(rgba), p)). Training then asks
+the network at the moved places instead of moving its pixels (registry.warp_points). Mirror and
+Twirl have one; future warps (Ripple, Polar, Repeat, Displace) should too.
 """
 
 from __future__ import annotations
