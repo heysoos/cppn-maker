@@ -219,3 +219,17 @@ def test_training_on_a_portrait_canvas_measures_sizes_against_its_short_side(tmp
     monkeypatch.setattr(T, "effected", lambda rgba, l, fx, space, **k: spaces.append(space) or real(rgba, l, fx, space, **k))
     _run(s, layer)
     assert spaces and all(sp.short == pytest.approx(1.0) for sp in spaces)
+
+
+def test_new_run_from_step_zero_clears_old_marks(tmp_path):
+    s, layer = _session(tmp_path)
+    _run(s, layer, 2)
+    s.apply({"op": "set_train", "id": layer, "props": {"lr": 0.002}})
+    assert s.train_events_of(layer)  # an edit during the run is a mark under the loss chart
+    version = s.events_version
+    s.train_stop()
+    s.apply({"op": "set_net", "id": layer, "props": {"widths": [8, 8]}})  # drops the training state
+    s.train_start(layer)
+    assert s.trainer.step == 0
+    assert s.train_events_of(layer) == []
+    assert s.events_version > version  # so the UI refreshes

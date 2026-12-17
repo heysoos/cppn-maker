@@ -507,6 +507,8 @@ class Session:
             # schedule carries on from the steps it has had, rather than from the top
             resume = {"step": layer.trained_steps, "optimizer": None, "trainable": None, "opt": None, "history": [], "keep_every": 1}
         self.trainer = Trainer(layer_id, self.ctx, resume=resume)  # carries on where it left off
+        if self.trainer.step == 0 and self.train_events.pop(layer_id, None):  # a fresh start: the marks of earlier runs are not this run's
+            self.events_version += 1
         self._open_segment()
 
     def _keep_training(self, ended: bool = False) -> None:
