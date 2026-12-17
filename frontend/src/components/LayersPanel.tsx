@@ -161,11 +161,7 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
       {item(layer.mask ? "Paint mask" : "+ Mask", paintMask)}
       {layer.mask && item(maskView === layer.id ? "Hide mask" : "Show mask", () => setMaskView(maskView === layer.id ? null : layer.id))}
       {layer.mask && item("Delete mask", () => sendCmd({ op: "set_mask", id: layer.id, mask: null }))}
-      {item("+ Layer", () => {
-        sendCmd({ op: "add_paint", above: layer.id });
-        setBrush({ on: "layer", erase: false });
-        setTool("brush");
-      })}
+      {item("Delete layer", () => sendCmd({ op: "remove_layer", id: layer.id }))}
       {item(layer.clip ? "Release" : "Clip", () => sendCmd({ op: "set_layer", id: layer.id, props: { clip: !layer.clip } }), index === 0 && !layer.clip)}
       {!hasPixels(layer) && item("Rasterize", () => rasterize(layer.id))}
     </ul>
