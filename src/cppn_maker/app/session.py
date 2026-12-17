@@ -65,7 +65,7 @@ from ..render.layer import MAX_MASK_DEPTH, RenderContext, build_inputs, render_l
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
 _TRAIN_FIELDS = {f.name for f in dataclasses.fields(TrainSpec)}
-_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "remove_layer", "rasterize_layer", "apply_effects"}
+_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "remove_layer", "rasterize_layer", "apply_effects", "apply_mask"}
 _LAYER_LABELS = {
     "name": "Rename layer",
     "visible": "Show or hide layer",
@@ -1155,6 +1155,33 @@ class Session:
             raise CommandError(f"layer {layer.name!r} is already a layer of pixels")
         doc.layers[doc.layers.index(layer)] = self._rasterized(doc, layer, self._drawn(doc, layer))
         return "Rasterize layer", None, {}
+
+    def _op_apply_mask(self, doc, cmd):
+        """Freeze the layer's mask into its pixels' alpha and remove it; the picture does not change.
+        A layer of pixels that covers the canvas keeps its pixels (and everything else); any other
+        live layer is rasterized first, as Rasterize does. Effects and colour settings stay live."""
+        layer = _find(doc, cmd["id"])
+        if layer.mask is None:
+            raise CommandError("this layer has no mask")
+        canvas = doc.canvas
+        aspect = canvas.width_px / canvas.height_px
+        with torch.no_grad():
+            if isinstance(layer, ImageLayer) and layer.paint and layer.transform == Transform() and self.ctx.assets.size(layer.asset) == brush.blank_size(aspect):
+                w, h = self.ctx.assets.size(layer.asset)
+                rgba = self.ctx.assets.image(layer.asset)
+                rgba = rgba.astype(np.float32) / (np.iinfo(rgba.dtype).max if rgba.dtype != np.float32 else 1.0)
+                mask = render_mask(layer, canvas, canvas_region(canvas, w, h), self.ctx)
+                rgba[..., 3] *= mask.cpu().numpy()
+                layer.asset = self.ctx.assets.add_array((rgba.clip(0, 1) * 255).round().astype(np.uint8))
+                layer.mask = None
+                return "Apply mask", None, {}
+            region = canvas_region(canvas, canvas.width_px, canvas.height_px)
+            rgba = self._drawn(doc, layer).clone()
+            rgba[..., 3] = rgba[..., 3] * render_mask(layer, canvas, region, self.ctx)
+            pixels = self._rasterized(doc, layer, rgba)
+        pixels.mask = None
+        doc.layers[doc.layers.index(layer)] = pixels
+        return "Apply mask", None, {}
 
     def _op_apply_effects(self, doc, cmd):
         """Bake the layer's colour settings and effects into pixels covering the canvas, as Rasterize
