@@ -18,7 +18,7 @@ from ..device import memory_limit
 from ..document.model import CPPNLayer, Document, Objective
 from ..composite.compositor import composite_region, effected, groups, padded
 from ..effects.base import Space, short_side
-from ..effects.registry import active_effects, effects as effect_modules, stack_reach
+from ..effects.registry import active_effects, effects as effect_modules, split_warps, stack_reach, warp_points
 from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import CPPNNet, fourier_window
 from ..render.layer import RenderContext, build_inputs, render_mask, to_rgba
@@ -59,10 +59,19 @@ def through(layer: CPPNLayer) -> bool:
     return bool(layer.train and layer.train.through_effects and trained_effects(layer))
 
 
+def split_effects(layer: CPPNLayer) -> tuple[list, list]:
+    """The effects training goes through, as (warps, rest). The warps (Mirror, Twirl: see
+    registry.split_warps) move the points the network is asked at, so it is asked straight at the
+    places the canvas reads from; the rest act on its pixels. Both empty when training does not
+    go through the effects."""
+    return split_warps(trained_effects(layer)) if through(layer) else ([], [])
+
+
 def needs_grid(layer: CPPNLayer) -> bool:
-    """Whether some effect training goes through reads neighbouring pixels, so it needs a whole grid."""
+    """Whether some effect training goes through reads neighbouring pixels, so it needs a whole grid.
+    Warps do not: they move the points instead."""
     known = effect_modules()
-    return through(layer) and any(not known[e.kind].SPEC.local for e in trained_effects(layer))
+    return any(not known[e.kind].SPEC.local for e in split_effects(layer)[1])
 
 
 def sampling_of(layer: CPPNLayer) -> str:
@@ -71,24 +80,36 @@ def sampling_of(layer: CPPNLayer) -> str:
     return "grid" if s in ("scatter", "patches") and needs_grid(layer) else s
 
 
+def layer_points(layer: CPPNLayer, canvas, xy: torch.Tensor, region: Region) -> torch.Tensor:
+    """Document points (..., 2) -> where training asks the network, in the layer's own space: moved
+    by the warps it trains through first (see split_effects), held to the canvas as the canvas's
+    reads are. `region` is the grid the points belong to: its pixels are the ones the warps see."""
+    warps = split_effects(layer)[0]
+    if warps:
+        xy = warp_points(xy, warps, Space(region, layer.transform, short_side(canvas)), canvas_region(canvas))
+    return to_layer_space(xy, layer.transform)
+
+
 def through_effects(rgba: torch.Tensor, layer: CPPNLayer, region: Region, crop: tuple[int, int, int, int] = (0, 0, 0, 0), *, canvas) -> torch.Tensor:
     """Straight-alpha (H, W, 4) pixels on `region` as the canvas shows the layer: its colour settings, then its
     effects (see compositor.effected), in their training form; then cut back by `crop` (left, top, right, bottom)
     pixels, when `region` was padded for effects that read around them. Straight alpha in and out. `canvas` sets
-    what effect sizes are shares of (its short side)."""
+    what effect sizes are shares of (its short side). The warps are left out: the pixels were drawn at the
+    points they move (see layer_points)."""
     if not through(layer):
         return rgba
-    out = effected(rgba, layer, trained_effects(layer), Space(region, layer.transform, short_side(canvas)), training=True)
+    out = effected(rgba, layer, split_effects(layer)[1], Space(region, layer.transform, short_side(canvas)), training=True)
     left, top, right, bottom = crop
     return out[top : out.shape[0] - bottom, left : out.shape[1] - right]
 
 
 def grid_for(layer: CPPNLayer, canvas, region: Region) -> tuple[Region, tuple[int, int, int, int]]:
     """The grid to draw `region` on, and the crop back to it: grown by the effects' reach (as the canvas
-    does, see compositor.padded) when some effect reads neighbours, so they see what the canvas shows."""
+    does, see compositor.padded) when some effect reads neighbours, so they see what the canvas shows.
+    The warps add no reach: their reads are the points the grid is drawn at."""
     if not needs_grid(layer):
         return region, (0, 0, 0, 0)
-    return padded(region, stack_reach(trained_effects(layer)) * layer.transform.scale, canvas)
+    return padded(region, stack_reach(split_effects(layer)[1]) * layer.transform.scale, canvas)
 
 
 def learning_rate(spec, step: int, start_step: int) -> float:
@@ -291,7 +312,7 @@ class Trainer:
             original.to(ctx.device)
             z = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
             drawn, pad = grid_for(layer, s["doc"].canvas, s["region"])  # as wide as the effects need to read around
-            flat = self._flat() if drawn == s["region"] else to_layer_space(region_grid(drawn, ctx.device), layer.transform).reshape(-1, 2)
+            flat = self._flat() if drawn == s["region"] else layer_points(layer, s["doc"].canvas, region_grid(drawn, ctx.device), drawn).reshape(-1, 2)
             kept = to_rgba(original(build_inputs(layer.net, flat, ctx, s["aspect"], pixel_size(drawn) / layer.transform.scale), z), layer.net).reshape(drawn.height, drawn.width, 4)
             return through_effects(kept, layer, drawn, pad, canvas=s["doc"].canvas)  # seen as the layer is, so it compares like with like
         return self._part(lambda w, h: L.fit_target(ctx.assets, o.asset, w, h, o.fit, ctx.device), width, height)
@@ -309,7 +330,7 @@ class Trainer:
         """The slice's grid in the layer's own space, (N, 2)."""
         s = self._slice
         if s["flat"] is None:
-            s["flat"] = to_layer_space(region_grid(s["region"], self.ctx.device), s["layer"].transform).reshape(-1, 2)
+            s["flat"] = layer_points(s["layer"], s["doc"].canvas, region_grid(s["region"], self.ctx.device), s["region"]).reshape(-1, 2)
         return s["flat"]
 
     def _look(self, doc: Document, layer: CPPNLayer, region: Region, crop, keys: dict, flat=None) -> None:
@@ -352,7 +373,7 @@ class Trainer:
         Uses this trainer's own slice, so call it on a trainer that is not running."""
         canvas, device = doc.canvas, self.ctx.device
         region = canvas_region(canvas, width, height)
-        flat = to_layer_space(region_grid(region, device), layer.transform).reshape(-1, 2)
+        flat = layer_points(layer, canvas, region_grid(region, device), region).reshape(-1, 2)
         px = pixel_size(region) / layer.transform.scale
         self._slice = {"doc": doc, "layer": layer, "region": region, "crop": None, "flat": flat, "aspect": canvas.width_px / canvas.height_px, "px": px, "keys": {}}
         with torch.no_grad():
@@ -378,7 +399,7 @@ class Trainer:
             raise ValueError(f"a {o.kind} goal has no chart")
         canvas, device = doc.canvas, self.ctx.device
         region = canvas_region(canvas, width, height)
-        flat = to_layer_space(region_grid(region, device), layer.transform).reshape(-1, 2)
+        flat = layer_points(layer, canvas, region_grid(region, device), region).reshape(-1, 2)
         self._slice = {"doc": doc, "layer": layer, "region": region, "crop": None, "flat": flat, "aspect": canvas.width_px / canvas.height_px, "px": pixel_size(region) / layer.transform.scale, "keys": {}}
         with torch.no_grad():
             z = torch.tensor(layer.z, dtype=torch.float32, device=device)
@@ -713,9 +734,9 @@ class Trainer:
             px = pixel_size(canvas_grid) / layer.transform.scale
             # The grid and the network's inputs depend only on the layer's placement, its inputs and
             # the grid itself, so they are built once and kept until one of those changes.
-            grid_key = (json.dumps([dataclasses.asdict(layer.net), dataclasses.asdict(layer.transform)], sort_keys=True, default=str), canvas_grid, aspect)
+            grid_key = (json.dumps([dataclasses.asdict(layer.net), dataclasses.asdict(layer.transform), [dataclasses.asdict(e) for e in split_effects(layer)[0]]], sort_keys=True, default=str), canvas_grid, aspect)
             if self._grid is None or self._grid[0] != grid_key:
-                flat = to_layer_space(region_grid(canvas_grid, ctx.device), layer.transform).reshape(-1, 2)
+                flat = layer_points(layer, canvas, region_grid(canvas_grid, ctx.device), canvas_grid).reshape(-1, 2)
                 with torch.no_grad():
                     fixed = build_inputs(layer.net, flat, ctx, aspect, px) if spec.coord_noise <= 0 else None
                 self._grid = (grid_key, flat, fixed)
@@ -743,14 +764,14 @@ class Trainer:
                 if scattered:  # points drawn afresh every step, each compared with the target at its own place
                     points = S.draw(cloud["density"], spec.points or width * height)
                     self.spots = (self.step + 1, cloud["region"], points[:SPOTS])
-                    blocks["points"] = {"lxy": to_layer_space(S.to_document(cloud["region"], points), layer.transform), "inputs": None, "px": cloud["px"]}
+                    blocks["points"] = {"lxy": layer_points(layer, canvas, S.to_document(cloud["region"], points), whole), "inputs": None, "px": cloud["px"]}
                 if patched:
                     cut = self._cut(cloud, spec, whole)
                     if cut is None:
                         self.look = None
                     else:
                         patch_px = float((cut[1][:, 2] - cut[1][:, 0]).mean()) / spec.patch_size / layer.transform.scale
-                        blocks["patches"] = {"lxy": to_layer_space(cut[0].reshape(-1, 2), layer.transform), "inputs": None, "px": patch_px}
+                        blocks["patches"] = {"lxy": layer_points(layer, canvas, cut[0].reshape(-1, 2), whole), "inputs": None, "px": patch_px}
                 # without the whole canvas, the patched goals look only at the patches, if there are any
                 this_grid = on_grid if spec.whole_canvas or cut is None else [o for o in on_grid if o not in patched]
                 grid_picture = any(o.kind != "anchor" for o in this_grid)

@@ -106,7 +106,9 @@ any time.
   switch it off to train the plain layer. An effect training does not see exactly is marked: **≈**
   (surrogate: Threshold is trained through a smooth step) or **not trained** (left out); point at
   the mark for why. Effects that read neighbouring pixels make a layer on Scatter or Patches train
-  on the full grid while they are on, and the Train tab says so. `docs/effects.md` says how each
+  on the full grid while they are on, and the Train tab says so. Mirror and Twirl do not: training
+  asks the network straight at the places they read from (unless an effect that reads neighbours
+  comes before them). `docs/effects.md` says how each
   effect trained.
 - **Apply** bakes the colour settings and the switched-on effects into pixels and removes the
   effects, like Rasterize: it looks the same, but a CPPN becomes an image you can paint. Undo brings
