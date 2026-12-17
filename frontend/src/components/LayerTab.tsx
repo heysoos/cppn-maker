@@ -198,22 +198,9 @@ export function LayerTab({ layer }: { layer: Layer }) {
       <Section
         title="Mask"
         help="Chooses where this layer shows: an image, another layer as it looks (live), or this layer's own picture."
-        actions={
-          layer.mask ? (
-            <Button
-              onClick={() =>
-                sendCmd({ op: "set_mask", id: layer.id, mask: null })
-              }
-            >
-              Remove
-            </Button>
-          ) : (
-            <Button onClick={importMask} help="Use an image as this layer's mask.">+ Mask</Button>
-          )
-        }
       >
-        <div {...helpAttrs("Made from", "An image, or a layer's picture, kept live: a CPPN layer's mask follows its network.")}>
-          <Select label="Made from" value={source} options={sources} onChange={pickSource} />
+        <div {...helpAttrs("Source", "None, an image, or a layer's picture kept live: a CPPN layer's mask follows its network.")}>
+          <Select label="Source" value={source} options={sources} onChange={pickSource} />
         </div>
         {mask ? (
           <>

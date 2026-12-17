@@ -10,7 +10,7 @@ export function maskSource(layer: Layer): string {
 export function maskSources(layer: Layer, layers: Layer[]): { value: string; label: string }[] {
   const from = layer.mask?.layer;
   return [
-    { value: "", label: "Nothing" },
+    { value: "", label: "None" },
     { value: "image", label: maskSource(layer) === "image" ? "An image" : "An image…" },
     { value: layer.id, label: "This layer" },
     ...layers

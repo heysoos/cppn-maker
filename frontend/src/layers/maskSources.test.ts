@@ -8,7 +8,7 @@ const imageMask = { asset: "x", transform: { tx: 0, ty: 0, rotation: 0, scale: 1
 describe("mask sources", () => {
   it("offers nothing, an image, this layer, then the others top first", () => {
     const layers = [layer("a"), layer("b"), layer("c")];
-    expect(maskSources(layers[1], layers).map((o) => o.label)).toEqual(["Nothing", "An image…", "This layer", "Lc", "La"]);
+    expect(maskSources(layers[1], layers).map((o) => o.label)).toEqual(["None", "An image…", "This layer", "Lc", "La"]);
   });
 
   it("names a source layer that is gone, and reads what the mask is made from", () => {

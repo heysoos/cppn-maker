@@ -34,7 +34,7 @@ export function ImageInputRow({ layer, index, onChange, onChannels, onRemove }: 
       ) : (
         <img className="input-thumb image-input-thumb" src={`/api/assets/${input.asset}/thumb?size=64`} alt="" />
       )}
-      <span className="image-input-source" {...helpAttrs("Made from", "An image, or a layer's picture as it looks, kept live.")}>
+      <span className="image-input-source" {...helpAttrs("Source", "An image, or a layer's picture as it looks, kept live.")}>
         <Select value={input.layer || "image"} options={imageSourceOptions(layer.id, layers, input)} onChange={(v) => void pick(v)} />
       </span>
       <span {...helpAttrs("Read as", "How the network reads it. Changing it starts the network again.")}>
