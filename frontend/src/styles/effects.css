@@ -390,12 +390,19 @@
   color: var(--c-danger);
 }
 
+/* the same size as a step tile: a picture-sized box, then a name line */
 .fx-step.add {
-  justify-content: center;
-  width: 52px;
-  height: 70px;
-  border: 1px dashed var(--c-line);
   color: var(--c-ink-dim);
+}
+
+.fx-add-pic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 40px;
+  border: 1px dashed var(--c-line);
+  border-radius: var(--r-1);
 }
 
 .fx-step.add:hover {

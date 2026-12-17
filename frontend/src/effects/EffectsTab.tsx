@@ -93,6 +93,22 @@ export function duplicateCommand(layer: Layer, effectId: string): Command {
   return { op: "add_effect", id: layer.id, kind: effect.kind, at: at + 1, params: structuredClone(effect.params) };
 }
 
+/** The command that takes one step out of the chain. */
+export function removeCommand(layer: Pick<Layer, "id">, effectId: string): Command {
+  return { op: "remove_effect", id: layer.id, effect: effectId };
+}
+
+/** Whether a press landed outside the picker (false while there is no picker). */
+export function isOutside(picker: Node | null, target: EventTarget | null): boolean {
+  return !!picker && !picker.contains(target as Node);
+}
+
+/** The nearest ancestor that scrolls. */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight) return p;
+  return null;
+}
+
 /** How training treats the effect, when it is not exactly: the mark on its tile, and why. */
 export function trainingBadge(spec: EffectSpec): { label: string; help: string } | null {
   if (spec.training === "soft") return { label: "≈ surrogate", help: spec.training_note };
@@ -196,15 +212,36 @@ function ThroughSwitch({ layer }: { layer: Extract<Layer, { kind: "cppn" }> }) {
 function Picker({ layer, raw, onClose }: { layer: Layer; raw: RawPicture | null; onClose: () => void }) {
   const catalogue = useApp((s) => s.effectCatalogue);
   const sendCmd = useApp((s) => s.sendCmd);
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // A press outside closes the picker and nothing else: the click that follows is swallowed,
+    // so what is underneath (even the + Effect button) is not triggered, and the panel keeps its scroll.
+    const onDown = (e: PointerEvent) => {
+      if (!isOutside(box.current, e.target)) return;
+      e.preventDefault(); // no focus move, so no scroll-into-view
+      const swallow = (c: MouseEvent) => {
+        c.stopPropagation();
+        c.preventDefault();
+      };
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      window.setTimeout(() => window.removeEventListener("click", swallow, true), 400);
+      const scroller = scrollParent(box.current);
+      const top = scroller?.scrollTop;
+      onClose();
+      if (scroller && top !== undefined) requestAnimationFrame(() => (scroller.scrollTop = top));
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown, true);
+    };
   }, [onClose]);
   const groups = new Map<string, EffectSpec[]>();
   for (const spec of Object.values(catalogue)) groups.set(spec.group, [...(groups.get(spec.group) ?? []), spec]);
   return (
-    <div className="fx-picker" role="menu" aria-label="Effects">
+    <div ref={box} className="fx-picker" role="menu" aria-label="Effects">
       {[...groups].map(([group, specs]) => (
         <div key={group} className="fx-picker-group">
           <div className="kit-label">{group}</div>
@@ -308,7 +345,9 @@ function Chain({ layer, raw, sel, onAdd }: { layer: Layer; raw: RawPicture | nul
           </div>
         ) : c === cells - 1 ? (
           <button type="button" className="fx-step add" onClick={onAdd} {...helpAttrs("+ Effect", "Adds an effect after the last step.")}>
-            <Icon name="plus" />
+            <span className="fx-add-pic">
+              <Icon name="plus" />
+            </span>
             <span className="fx-name">Effect</span>
           </button>
         ) : (
@@ -371,6 +410,11 @@ function Step({ layer, raw, index, spec, selected, result, ghost, stepRef, onPic
       data-ghost={ghost || undefined}
       draggable
       onClick={onPick}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        sendCmd(removeCommand(layer, effect.id));
+      }}
       onKeyDown={(e) => stepKeyDown(e, onPick)}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = "move";
@@ -378,7 +422,7 @@ function Step({ layer, raw, index, spec, selected, result, ghost, stepRef, onPic
         onDragStart();
       }}
       onDragEnd={onDragEnd}
-      {...helpAttrs(label, `Step ${index + 1}. ${spec?.help ?? ""}`.trim(), "Click selects · drag to reorder")}
+      {...helpAttrs(label, `Step ${index + 1}. ${spec?.help ?? ""}`.trim(), "Click selects · right-click removes · drag to reorder")}
     >
       <span className="fx-no">{index + 1}</span>
       <Pic raw={raw} look={layer} upTo={upToStep(layer, index)} />
@@ -418,7 +462,7 @@ function Step({ layer, raw, index, spec, selected, result, ghost, stepRef, onPic
           className="del"
           onClick={(e) => {
             e.stopPropagation();
-            sendCmd({ op: "remove_effect", id: layer.id, effect: effect.id });
+            sendCmd(removeCommand(layer, effect.id));
           }}
           {...helpAttrs("Remove", "Takes this step out of the chain.")}
         >

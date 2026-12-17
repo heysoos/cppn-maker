@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Doc, Effect, EffectParam, EffectSpec, Layer, StateMessage } from "../protocol";
 import { applyLocal } from "../state/applyCmd";
 import { useApp } from "../state/store";
-import { chainRows, dropTo, duplicateCommand, paramIcon, pickerLook, stepKeyDown, tabLabel, trainingBadge, upToStep } from "./EffectsTab";
+import { chainRows, dropTo, duplicateCommand, removeCommand, isOutside, paramIcon, pickerLook, stepKeyDown, tabLabel, trainingBadge, upToStep } from "./EffectsTab";
 
 const fx = (id: string, enabled = true, params: Effect["params"] = { radius: 0.02 }): Effect => ({ id, kind: "blur", enabled, params });
 const layer = (effects: Effect[]): Layer => ({ id: "L", kind: "image", effects, effects_on: true }) as unknown as Layer;
@@ -143,5 +143,20 @@ describe("a setting's icon", () => {
     expect(paramIcon(p("size", "amount"))).toBe("radius");
     expect(paramIcon(p("centre", "point"))).toBe("centre");
     expect(paramIcon(p("amount", "amount"))).toBe("fx");
+  });
+});
+
+describe("removeCommand", () => {
+  it("removes one step by id", () => {
+    expect(removeCommand(layer([fx("a"), fx("b")]), "b")).toEqual({ op: "remove_effect", id: "L", effect: "b" });
+  });
+});
+
+describe("isOutside", () => {
+  const inside = { contains: (n: unknown) => n === "in" } as unknown as Node;
+  it("is true only for a target outside the picker", () => {
+    expect(isOutside(inside, "in" as unknown as EventTarget)).toBe(false);
+    expect(isOutside(inside, "out" as unknown as EventTarget)).toBe(true);
+    expect(isOutside(null, "out" as unknown as EventTarget)).toBe(false);
   });
 });
