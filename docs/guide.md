@@ -63,7 +63,10 @@ bar, the tools, dialogs) the same text shows as a tooltip.
   (First ω₀ starts at 15 in new layers) or **Filters (MFN)**, which multiplies a sine wave of the
   inputs into every layer: crisp interference that grows finer with depth (**Frequency** sets how
   fast). Fourier features show example waves. **Waves** picks how they are drawn: **Classic** (the original: mostly broad, a few very fine), or one set of waves with cos and sin of each, as in Tancik et al.: **Gauss** (every direction, around the scale), **Even** (spread evenly up to it), **Grid** (along each input: plaids) or **Octaves** (every direction, as many at each octave: natural texture). Outside Classic, **Feature scale** counts cycles across the canvas, and **First layer rate** (Train) sets how fast the waves themselves learn.
-- **Output** and **Latent**.
+- **Output** and **Latent**. The latent is a circle with one spoke per value (below 0 inside the
+  dashed ring): drag across the spokes to set the values the stroke crosses; right-click a dot resets
+  it. After a layer trains, the values it trained with show faintly, and the hooked arrow snaps back
+  to them.
 
 ## Train
 

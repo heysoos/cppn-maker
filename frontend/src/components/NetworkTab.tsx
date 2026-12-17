@@ -13,7 +13,9 @@ import { helpAttrs } from "../kit/help";
 import { Setting } from "../kit/Setting";
 import { NETWORK } from "../settings/network";
 import { Button, IconButton, LockButton, NumberField, Section } from "./controls";
-import { DiceIcon, TrashIcon } from "./icons";
+import { DiceIcon, SnapBackIcon, TrashIcon, ZeroIcon } from "./icons";
+import { Constellation } from "../kit/Constellation";
+import { useTrainedLatent } from "../latent/trained";
 import { InputsEditor, rollInputs } from "./InputsEditor";
 import { ImageInputRow } from "./ImageInputRow";
 import { inputColumns } from "../layers/imageInputs";
@@ -54,6 +56,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
     if (await mayRestart()) sendCmd({ op: "reseed", id, seed });
   };
 
+  const trainedZ = useTrainedLatent(id);
   const setZ = (index: number, value: number, gesture: string) => {
     const z = layer.z.slice();
     z[index] = value;
@@ -232,17 +235,26 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         title="Latent"
         actions={
           <div className="row">
-            <Button onClick={() => sendCmd({ op: "set_z", id, z: randomLatent(layer.z.length) })} help="A new random latent vector.">
-              <DiceIcon /> Randomise
-            </Button>
-            <Button onClick={() => sendCmd({ op: "set_z", id, z: layer.z.map(() => 0) })} help="Set every latent value to zero.">
-              Zero
-            </Button>
+            {trainedZ && trainedZ.length === layer.z.length && (
+              <IconButton title="Back to the trained values" help="The latent values this layer last trained with." disabled={trainedZ.every((v, i) => v === layer.z[i])} onClick={() => sendCmd({ op: "set_z", id, z: trainedZ })}>
+                <SnapBackIcon />
+              </IconButton>
+            )}
+            <IconButton title="Randomise" help="A new random latent vector." onClick={() => sendCmd({ op: "set_z", id, z: randomLatent(layer.z.length) })}>
+              <DiceIcon />
+            </IconButton>
+            <IconButton title="Zero" help="Set every latent value to zero." onClick={() => sendCmd({ op: "set_z", id, z: layer.z.map(() => 0) })}>
+              <ZeroIcon />
+            </IconButton>
             <LockButton lockKey={`${id}/latent`} what="The latent" />
           </div>
         }
       >
-        <Bars values={layer.z} min={NETWORK.latent.min} max={NETWORK.latent.max} resetTo={NETWORK.latent.default} label="Latent" help="Each bar is one latent value. Changing them morphs the picture without changing its character." link="z" onChange={setZ} />
+        {layer.z.length >= 3 ? (
+          <Constellation values={layer.z} min={NETWORK.latent.min} max={NETWORK.latent.max} resetTo={NETWORK.latent.default} trained={trainedZ} link="z" onChange={(z, g) => sendCmd({ op: "set_z", id, z }, g)} />
+        ) : (
+          <Bars values={layer.z} min={NETWORK.latent.min} max={NETWORK.latent.max} resetTo={NETWORK.latent.default} label="Latent" help="Each bar is one latent value. Changing them morphs the picture without changing its character." link="z" onChange={setZ} />
+        )}
         <Setting spec={NETWORK.z_dim} value={net.z_dim} onChange={(v) => void restart({ z_dim: Math.max(1, Math.round(v)) })} />
       </Section>
 
