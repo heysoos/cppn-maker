@@ -12,7 +12,7 @@ import { isSoloing, toggleSolo } from "../solo";
 import { newGestureId, paints, useApp } from "../state/store";
 import { Icon } from "../effects/icons";
 import { hasPixels } from "../layers/kinds";
-import { rasterize } from "../actions";
+import { applyMask, rasterize } from "../actions";
 import { liveRun, trainingMark } from "../training";
 import { IconButton, pretty, Segmented, Select } from "./controls";
 import { BrushIcon, CopyIcon, EyeIcon, GoToIcon, ImageIcon, StopIcon, PlusIcon, TargetIcon, TrashIcon } from "./icons";
@@ -160,7 +160,7 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
     >
       {item(layer.mask ? "Paint mask" : "+ Mask", paintMask)}
       {layer.mask && item(maskView === layer.id ? "Hide mask" : "Show mask", () => setMaskView(maskView === layer.id ? null : layer.id))}
-      {layer.mask && item("Apply mask", () => sendCmd({ op: "apply_mask", id: layer.id }))}
+      {layer.mask && item("Apply mask", () => applyMask(layer.id))}
       {layer.mask && item("Delete mask", () => sendCmd({ op: "set_mask", id: layer.id, mask: null }))}
       {item("Delete layer", () => sendCmd({ op: "remove_layer", id: layer.id }))}
       {item(layer.clip ? "Release" : "Clip", () => sendCmd({ op: "set_layer", id: layer.id, props: { clip: !layer.clip } }), index === 0 && !layer.clip)}

@@ -92,6 +92,15 @@ export function rasterize(id: string): void {
   state.sendCmd({ op: "rasterize_layer", id });
 }
 
+/** Bake a layer's mask into its pixels. A live layer is rasterized first, which takes a while. */
+export function applyMask(id: string): void {
+  const state = useApp.getState();
+  const layer = state.doc?.layers.find((l) => l.id === id);
+  if (!layer) return;
+  state.notify(`Applying the mask of ${layer.name}…`, "info");
+  state.sendCmd({ op: "apply_mask", id });
+}
+
 export function deleteSelected(): void {
   const state = useApp.getState();
   const step = newGestureId();

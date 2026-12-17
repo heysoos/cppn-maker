@@ -1,4 +1,5 @@
 // Properties every layer has: where it sits, how its colours are adjusted, and its mask.
+import { applyMask } from "../actions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { chooseImage, onFrame, send } from "../net/socket";
 import type {
@@ -251,7 +252,7 @@ export function LayerTab({ layer }: { layer: Layer }) {
               </>
             )}
             <Button
-              onClick={() => sendCmd({ op: "apply_mask", id: layer.id })}
+              onClick={() => applyMask(layer.id)}
               help="Bakes the mask into the layer's pixels and removes it. It looks the same; a CPPN layer becomes an image you can paint."
             >
               Apply mask
