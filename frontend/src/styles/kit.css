@@ -1301,3 +1301,59 @@ path.net-wire {
 .goal-chart-strip i {
   flex: 1;
 }
+
+/* ------------------------------------------------------------ latent constellation */
+.constellation {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.constellation svg {
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.constellation-rim {
+  fill: var(--c-field);
+  stroke: var(--c-line);
+}
+
+.constellation-zero {
+  fill: none;
+  stroke: var(--c-ink-faint);
+  stroke-dasharray: 3 3;
+}
+
+.constellation-spoke {
+  stroke: var(--c-line-soft);
+}
+
+.constellation-spoke[data-hover] {
+  stroke: var(--c-ink-dim);
+}
+
+.constellation-trained polygon,
+.constellation-trained circle {
+  fill: none;
+  stroke: var(--c-ink-faint);
+  stroke-dasharray: 2 2;
+}
+
+.constellation-shape {
+  fill: var(--c-accent-soft);
+  stroke: var(--c-accent);
+  stroke-width: 1.2;
+}
+
+.constellation-dot {
+  fill: var(--c-accent);
+}
+
+.constellation-read {
+  min-height: 14px;
+  color: var(--c-ink-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}

@@ -74,6 +74,20 @@ export const RedoIcon = () => (
     <path d="M10.500 3l3 3-3 3M13.500 6h-7a4 4 0 0 0 0 8h3" />
   </Icon>
 );
+/** Every value to zero: a dot at the centre of a ring. */
+export const ZeroIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="5.500" />
+    <circle cx="8" cy="8" r="1" />
+  </Icon>
+);
+/** Back to the values it trained with: a hooked arrow onto a dashed ring. */
+export const SnapBackIcon = () => (
+  <Icon>
+    <circle cx="10" cy="9.500" r="3.500" strokeDasharray="1.600 1.400" />
+    <path d="M4.500 3 2 5.500 4.500 8M2 5.500h5a3 3 0 0 1 3 3" />
+  </Icon>
+);
 export const DiceIcon = () => (
   <Icon>
     <rect x="2.500" y="2.500" width="11" height="11" rx="2" />
