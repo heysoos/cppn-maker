@@ -331,6 +331,7 @@ export type Command =
   | { op: "duplicate_layer"; id: string }
   | { op: "rasterize_layer"; id: string }
   | { op: "apply_effects"; id: string }
+  | { op: "apply_mask"; id: string }
   | { op: "paste_layers"; above?: string | null }
   | { op: "move_layer"; id: string; index: number }
   | { op: "add_effect"; id: string; kind: string; at?: number; params?: Effect["params"] }

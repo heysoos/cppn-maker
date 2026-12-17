@@ -96,6 +96,28 @@ export function LayerTab({ layer }: { layer: Layer }) {
 
   return (
     <>
+      <div className="layer-name-field-wrap" {...helpAttrs("Name", "The layer's name. Press Enter to keep it.")}>
+        <input
+          key={`${layer.id}:${layer.name}`}
+          className="text layer-name-field"
+          aria-label="Layer name"
+          defaultValue={layer.name}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") {
+              (e.target as HTMLInputElement).value = layer.name;
+              (e.target as HTMLInputElement).blur();
+            }
+            e.stopPropagation();
+          }}
+          onBlur={(e) => {
+            const name = e.target.value.trim();
+            if (name && name !== layer.name) set({ name });
+            else e.target.value = layer.name;
+          }}
+        />
+      </div>
+
       <Section
         title="Position"
         actions={
@@ -228,6 +250,12 @@ export function LayerTab({ layer }: { layer: Layer }) {
                 <Button onClick={importMask}>Replace image</Button>
               </>
             )}
+            <Button
+              onClick={() => sendCmd({ op: "apply_mask", id: layer.id })}
+              help="Bakes the mask into the layer's pixels and removes it. It looks the same; a CPPN layer becomes an image you can paint."
+            >
+              Apply mask
+            </Button>
           </>
         ) : null}
       </Section>

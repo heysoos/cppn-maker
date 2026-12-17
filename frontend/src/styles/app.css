@@ -492,6 +492,10 @@ kbd {
   padding: 0 2px;
 }
 
+.layer-name-field-wrap {
+  padding: var(--s-2) var(--s-3) 0;
+}
+
 input[type="range"] {
   appearance: none;
   -webkit-appearance: none;
