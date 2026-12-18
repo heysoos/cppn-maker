@@ -36,6 +36,9 @@ _OUT_CHANNELS = {"rgb": 3, "hsv": 3, "mono": 1, "rgba": 4}
 # one cycle to s (multi-scale, like natural textures).
 FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")
 SPAN = 4.0  # the coordinates' span at the default reach (-2..2): the scale counts cycles across it
+INITS = ("classic", "normal", "orthogonal", "student_t", "sparse")  # NetworkSpec.init
+READOUT_GAIN = 2.0  # the readout's spread, times init_weight / sqrt(fan-in): colours well into the sigmoid's curve
+T_CLAMP = 8.0  # Student-t draws are cut off at this many spreads, so one weight cannot swamp a picture
 WAVES_GAIN = 2.5  # inp's bound times sqrt(fourier_dim): first-layer sums of about unit size
 
 
@@ -109,7 +112,14 @@ def shape_signature(spec: NetworkSpec) -> tuple:
         spec.z_dim,
         out_channels(spec),
         spec.seed,
+        *_init_signature(spec),
     )
+
+
+def _init_signature(spec: NetworkSpec) -> tuple:
+    if spec.init == "classic":
+        return ()  # as before the setting existed
+    return (spec.init, spec.init_weight, spec.init_bias, spec.init_nu, spec.init_k)
 
 
 class CPPNNet(nn.Module):
@@ -281,13 +291,53 @@ def _init(net: CPPNNet, spec: NetworkSpec) -> None:
         _normal(net.freq, s, g)
         _normal(net.phase, 1.0, g)
         _uniform(net.inp.weight, 1.0 / math.sqrt(net.inp.in_features), g)
-    else:
+    elif spec.init == "classic":
         _uniform(net.inp.weight, 1.0, g)  # each coordinate had its own Linear(1, w0) in the notebooks
+    if spec.init != "classic":
+        _init_scheme(net, spec, g)
+        return
     _uniform(net.zin.weight, 1.0 / math.sqrt(spec.z_dim), g)
     for lin in net.hidden:
         _normal(lin.weight, 1.0, g)
         _uniform(lin.bias, 1.0 / math.sqrt(lin.in_features), g)
     _normal(net.readout.weight, 1.0, g)
+
+
+def _init_scheme(net: CPPNNet, spec: NetworkSpec, g: torch.Generator) -> None:
+    """A tanh network's weights by spec.init: each spread init_weight / sqrt(fan-in), the first
+    layer's inputs and latent as one matrix; hidden biases normal with spread init_bias."""
+    n_in = net.inp.in_features
+    first = _matrix(net.inp.out_features, n_in + spec.z_dim, spec, g)
+    net.inp.weight.copy_(first[:, :n_in])
+    net.zin.weight.copy_(first[:, n_in:])
+    for lin in net.hidden:
+        lin.weight.copy_(_matrix(lin.out_features, lin.in_features, spec, g))
+        _normal(lin.bias, spec.init_bias, g)
+    net.readout.weight.copy_(_matrix(net.readout.out_features, net.readout.in_features, spec, g) * READOUT_GAIN)
+
+
+def _matrix(rows: int, cols: int, spec: NetworkSpec, g: torch.Generator) -> torch.Tensor:
+    std = spec.init_weight / math.sqrt(cols)
+    if spec.init == "orthogonal":
+        a = torch.randn(max(rows, cols), min(rows, cols), generator=g)
+        q, r = torch.linalg.qr(a)
+        q = q * torch.sign(torch.diagonal(r))  # a uniform draw over orthogonal matrices
+        q = q if rows >= cols else q.T
+        # unit rows (or columns): times sqrt(rows / cols) when tall, so each neuron's sum is as big as a normal draw's
+        return q * spec.init_weight * math.sqrt(max(rows, cols) / cols)
+    if spec.init == "student_t":
+        import numpy as np
+
+        rng = np.random.default_rng(int(torch.randint(0, 2**62, (1,), generator=g)))
+        t = torch.from_numpy(rng.standard_t(spec.init_nu, size=(rows, cols))).float()
+        return t.clamp(-T_CLAMP, T_CLAMP) * std
+    w = torch.randn(rows, cols, generator=g) * std
+    if spec.init == "sparse":
+        k = min(spec.init_k, cols)
+        keep = torch.zeros(rows, cols)
+        keep.scatter_(1, torch.rand(rows, cols, generator=g).argsort(dim=1)[:, :k], 1.0)
+        w = w * keep * math.sqrt(cols / k)  # as much input in all as a dense row
+    return w
 
 
 @torch.no_grad()
