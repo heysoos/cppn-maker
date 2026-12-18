@@ -40,3 +40,18 @@ def test_release_refuses_without_a_built_ui(tmp_path):
         assert "npm run build" in str(e)
     else:
         raise AssertionError("expected it to stop")
+
+
+def test_release_notes_are_this_versions_changelog_section(tmp_path):
+    (tmp_path / "CHANGELOG.md").write_text("# Changes\n\n## 0.3.0\n\nNew.\n\n## 0.2.0\n\nOld.\n", encoding="utf-8")
+    assert _release().release_notes(tmp_path, "0.3.0") == "New."
+    assert _release().release_notes(tmp_path, "0.2.0") == "Old."
+
+
+def test_release_refuses_a_tag_that_is_not_the_version():
+    import pytest
+
+    release = _release()
+    release.check_tag(ROOT, f"v{cppn_maker.__version__}")
+    with pytest.raises(SystemExit):
+        release.check_tag(ROOT, "v9.9.9")

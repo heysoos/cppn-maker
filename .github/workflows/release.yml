@@ -16,6 +16,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check the tag is the version
+        run: python3 scripts/make_release.py --check-tag "$TAG"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -28,5 +30,6 @@ jobs:
         run: python3 scripts/make_release.py
       - name: Attach it to the release
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "CPPN Maker ${TAG#v}" --generate-notes
+          python3 scripts/make_release.py --notes > notes.md
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --prerelease --title "CPPN Maker ${TAG#v}" --notes-file notes.md
           gh release upload "$TAG" dist/*.zip --clobber

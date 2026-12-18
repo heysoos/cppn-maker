@@ -27,10 +27,13 @@ frontend/src/
   gl/               WebGL compositor and shaders
   state/store.ts    app state; protocol.ts holds the types shared with the engine
   effects/          the Effects tab, the effect catalogue, the offscreen GL runner
+  weights/          reading the weights for the Weights section and drawer
+  palette/          the palette window and palette maths
   render/           what to ask the engine to draw; strokes waiting for the engine
   styles/, themes/  CSS; colours live only in themes/
 tests/              pytest, one file per engine area
 docs/               guide.md (using the app), mcp.md (MCP tools and every command),
+                    effects.md (each effect), releasing.md (the release checklist),
                     superpowers/ (the original design spec and plans)
 ```
 
@@ -58,10 +61,9 @@ cd frontend; npm run build                         type-check and build the UI i
 - Work on branch `app`. The remote is the public repo github.com/heysoos/cppn-maker: push only
   when the user asks (`app` to both `origin/app` and `origin/main`). Commit as the noreply
   address set in the local git config, never a personal email.
-- Releases: bump `__version__` in `src/cppn_maker/__init__.py`, `frontend/package.json` and the
-  README's download links (a test checks all three), tag
-  `vX.Y.Z`, push the tag. `.github/workflows/release.yml` builds the UI and attaches the install
-  zip (`scripts/make_release.py`). Dependencies live in `pyproject.toml`; run `uv lock` after changing them.
+- Releases: follow `docs/releasing.md` (version in four files, `CHANGELOG.md`, docs, tag), and
+  update it when a release teaches something new. Dependencies live in `pyproject.toml`; run
+  `uv lock` after changing them.
 - Never commit or modify `target_images/` or `saves/` (the user's own files).
 - The user runs the native app; it only picks up changes after a UI rebuild and a restart.
 - Write a failing test before a fix or feature. Keep the UI plain: visual controls over text

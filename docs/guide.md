@@ -63,11 +63,30 @@ bar, the tools, dialogs) the same text shows as a tooltip.
   (First ω₀ starts at 15 in new layers) or **Filters (MFN)**, which multiplies a sine wave of the
   inputs into every layer: crisp interference that grows finer with depth (**Frequency** sets how
   fast). Fourier features show example waves. **Waves** picks how they are drawn: **Classic** (the original: mostly broad, a few very fine), or one set of waves with cos and sin of each, as in Tancik et al.: **Gauss** (every direction, around the scale), **Even** (spread evenly up to it), **Grid** (along each input: plaids) or **Octaves** (every direction, as many at each octave: natural texture). Outside Classic, **Feature scale** counts cycles across the canvas, and **First layer rate** (Train) sets how fast the waves themselves learn.
-- **Output** is the colour model (RGB, HSV, OKLab, or Gradient) plus an **Alpha** switch that adds transparency to any of them. HSV's hue wraps all the way round the wheel. OKLab gives even-looking, vivid colours; what falls outside what a screen shows is brought in without turning its hue. A Gradient can **Loop** (the value wraps and the last colour blends back to the first) and mix its colours in RGB or OKLab. Projects with an RGBA output open as RGB with Alpha on, and look the same.
+- **Output** is the colour model, as tiles (RGB, HSV, OKLab, **Palette**), plus an **Alpha** switch that adds transparency to any of them. HSV's hue wraps all the way round the wheel. OKLab gives even-looking, vivid colours; what falls outside what a screen shows is brought in without turning its hue. **Palette** reads one output through a strip of colours; click the strip for the palette window: presets, a harmony wheel, cosine waves, colours picked from a picture, and the stops themselves. **Loop** wraps the value so the last colour blends back to the first; **Mix** blends in RGB or OKLab. The window edits live and is one undo step; Close puts it back. Projects with an RGBA output open as RGB with Alpha on, and look the same.
 - **Latent**: a circle with one spoke per value (below 0 inside the
   dashed ring): drag across the spokes to set the values the stroke crosses; right-click a dot resets
   it. After a layer trains, the values it trained with show faintly, and the hooked arrow snaps back
   to them.
+
+## Weights
+
+- **Weights** (Network tab, tanh networks) picks how the starting weights are drawn: **Classic**
+  (the original look; old seeds stay the same), **Normal**, **Orthogonal**, **Student-t**,
+  **Sparse**, **Xavier** and **Kaiming**, each tile a picture of this layer drawn that way. The pad
+  sets the weight and bias spread (σw, σb); the preview follows it as you drag.
+- The chip in the section's header says where the weights stand (Seed, Preset, Trained, Edited,
+  Training); the icons beside it put them back to the seed, the preset or where training stopped.
+- **Show weights** opens a drawer under the canvas with the whole network: **Weights** (orange above
+  zero, blue below), **Δ Change** (how far each has moved) and **∇ Gradients** (how hard training
+  pushes each). Drag a neuron to scale its weights (below zero flips them); click it to edit its
+  weights one by one; right-click restores.
+- **Learning rates**: in ∇ Gradients, scroll on a column, a neuron, or one of a picked neuron's
+  links to set its rate relative to the layer's. Alt-click freezes it, right-click resets it. Pink
+  is faster, violet slower, pale blue frozen. The Train tab's Learning section has **Rates by
+  layer** (opens this view), **Reset rates** and an **N custom** marker. Changes apply to a running
+  training at once.
+- While the drawer is open, training records gradients (a few percent slower).
 
 ## Train
 

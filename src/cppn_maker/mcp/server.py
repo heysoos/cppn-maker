@@ -7,6 +7,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .. import __version__
 from .studio import TOOLS, Studio, StudioError
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -32,7 +33,7 @@ class Server:
             result = {
                 "protocolVersion": asked if isinstance(asked, str) else PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "cppn-maker", "version": "0.1.0"},
+                "serverInfo": {"name": "cppn-maker", "version": __version__},
                 "instructions": INSTRUCTIONS,
             }
         elif method == "ping":

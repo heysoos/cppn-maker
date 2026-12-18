@@ -3,6 +3,8 @@ installing needs no Node.js.
 
     cd frontend; npm ci; npm run build; cd ..
     python scripts/make_release.py            -> dist/cppn-maker-<version>.zip
+    python scripts/make_release.py --check-tag v0.2.0   fails unless the tag is this version
+    python scripts/make_release.py --notes    -> this version's CHANGELOG.md section
 """
 
 from __future__ import annotations
@@ -19,6 +21,20 @@ STATIC = Path("src/cppn_maker/app/static")
 def _version(root: Path) -> str:
     text = (root / "src" / "cppn_maker" / "__init__.py").read_text(encoding="utf-8")
     return re.search(r'__version__ = "([^"]+)"', text).group(1)
+
+
+def check_tag(root: Path, tag: str) -> None:
+    if tag != f"v{_version(root)}":
+        raise SystemExit(f"tag {tag} is not v{_version(root)}: bump the version (docs/releasing.md) before tagging")
+
+
+def release_notes(root: Path, version: str) -> str:
+    """The text under `## <version>` in CHANGELOG.md, up to the next `## ` heading."""
+    text = (Path(root) / "CHANGELOG.md").read_text(encoding="utf-8")
+    match = re.search(rf"^## {re.escape(version)}\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+    if not match:
+        raise SystemExit(f"CHANGELOG.md has no section for {version}")
+    return match.group(1).strip()
 
 
 def make_release(root: Path, static: Path, out_dir: Path) -> Path:
@@ -41,4 +57,9 @@ def make_release(root: Path, static: Path, out_dir: Path) -> Path:
 
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
-    print(make_release(root, root / STATIC, root / "dist"))
+    if sys.argv[1:2] == ["--check-tag"]:
+        check_tag(root, sys.argv[2])
+    elif sys.argv[1:] == ["--notes"]:
+        print(release_notes(root, _version(root)))
+    else:
+        print(make_release(root, root / STATIC, root / "dist"))
