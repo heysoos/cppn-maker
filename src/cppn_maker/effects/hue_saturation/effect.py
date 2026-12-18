@@ -13,12 +13,13 @@ SPEC = EffectSpec(
     group="Colour",
     help="Turns every colour around the wheel and makes colours more vivid or greyer.",
     params=(
-        Param("hue", "amount", "Hue", "Turns every colour around the wheel, in degrees: 120 makes red green.", 0.0, -180.0, 180.0),
-        Param("saturation", "amount", "Saturation", "Grey at −1, unchanged at 0, twice as vivid at 1.", 0.5, -1.0, 1.0),
+        Param("hue", "amount", "Hue", "Turns every colour around the wheel, in degrees: 120 makes red green.", 0.0, -180.0, 180.0, icon="angle"),
+        Param("saturation", "amount", "Saturation", "Grey at −1, unchanged at 0, twice as vivid at 1.", 0.0, -1.0, 1.0),
     ),
     training="exact",
     local=True,
     picture="split",
+    preview={"hue": 120.0, "saturation": 0.5},
 )
 
 REACH = 0

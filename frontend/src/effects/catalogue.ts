@@ -2,10 +2,10 @@
 import type { EffectParam, EffectSpec } from "../protocol";
 import { amount, choice, flag, type AmountSpec, type SettingSpec } from "../settings/spec";
 
-/** How a number reads: a size as a percentage of the canvas's short side, an angle in degrees. */
+/** How a number reads: a size as a percentage of the canvas's short side, an angle or a turn in degrees. */
 function shownAs(p: EffectParam): Partial<AmountSpec> {
   if (p.unit === "size") return { displayScale: 100, suffix: "%", digits: 2 };
-  if (p.unit === "angle") return { displayScale: 180 / Math.PI, suffix: "°", digits: 0 };
+  if (p.unit === "angle" || p.unit === "turn") return { displayScale: 180 / Math.PI, suffix: "°", digits: 0 };
   return {};
 }
 

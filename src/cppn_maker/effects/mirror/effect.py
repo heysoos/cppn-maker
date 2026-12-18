@@ -34,11 +34,13 @@ SPEC = EffectSpec(
             1,
             12,
             step=1,
+            icon="wedges",
         ),
     ),
     training="exact",
     local=False,
     picture="handle",
+    preview={"segments": 3},
 )
 
 REACH = "inf"

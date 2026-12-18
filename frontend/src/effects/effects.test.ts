@@ -36,6 +36,9 @@ describe("settingsFor", () => {
     const turn = settingsFor({ ...blur, params: [{ ...blur.params[0], name: "angle", label: "Angle", min: -Math.PI, max: Math.PI, default: 0, unit: "angle" }] })[0];
     expect(turn).toMatchObject({ suffix: "°", digits: 0 });
     expect((turn as { displayScale: number }).displayScale).toBeCloseTo(180 / Math.PI, 9);
+    const twist = settingsFor({ ...blur, params: [{ ...blur.params[0], name: "angle", label: "Angle", min: -12.566, max: 12.566, default: 3.1416, unit: "turn" }] })[0];
+    expect(twist).toMatchObject({ suffix: "°", digits: 0 });
+    expect((twist as { displayScale: number }).displayScale).toBeCloseTo(180 / Math.PI, 9);
     const plain = settingsFor({ ...blur, params: [{ ...blur.params[0], unit: null }] })[0];
     expect(plain).not.toHaveProperty("suffix");
   });

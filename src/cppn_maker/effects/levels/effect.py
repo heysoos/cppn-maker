@@ -12,13 +12,14 @@ SPEC = EffectSpec(
     group="Colour",
     help="Sets the black point, the white point and the midtones, to stretch or squeeze the tones.",
     params=(
-        Param("black", "amount", "Black point", "The level that becomes black. Raise it to crush the shadows.", 0.08, 0.0, 1.0),
-        Param("white", "amount", "White point", "The level that becomes white. Lower it to blow out the highlights.", 0.92, 0.0, 1.0),
-        Param("midtones", "amount", "Midtones", "Brightens the middle tones above 1 and darkens them below 1.", 1.3, 0.2, 4.0),
+        Param("black", "amount", "Black point", "The level that becomes black. Raise it to crush the shadows.", 0.0, 0.0, 1.0),
+        Param("white", "amount", "White point", "The level that becomes white. Lower it to blow out the highlights.", 1.0, 0.0, 1.0),
+        Param("midtones", "amount", "Midtones", "Brightens the middle tones above 1 and darkens them below 1.", 1.0, 0.2, 4.0),
     ),
     training="exact",
     local=True,
     picture="split",
+    preview={"black": 0.15, "white": 0.85, "midtones": 1.6},
 )
 
 REACH = 0

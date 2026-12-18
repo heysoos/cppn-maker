@@ -18,18 +18,19 @@ SPEC = EffectSpec(
             "radius",
             "amount",
             "Radius",
-            "How far the light spreads, as a share of the canvas's short side.",
+            "How far the light spreads.",
             0.03,
             0.0,
             0.1,
             unit="size",
         ),
-        Param("threshold", "amount", "Threshold", "How bright a part must be to glow. 0 lets everything glow, 1 nothing.", 0.5, 0.0, 1.0),
+        Param("threshold", "amount", "Threshold", "How bright a part must be to glow. 0 lets everything glow, 1 nothing.", 0.5, 0.0, 1.0, icon="threshold"),
         Param("strength", "amount", "Strength", "How strong the light is. 0 turns the glow off.", 1.0, 0.0, 4.0),
     ),
     training="exact",
     local=False,
     picture="split",
+    preview={"radius": 0.06, "threshold": 0.25, "strength": 2.0},
 )
 
 REACH = {"param": "radius", "factor": 3}

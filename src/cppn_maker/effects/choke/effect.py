@@ -19,7 +19,7 @@ SPEC = EffectSpec(
             "amount",
             "amount",
             "Amount",
-            "How far the edge moves, as a share of the canvas's short side. Negative chokes, positive spreads.",
+            "How far the edge moves. Negative chokes, positive spreads.",
             -0.005,
             -0.05,
             0.05,
@@ -29,7 +29,7 @@ SPEC = EffectSpec(
             "smooth",
             "amount",
             "Smooth",
-            "How much the edge is rounded, as a share of the canvas's short side.",
+            "How much the edge is rounded.",
             0.004,
             0.001,
             0.05,
@@ -39,6 +39,7 @@ SPEC = EffectSpec(
     training="exact",
     local=False,
     picture="split",
+    preview={"amount": -0.03, "smooth": 0.01},
 )
 
 REACH = {"param": "smooth", "factor": 3, "plus": "amount"}

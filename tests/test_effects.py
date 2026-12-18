@@ -72,6 +72,8 @@ def test_spec_complete(kind):
 @pytest.mark.parametrize("kind", KINDS)
 def test_defaults_change_something(kind):
     mod = registry.effects()[kind]
+    if kind in ("brightness_contrast", "colour_balance", "levels", "hue_saturation", "tone_curve"):
+        pytest.skip("an adjustment: no change until a setting moves (test_effect_defaults)")
     x = ref_image()
     base = space_for()
     # the 64x48 test picture is far smaller than a real canvas: scale sizes up so sharpen's small default radius still shows

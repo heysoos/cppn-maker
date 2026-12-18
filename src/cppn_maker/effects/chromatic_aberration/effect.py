@@ -14,12 +14,12 @@ SPEC = EffectSpec(
     group="Stylise",
     help="Pushes the red and blue channels apart along a direction, leaving colour fringes at every edge.",
     params=(
-        Param("shift", "amount", "Shift", "How far red and blue drift from green. A share of the canvas's short side.", 0.006, 0.0, 0.05, unit="size"),
+        Param("shift", "amount", "Shift", "How far red and blue drift from green.", 0.006, 0.0, 0.05, unit="size", icon="shift"),
         Param(
             "angle",
             "amount",
             "Angle",
-            "The direction they drift apart in, in radians; 6.28 is one full turn.",
+            "The direction they drift apart in.",
             0.0,
             0.0,
             2 * math.pi,
@@ -29,6 +29,7 @@ SPEC = EffectSpec(
     training="exact",
     local=False,
     picture="split",
+    preview={"shift": 0.03},
 )
 
 REACH = {"param": "shift", "factor": 1}
