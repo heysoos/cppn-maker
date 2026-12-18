@@ -56,10 +56,11 @@ select {
 .app {
   display: grid;
   grid-template-columns: var(--toolbar-width) minmax(0, 1fr) var(--panel-width);
-  grid-template-rows: 38px minmax(0, 1fr) var(--help-height) 24px;
+  grid-template-rows: 38px minmax(0, 1fr) auto var(--help-height) 24px;
   grid-template-areas:
     "top top top"
     "tools stage side"
+    "drawer drawer side"
     "help help side"
     "status status status";
   height: 100%;

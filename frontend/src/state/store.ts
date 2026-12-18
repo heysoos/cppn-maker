@@ -107,6 +107,9 @@ export type AppState = {
   /** The tab the properties panel shows for a CPPN layer. */
   panelTab: PanelTab;
   setPanelTab: (tab: PanelTab) => void;
+  /** The weights drawer under the canvas is open (for the selected CPPN layer). */
+  weightsOpen: boolean;
+  setWeightsOpen: (open: boolean) => void;
   /** The effect whose settings the Effects tab shows, per layer. */
   selectedEffect: Record<string, string>;
   selectEffect: (layerId: string, effectId: string) => void;
@@ -320,6 +323,8 @@ export const useApp = create<AppState>()((set, get) => ({
   maskView: null,
   panelTab: "network",
   setPanelTab: (panelTab) => set({ panelTab }),
+  weightsOpen: false,
+  setWeightsOpen: (weightsOpen) => set({ weightsOpen }),
   selectedEffect: {},
   selectEffect: (layerId, effectId) => set((state) => ({ selectedEffect: { ...state.selectedEffect, [layerId]: effectId } })),
   showTraining: () =>

@@ -1,0 +1,71 @@
+// A network's weights as the engine sends them (GET /api/layers/{id}/weights, see net/weights.py):
+// a chain of matrices, each row one neuron's incoming weights. The drawer draws them as columns of
+// neurons: the inputs first, then one column per layer.
+
+export type WeightLayer = { rows: number; cols: number; w: Float32Array; b: Float32Array | null };
+export type WeightsView = { layers: WeightLayer[]; inputs: string[]; outputs: string[]; version: number; original: boolean };
+type Raw = { layers: { rows: number; cols: number; w: string; b: string | null }[]; inputs: string[]; outputs: string[]; version: number; original: boolean };
+
+const floats = (b64: string) => {
+  const s = atob(b64);
+  const bytes = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) bytes[i] = s.charCodeAt(i);
+  return new Float32Array(bytes.buffer);
+};
+
+export function decode(raw: Raw): WeightsView {
+  return { ...raw, layers: raw.layers.map((l) => ({ rows: l.rows, cols: l.cols, w: floats(l.w), b: l.b === null ? null : floats(l.b) })) };
+}
+
+export const weight = (l: WeightLayer, neuron: number, input: number) => l.w[neuron * l.cols + input];
+
+/** Neurons in each column: the inputs, then each layer's. */
+export const columnSizes = (view: WeightsView) => [view.layers[0]?.cols ?? 0, ...view.layers.map((l) => l.rows)];
+
+export function neuronLabel(view: WeightsView, column: number, index: number): string {
+  if (column === 0) return view.inputs[index] ?? `in${index + 1}`;
+  if (column === view.layers.length) return view.outputs[index] ?? `out${index + 1}`;
+  return `n${index + 1}`;
+}
+
+/** The `n` inputs of a neuron with the largest weights by size, largest first. */
+export function topInputs(l: WeightLayer, neuron: number, n: number): number[] {
+  const row = Array.from({ length: l.cols }, (_, k) => k);
+  row.sort((a, b) => Math.abs(weight(l, neuron, b)) - Math.abs(weight(l, neuron, a)));
+  return row.slice(0, n);
+}
+
+/** Half the range of a neuron's bars: a whole number a little past its largest value, at least 1. */
+export function barRange(values: ArrayLike<number>): number {
+  let most = 0;
+  for (let i = 0; i < values.length; i++) most = Math.max(most, Math.abs(values[i]));
+  return Math.max(1, Math.ceil(most * 1.25));
+}
+
+export type Column = { x: number; ys: number[]; step: number };
+
+/** Columns spread across the width; each column's neurons centred, at most 14 px apart. */
+export function layout(sizes: number[], width: number, height: number, pad: number): Column[] {
+  const n = sizes.length;
+  return sizes.map((size, c) => {
+    const x = n === 1 ? width / 2 : pad + ((width - 2 * pad) * c) / (n - 1);
+    const step = Math.min(14, (height - 2 * pad) / Math.max(1, size - 1));
+    const top = height / 2 - (step * (size - 1)) / 2;
+    return { x, ys: Array.from({ length: size }, (_, i) => top + i * step), step };
+  });
+}
+
+/** The neuron under the point, if one is close. */
+export function hit(cols: Column[], x: number, y: number): { column: number; index: number } | null {
+  let best: { column: number; index: number } | null = null;
+  let bestD = Infinity;
+  cols.forEach((col, column) => {
+    if (Math.abs(col.x - x) > 10 || !col.ys.length) return;
+    const top = col.ys[0];
+    const index = col.step > 0 ? Math.round((y - top) / col.step) : 0;
+    if (index < 0 || index >= col.ys.length) return;
+    const d = Math.hypot(col.x - x, col.ys[index] - y);
+    if (d < Math.max(8, col.step) && d < bestD) [best, bestD] = [{ column, index }, d];
+  });
+  return best;
+}

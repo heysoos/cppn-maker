@@ -16,6 +16,7 @@ import { LayerTab } from "./LayerTab";
 import { NetworkTab } from "./NetworkTab";
 import { TopBar } from "./TopBar";
 import { TrainTab } from "./TrainTab";
+import { WeightsDrawer } from "./WeightsDrawer";
 import { EffectsTab, tabLabel } from "../effects/EffectsTab";
 import { Icon } from "../effects/icons";
 
@@ -292,6 +293,7 @@ export function App() {
         <FillBar />
         <Toast />
       </main>
+      <WeightsDrawer />
       <aside className="side">
         <Splitter kind="width" />
         <LayersPanel />
