@@ -39,6 +39,33 @@
   font-weight: 700;
 }
 
+/* Drawn this way, then trained or edited: outlined, not lit. */
+.init-tile[data-drawn] {
+  border-color: var(--c-accent);
+  border-style: dashed;
+}
+
+/* Clicked, and the canvas is still drawing the layer the new way. */
+.init-tile[data-busy] {
+  position: relative;
+  overflow: hidden;
+}
+
+.init-tile[data-busy]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, var(--c-scrim) 50%, transparent 70%) no-repeat;
+  background-size: 250% 100%;
+  animation: init-busy 1.1s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes init-busy {
+  from { background-position: 120% 0; }
+  to { background-position: -20% 0; }
+}
+
 .init-tile canvas:not(.init-glyph) {
   display: block;
   width: 100%;
@@ -398,7 +425,8 @@
 }
 
 .weights-col-head:hover,
-.weights-col-head[data-drag] {
+.weights-col-head[data-drag],
+.weights-col-head[data-lit] {
   background: var(--c-raised);
   color: var(--c-ink);
   border-color: var(--c-accent);
@@ -427,6 +455,12 @@
   inset: 0;
   display: block;
   touch-action: none;
+}
+
+/* a wide layer's rows in the neuron panel scroll rather than shrink past reading */
+.weights-side-scroll {
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .weights-hist-fill {
@@ -528,3 +562,43 @@
 .rate-tag[data-kind="up"] { color: var(--c-rate-up); }
 .rate-tag[data-kind="down"] { color: var(--c-rate-down); }
 .rate-tag[data-kind="frozen"] { color: var(--c-frozen); }
+
+/* the Train tab's "N custom" chip opens the rates */
+button.rates-chip {
+  padding-right: 9px;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button.rates-chip:hover {
+  background: var(--c-field);
+}
+
+/* what the rate markers' colours mean, in the ∇ toolbar */
+.rates-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--c-ink-faint);
+  white-space: nowrap;
+}
+
+.rates-legend i {
+  width: 8px;
+  height: 8px;
+  margin-left: 4px;
+  border-radius: 50%;
+}
+
+.rates-legend i[data-kind="up"] { background: var(--c-rate-up); }
+.rates-legend i[data-kind="down"] { background: var(--c-rate-down); }
+.rates-legend i[data-kind="frozen"] { background: var(--c-frozen); }
+
+/* Narrow windows: the layer's name keeps the room, the legend goes. */
+@media (max-width: 1400px) {
+  .rates-legend {
+    display: none;
+  }
+}

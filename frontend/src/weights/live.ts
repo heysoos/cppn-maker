@@ -1,7 +1,7 @@
 // The weights drawer's views that follow training and edits: the change since a restore point, the
 // gradient's push on each weight, and each band's share of the gradient over time (GET
 // /api/layers/{id}/grads). A band is one matrix of the chain: the weights from one column to the next.
-import { decode, type RestorePoint, type WeightLayer, type WeightsView } from "./view";
+import { decode, type InputGroups, type RestorePoint, type WeightLayer, type WeightsView } from "./view";
 
 /** a - b, weight by weight and bias by bias. */
 export function difference(a: WeightLayer[], b: WeightLayer[]): WeightLayer[] {
@@ -24,6 +24,33 @@ export function percentile(values: ArrayLike<number>, p: number): number {
 export function bandNames(bands: number): string[] {
   const col = (c: number) => (c === 0 ? "Inputs" : c === bands ? "Out" : `L${c}`);
   return Array.from({ length: bands }, (_, i) => `${col(i)} → ${col(i + 1)}`);
+}
+
+/** Each band's own scale: the size below which a share `p` of its values fall (never zero). */
+export function bandScales(layers: WeightLayer[], p: number): number[] {
+  return layers.map((l) => Math.max(1e-12, percentile(l.w, p)));
+}
+
+/** A band's inputs condensed by group: one column per group, the member with the largest size
+ *  standing for it; `member(i, g)` says which input that is for neuron i. */
+export function condense(l: WeightLayer, groups: InputGroups): { layer: WeightLayer; member: (i: number, g: number) => number } {
+  const G = groups.names.length;
+  const w = new Float32Array(l.rows * G);
+  const pick = new Int32Array(l.rows * G);
+  for (let i = 0; i < l.rows; i++)
+    groups.members.forEach((m, g) => {
+      let best = m[0];
+      for (const j of m) if (Math.abs(l.w[i * l.cols + j]) > Math.abs(l.w[i * l.cols + best])) best = j;
+      w[i * G + g] = l.w[i * l.cols + best];
+      pick[i * G + g] = best;
+    });
+  return { layer: { rows: l.rows, cols: G, w, b: l.b }, member: (i, g) => pick[i * G + g] };
+}
+
+/** The band whose stacked share holds `v`, or null. */
+export function bandAt(stacked: [number, number][], v: number): number | null {
+  const k = stacked.findIndex(([lo, hi]) => v >= lo && v < hi);
+  return k < 0 ? null : k;
 }
 
 /** Each step's shares, smoothed (an exponential average, `keep` of the last each step). */

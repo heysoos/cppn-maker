@@ -45,6 +45,36 @@ export function neuronLabel(view: WeightsView, column: number, index: number): s
   return `n${index + 1}`;
 }
 
+/** Every weight and bias of the chain in one array. */
+export function allParams(view: { layers: WeightLayer[] }): Float32Array {
+  const out = new Float32Array(view.layers.reduce((n, l) => n + l.w.length + (l.b?.length ?? 0), 0));
+  let at = 0;
+  for (const l of view.layers) {
+    out.set(l.w, at);
+    at += l.w.length;
+    if (l.b) {
+      out.set(l.b, at);
+      at += l.b.length;
+    }
+  }
+  return out;
+}
+
+/** The inputs column drawn condensed: the Fourier features ("cos 3", "sin 3") as one block, first. */
+export type InputGroups = { names: string[]; of: number[]; members: number[][] };
+
+/** Groups of inputs to draw as one, when there are at least `min` Fourier features; else null. */
+export function inputGroups(labels: string[], min = 24): InputGroups | null {
+  const isFourier = (l: string) => /^(cos|sin) \d+$/.test(l);
+  const fourier = labels.flatMap((l, i) => (isFourier(l) ? [i] : []));
+  if (fourier.length < min) return null;
+  const rest = labels.flatMap((l, i) => (isFourier(l) ? [] : [i]));
+  const members = [fourier, ...rest.map((i) => [i])];
+  const of = labels.map(() => 0);
+  members.forEach((m, g) => m.forEach((i) => (of[i] = g)));
+  return { names: [`${fourier.length} fourier`, ...rest.map((i) => labels[i])], of, members };
+}
+
 /** The `n` inputs of a neuron with the largest weights by size, largest first. */
 export function topInputs(l: WeightLayer, neuron: number, n: number): number[] {
   const row = Array.from({ length: l.cols }, (_, k) => k);
