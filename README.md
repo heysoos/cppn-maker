@@ -21,9 +21,9 @@ In PowerShell:
 ```powershell
 winget install astral-sh.uv
 # open a new PowerShell window so uv is found, then:
-curl.exe -LO https://github.com/heysoos/cppn-maker/releases/download/v0.2.1/cppn-maker-0.2.1.zip
-Expand-Archive cppn-maker-0.2.1.zip .
-cd cppn-maker-0.2.1
+curl.exe -LO https://github.com/heysoos/cppn-maker/releases/download/v0.2.2/cppn-maker-0.2.2.zip
+Expand-Archive cppn-maker-0.2.2.zip .
+cd cppn-maker-0.2.2
 uv sync
 uv run cppn-maker app
 ```
@@ -35,9 +35,9 @@ In Terminal:
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
 source $HOME/.local/bin/env
-curl -LO https://github.com/heysoos/cppn-maker/releases/download/v0.2.1/cppn-maker-0.2.1.zip
-unzip cppn-maker-0.2.1.zip
-cd cppn-maker-0.2.1
+curl -LO https://github.com/heysoos/cppn-maker/releases/download/v0.2.2/cppn-maker-0.2.2.zip
+unzip cppn-maker-0.2.2.zip
+cd cppn-maker-0.2.2
 uv sync
 uv run cppn-maker app
 ```
@@ -50,9 +50,9 @@ Macs run on the CPU for now.
 sudo apt install curl unzip
 curl -LsSf https://astral.sh/uv/install.sh | sh
 source $HOME/.local/bin/env
-curl -LO https://github.com/heysoos/cppn-maker/releases/download/v0.2.1/cppn-maker-0.2.1.zip
-unzip cppn-maker-0.2.1.zip
-cd cppn-maker-0.2.1
+curl -LO https://github.com/heysoos/cppn-maker/releases/download/v0.2.2/cppn-maker-0.2.2.zip
+unzip cppn-maker-0.2.2.zip
+cd cppn-maker-0.2.2
 uv sync
 uv run cppn-maker app --browser
 ```

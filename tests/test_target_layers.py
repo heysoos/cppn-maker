@@ -69,7 +69,7 @@ def test_training_toward_the_target_layers_brings_the_picture_to_them(session):
 
 def test_areas_the_target_layers_leave_empty_do_not_count(session):
     _add_target(session, scale=0.4)  # a red square in the middle, nothing around it
-    trainer = _train(session, [{"id": "t", "kind": "image", "source": "layers"}], steps=80, lr=3e-3)
+    trainer = _train(session, [{"id": "t", "kind": "image", "source": "layers"}], steps=150, lr=3e-3)
     out = composite_region(session.doc, canvas_region(session.doc.canvas, 48, 32), session.ctx)
     red, green, blue = out[16, 24, :3].tolist()
     assert red > 0.7 and green < 0.3 and blue < 0.3

@@ -1,5 +1,56 @@
 # Changes
 
+## 0.2.2
+
+Projects from 0.2.1 open and look the same.
+
+### Text
+
+- **Text layers**: the T tool types on the canvas, with a caret, selection and a box you can
+  resize; the Character bar sets the font, size, spacing and colour, and the Layer tab has a Type
+  section. Text renders crisp at any export size.
+
+### Tools
+
+- **Marquee**: Shift-drag adds, Alt-drag subtracts, drag inside or the arrow keys move the
+  selection; Select all (Ctrl+A), Invert (Ctrl+Shift+I) and Reselect (Ctrl+Shift+D).
+- Brush and fill paint pixels by default, not the mask. On a CPPN or image layer they paint on a
+  new paint layer above it, with the full bar.
+- Alt-click picks a colour from the canvas; Shift-click draws a straight line from the last dab.
+- Gradients show on the canvas while you drag them; Shift snaps the angle to 15° steps.
+
+### Effects
+
+- **Colormap**: viridis, magma, inferno, plasma, cividis or turbo, from brightness, one channel or
+  opacity.
+- **Threshold** can step each channel on its own (rgb, rgba).
+- **Colour to alpha**: a canvas dropper that updates live while you hold the mouse down, and a chart
+  of the removed colour, range and falloff with draggable marks.
+- Hovering a **≈** mark opens a card with the curve you see, the smooth one training uses and its
+  equation.
+
+### Training
+
+- Changing a trained network's shape (a layer, wider layers, more inputs or latent) keeps the
+  trained weights: new neurons start silent, a layer added at the end passes its input through.
+  Only a new seed or starting setting rerolls, and that asks **Cancel** or **Reroll**.
+- The histogram goal chart is a mirrored pair: target above the line, layer below.
+- Every control explains itself in the help bar at the bottom; no more hover tooltips.
+- Icons on training rows, goal kinds, mask sources, the palette window, brush sliders and the
+  weights drawer tabs.
+
+### Fixes
+
+- Reshaping maps weights by what they mean: removing any input, adding one to a sine or Gabor
+  network, more Fourier features or a longer latent keep the picture; hand-set latent values stay.
+- Shift-click lines on a CPPN layer continue on the paint layer the last stroke made.
+- Adding to or subtracting from an inverted selection does what it says.
+- The fill preview stays inside the document and clears as soon as the result arrives.
+- Esc while dragging an effect's dropper puts the colour back.
+- The ≈ mark on chain steps sits clear of Duplicate and Remove.
+- Very large type and very wide strokes render (a wide outside stroke was a ring off the canvas).
+
+
 ## 0.2.1
 
 Projects from 0.2 open and look the same. Tidier panels; nothing added or taken away.
