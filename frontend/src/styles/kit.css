@@ -124,6 +124,12 @@ svg [data-lit] {
   padding: 0 6px;
 }
 
+/* a glyph leaves less room for the word */
+.kit-chips > button:has(> .kit-icon) {
+  gap: 4px;
+  padding: 0 2px;
+}
+
 .kit-chips > button:has(.kit-picture) {
   justify-content: flex-start;
   padding-left: 2px;
@@ -423,6 +429,48 @@ svg [data-lit] {
   border-radius: 2px;
   background: var(--c-bench-2);
   color: var(--c-ink);
+}
+
+/* the layers a mask can be read from: as many rows as it takes */
+.mask-layers .kit-chips {
+  flex-wrap: wrap;
+}
+
+.mask-layers .kit-chips > button {
+  flex: 1 0 calc(33% - 4px);
+}
+
+/* the goal's kind, as the + Goal menu draws it, on the picture's other corner */
+.kit-goal-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--c-bench-2);
+  color: var(--c-ink);
+}
+
+.kit-goal-badge svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* the + Goal menu's By: each method with its icon */
+.kit-add .segmented button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.kit-add .segmented button svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
 }
 
 .kit-goal-bar {

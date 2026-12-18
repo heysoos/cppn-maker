@@ -4,9 +4,19 @@ import { chooseImage } from "../net/socket";
 import type { Command, Layer, Transform } from "../protocol";
 import { LAYER } from "../settings/layer";
 import { useApp } from "../state/store";
-import { helpAttrs, Setting } from "../kit";
-import { Button, Section, Select } from "./controls";
-import { maskSource, maskSources } from "../layers/maskSources";
+import { Block, Choice, Setting } from "../kit";
+import { Button, Section } from "./controls";
+import { maskLayers, maskTile, type MaskTile } from "../layers/maskSources";
+import { marks } from "../state/store";
+import { Icon } from "../effects/icons";
+import { BrushIcon, ImageIcon, LayerIcon, MaskIcon, NoneIcon, SnapBackIcon } from "./icons";
+
+const SOURCE_TILES: { value: MaskTile; label: string; help: string; icon: JSX.Element }[] = [
+  { value: "none", label: "None", help: "No mask: the whole layer shows.", icon: <NoneIcon /> },
+  { value: "image", label: "Image", help: "An image file decides where the layer shows.", icon: <ImageIcon /> },
+  { value: "paint", label: "Paint", help: "Paint the mask with the brush: it hides, or with Reveal shows again.", icon: <BrushIcon /> },
+  { value: "layer", label: "Layer", help: "A layer's picture, kept live: a CPPN layer's mask follows its network.", icon: <LayerIcon /> },
+];
 
 type LayerProps = Extract<Command, { op: "set_layer" }>["props"];
 type MaskProps = Extract<Command, { op: "set_mask_props" }>["props"];
@@ -30,13 +40,21 @@ export function LayerTab({ layer }: { layer: Layer }) {
   const layers = useApp((s) => s.doc?.layers ?? []);
   const mask = layer.mask;
   const fromLayer = !!mask?.layer;
-  const source = maskSource(layer);
-  const pickSource = (value: string) => {
-    if (value === "") sendCmd({ op: "set_mask", id: layer.id, mask: null });
+  const painting = useApp((s) => marks(s.tool) && s.brush.on === "mask");
+  const setTool = useApp((s) => s.setTool);
+  const setBrush = useApp((s) => s.setBrush);
+  const tile = maskTile(layer, painting);
+  const fromLayerId = (value: string) =>
+    sendCmd({ op: "set_mask", id: layer.id, mask: { layer: value, channel: mask?.channel ?? "luma", invert: mask?.invert ?? false } });
+  const pickTile = (value: MaskTile) => {
+    if (value === tile) return;
+    if (value === "none") sendCmd({ op: "set_mask", id: layer.id, mask: null });
     else if (value === "image") void importMask();
-    else sendCmd({ op: "set_mask", id: layer.id, mask: { layer: value, channel: mask?.channel ?? "luma", invert: mask?.invert ?? false } });
+    else if (value === "paint") {
+      setTool("brush");
+      setBrush({ on: "mask", erase: true });
+    } else if (!fromLayer) fromLayerId(layer.id);
   };
-  const sources = maskSources(layer, layers);
   const setMask = (props: MaskProps, gesture?: string) =>
     sendCmd({ op: "set_mask_props", id: layer.id, props }, gesture);
 
@@ -74,6 +92,7 @@ export function LayerTab({ layer }: { layer: Layer }) {
               }
               title="Put the layer back where it started"
             >
+              <SnapBackIcon />
               Reset
             </Button>
           )
@@ -87,11 +106,31 @@ export function LayerTab({ layer }: { layer: Layer }) {
 
       <Section
         title="Mask"
+        icon={<MaskIcon />}
         help="Chooses where this layer shows: an image, another layer as it looks (live), or this layer's own picture."
       >
-        <div {...helpAttrs("Source", "None, an image, or a layer's picture kept live: a CPPN layer's mask follows its network.")}>
-          <Select label="Source" value={source} options={sources} onChange={pickSource} />
-        </div>
+        <Block label="Source" help="Where the mask comes from: nothing, an image, the brush, or a layer's picture kept live.">
+          <Choice
+            look="tiles"
+            options={SOURCE_TILES}
+            value={tile}
+            label="Source"
+            help="Where the mask comes from: nothing, an image, the brush, or a layer's picture kept live."
+            onPick={pickTile}
+            onReset={() => mask && sendCmd({ op: "set_mask", id: layer.id, mask: null })}
+          />
+        </Block>
+        {fromLayer && (
+          <div className="mask-layers">
+            <Choice
+              options={maskLayers(layer, layers)}
+              value={mask!.layer!}
+              label="Mask layer"
+              help="The layer whose picture is the mask, as it looks now."
+              onPick={(value) => value !== mask!.layer && fromLayerId(value)}
+            />
+          </div>
+        )}
         {mask ? (
           <>
             <Setting
@@ -115,13 +154,17 @@ export function LayerTab({ layer }: { layer: Layer }) {
                   transform={mask.transform}
                   onChange={(transform, g) => setMask({ transform }, g)}
                 />
-                <Button onClick={importMask}>Replace image</Button>
+                <Button onClick={importMask}>
+                  <ImageIcon />
+                  Replace image
+                </Button>
               </>
             )}
             <Button
               onClick={() => applyMask(layer.id)}
               help="Bakes the mask into the layer's pixels and removes it. It looks the same; a CPPN layer becomes an image you can paint."
             >
+              <Icon name="apply" size={16} />
               Apply mask
             </Button>
           </>
