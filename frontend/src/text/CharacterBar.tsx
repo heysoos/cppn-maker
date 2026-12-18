@@ -1,0 +1,60 @@
+// The character bar: over the canvas while the Type tool is picked or text is being typed. It
+// changes the text layer being edited (or the selected one); with none, the next new text.
+import type { TextProps } from "../protocol";
+import { selectedLayer, useApp } from "../state/store";
+import { Section } from "../components/controls";
+import type { TextLayer } from "../protocol";
+import { charValues, CharControls, useDefaultValues } from "./CharControls";
+import { isText } from "./model";
+import { setText, useTextEdit } from "./session";
+import { TypeIcon } from "../components/icons";
+import { editText } from "./session";
+import { helpAttrs } from "../kit/help";
+
+export function CharacterBar() {
+  const tool = useApp((s) => s.tool);
+  const editingId = useTextEdit((s) => s.editing?.id);
+  const defaults = useTextEdit((s) => s.defaults);
+  const setDefaults = useTextEdit((s) => s.setDefaults);
+  const fallback = useDefaultValues(defaults);
+  const layer = useApp((s) => {
+    const l = editingId ? s.doc?.layers.find((x) => x.id === editingId) : selectedLayer(s);
+    return isText(l) ? l : null;
+  });
+  if (tool !== "text" && !editingId) return null;
+  const change = (props: Partial<TextProps>, gesture?: string) => (layer ? setText(layer.id, props, gesture) : setDefaults(props));
+  return (
+    <div className="brush-bar char-bar" aria-label="Character">
+      <CharControls bar values={layer ? charValues(layer) : fallback} onChange={change} />
+    </div>
+  );
+}
+
+/** The Type section of the Layer tab, for a text layer. */
+export function TextSettings({ layer }: { layer: TextLayer }) {
+  return (
+    <Section title="Type" help="The text's font and settings. Type on the canvas with the Type tool (T), or double-click the text.">
+      <CharControls values={charValues(layer)} onChange={(props, gesture) => setText(layer.id, props, gesture)} />
+    </Section>
+  );
+}
+
+/** A text layer's picture in the Layers list: a T. Double-click to type into it. */
+export function TextThumb({ layer }: { layer: TextLayer }) {
+  return (
+    <span
+      className="layer-thumb text-thumb"
+      role="img"
+      aria-label="Text layer"
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        const state = useApp.getState();
+        if (state.tool !== "text" && state.tool !== "move") state.setTool("text");
+        editText(layer);
+      }}
+      {...helpAttrs("Text", "A text layer.", "Double-click to edit the text")}
+    >
+      <TypeIcon />
+    </span>
+  );
+}

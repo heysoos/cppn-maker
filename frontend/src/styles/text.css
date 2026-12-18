@@ -1,0 +1,234 @@
+/* Text layers: the Type tool's marks on the canvas, the character bar, the font list. */
+
+.text-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.text-overlay[data-active] {
+  pointer-events: auto;
+  cursor: text;
+}
+
+.text-marks {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.text-draft,
+.text-box {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 1px;
+  stroke-dasharray: 4 3;
+}
+
+.text-selection {
+  /* strong enough to read over a busy picture */
+  fill: var(--c-accent);
+  fill-opacity: 0.4;
+  stroke: none;
+}
+
+.text-caret {
+  stroke: var(--c-accent);
+  stroke-width: 1.5px;
+  animation: text-blink 1.06s step-end infinite;
+}
+
+@keyframes text-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.text-handle {
+  fill: var(--c-well);
+  stroke: var(--c-accent);
+  stroke-width: 1px;
+  pointer-events: none;
+}
+
+/* the hidden field the keys go to, kept at the caret so input methods open there */
+.text-input {
+  position: absolute;
+  width: 1px;
+  height: 1em;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.char-bar .meter-row {
+  width: 128px;
+}
+
+.font-picker {
+  position: relative;
+}
+
+.font-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 150px;
+  max-width: 220px;
+  height: 26px;
+  padding: 0 var(--s-2);
+  color: var(--c-ink);
+  background: var(--c-field);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-1);
+}
+
+.font-pick .font-name {
+  flex: 1;
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+
+.font-chev {
+  color: var(--c-ink-dim);
+}
+
+.font-missing {
+  padding: 0 4px;
+  font-size: var(--fs-small);
+  color: var(--c-accent-ink);
+  background: var(--c-danger);
+  border-radius: var(--r-1);
+}
+
+.font-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  max-height: min(420px, 60vh);
+  padding: var(--s-1);
+  background: var(--c-bench-2);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow-pop);
+}
+
+.font-search {
+  margin-bottom: var(--s-1);
+}
+
+.font-list {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.font-group {
+  padding: 2px var(--s-1);
+  font-size: var(--fs-small);
+  color: var(--c-ink-faint);
+}
+
+.font-rule {
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--c-line-soft);
+}
+
+.font-item {
+  display: block;
+  width: 100%;
+  padding: 3px var(--s-1);
+  overflow: hidden;
+  font-size: 16px;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--c-ink);
+  background: none;
+  border: 0;
+  border-radius: var(--r-1);
+}
+
+.font-list [aria-selected="true"] .font-item {
+  background: var(--c-raised-hover);
+}
+
+.font-item[data-current] {
+  color: var(--c-accent);
+}
+
+.text-colours {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.text-swatch {
+  position: relative;
+  width: 22px;
+  height: 22px;
+}
+
+.align-buttons {
+  display: inline-flex;
+  gap: 1px;
+}
+
+.type-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+.type-font-row,
+.type-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.type-font-row .font-picker {
+  flex: 1;
+}
+
+.type-font-row .font-pick {
+  width: 100%;
+  max-width: none;
+}
+
+.text-thumb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 28px;
+  color: var(--c-ink);
+  background: var(--c-raised);
+  font-weight: 600;
+}
+
+.text-thumb svg {
+  width: 20px;
+  height: 20px;
+}
+
+.layer-row[data-kind="text"] {
+  --kind: var(--c-series-6);
+}

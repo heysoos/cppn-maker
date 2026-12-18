@@ -1,0 +1,428 @@
+"""Text layers: fonts found on the computer, laying text out, drawing it sharp at any resolution,
+the commands that make and edit it, saving, and rasterizing."""
+
+import json
+import math
+import shutil
+from pathlib import Path
+
+import pytest
+import torch
+import torch.nn.functional as F
+
+from cppn_maker.app.session import CommandError, Session, render_key
+from cppn_maker.document.model import Canvas, Document, ImageLayer, TextLayer, Transform
+from cppn_maker.document.serialize import DocumentError, doc_from_json, doc_to_json, validate
+from cppn_maker.factory import new_text_layer
+from cppn_maker.net.coords import canvas_region
+from cppn_maker.render.layer import render_layer
+from cppn_maker.text import fonts as fonts_mod
+from cppn_maker.text.fonts import FontIndex, set_default_index
+from cppn_maker.text.layout import layout
+from cppn_maker.text.metrics import font_metrics, kern
+from cppn_maker.text.ops import text_name
+
+SYSTEM = Path(r"C:\Windows\Fonts")
+FILES = ("arial.ttf", "arialbd.ttf", "ariali.ttf", "times.ttf")
+pytestmark = pytest.mark.skipif(not all((SYSTEM / f).exists() for f in FILES), reason="needs Arial and Times New Roman")
+
+
+@pytest.fixture(scope="module")
+def font_dir(tmp_path_factory):
+    d = tmp_path_factory.mktemp("fonts")
+    for f in FILES:
+        shutil.copy(SYSTEM / f, d / f)
+    return d
+
+
+@pytest.fixture(autouse=True)
+def index(font_dir, tmp_path):
+    idx = FontIndex([font_dir], tmp_path / "fonts.json")
+    set_default_index(idx)
+    yield idx
+    set_default_index(None)
+
+
+def arial(index):
+    return index.resolve("Arial", "Regular")[0]
+
+
+# ------------------------------------------------------------------ fonts
+
+
+def test_fonts_are_named_from_their_own_name_tables(index):
+    faces = index.faces()
+    names = {(f.family, f.style) for f in faces}
+    assert {("Arial", "Regular"), ("Arial", "Bold"), ("Arial", "Italic"), ("Times New Roman", "Regular")} <= names
+    bold = next(f for f in faces if f.style == "Bold")
+    assert bold.weight == 700 and not bold.italic
+    assert next(f for f in faces if f.style == "Italic").italic
+    assert len({f.id for f in faces}) == len(faces)
+    assert index.by_id(bold.id) == bold
+
+
+def test_a_second_scan_reads_only_new_files(font_dir, tmp_path, monkeypatch):
+    first = FontIndex([font_dir], tmp_path / "cache.json").faces()
+    monkeypatch.setattr(fonts_mod, "read_faces", lambda path: pytest.fail(f"read {path} again"))
+    assert FontIndex([font_dir], tmp_path / "cache.json").faces() == first
+
+
+def test_a_missing_style_or_family_falls_back_and_says_so(index):
+    face, exact = index.resolve("arial", "bold")
+    assert (face.family, face.style, exact) == ("Arial", "Bold", True)
+    face, exact = index.resolve("Arial", "Condensed Black")
+    assert (face.style, exact) == ("Regular", False)
+    face, exact = index.resolve("No Such Font", "Regular")
+    assert (face.family, face.style, exact) == ("Arial", "Regular", False)
+
+
+def test_metrics_and_kerning_come_from_the_font(index):
+    m = font_metrics(arial(index))
+    assert m["upm"] == 2048 and m["ascender"] > 0 > m["descender"]
+    assert m["advances"][str(ord("A"))] == 1366
+    assert kern(m, "A", "V") < 0
+    assert kern(m, "A", "A") == 0
+    json.dumps(m)  # sent to the UI as it is
+
+
+# ------------------------------------------------------------------ layout
+
+
+def lay(index, text, **kw):
+    return layout(text, font_metrics(arial(index)), 72.0, **{"size": 100.0, **kw})
+
+
+def test_point_text_starts_centres_or_ends_at_the_origin(index):
+    left = lay(index, "Hello")
+    assert left.lines[0].x == 0 and left.lines[0].y == 0 and left.glyphs[0].x == 0
+    w = left.lines[0].width
+    centre = lay(index, "Hello", align="center").lines[0]
+    right = lay(index, "Hello", align="right").lines[0]
+    assert centre.x == pytest.approx(-w / 2) and right.x == pytest.approx(-w)
+
+
+def test_kerning_tracking_and_scale_change_the_spacing(index):
+    plain = lay(index, "AV", kerning=False).lines[0].width
+    assert lay(index, "AV").lines[0].width < plain
+    assert lay(index, "AV", kerning=False, tracking=100).lines[0].width == pytest.approx(plain + 10)
+    assert lay(index, "AV", kerning=False, hscale=2.0).lines[0].width == pytest.approx(2 * plain)
+
+
+def test_lines_follow_the_leading(index):
+    two = lay(index, "a\nb")
+    assert [l.y for l in two.lines] == pytest.approx([0, 120])  # auto: 120% of the size
+    assert [l.y for l in lay(index, "a\nb", leading=150).lines] == pytest.approx([0, 150])
+    assert [(l.start, l.end) for l in lay(index, "ab\n\ncd").lines] == [(0, 2), (3, 3), (4, 6)]
+
+
+def test_paragraph_text_wraps_at_spaces_inside_its_box(index):
+    text = "the quick brown fox jumps over the lazy dog"
+    out = lay(index, text, box=[600, 2000])
+    assert len(out.lines) > 1
+    for line in out.lines:
+        assert line.width <= 600 + 1e-6
+        assert line.start == 0 or text[line.start - 1] == " "  # broke after a space
+    assert out.lines[0].y == pytest.approx(out.ascent)  # the first baseline hangs from the top
+    assert "".join(text[l.start : l.end] for l in out.lines) == text
+
+
+def test_a_word_wider_than_the_box_breaks_between_letters(index):
+    out = lay(index, "WWWWWWWWWW", box=[300, 2000])
+    assert len(out.lines) > 2 and all(l.width <= 300 for l in out.lines)
+
+
+def test_justified_lines_fill_the_box_but_the_last_does_not(index):
+    out = lay(index, "the quick brown fox jumps over the lazy dog", box=[600, 2000], align="justify")
+    assert all(l.width == pytest.approx(600) for l in out.lines[:-1])
+    assert out.lines[-1].width < 600
+
+
+def test_lines_that_do_not_fit_the_box_are_not_drawn(index):
+    out = lay(index, "one\ntwo\nthree", box=[1000, 250])
+    assert [l.visible for l in out.lines] == [True, True, False]
+    assert {g.index for g in out.glyphs} == set(range(0, 7)) - {3}
+
+
+def test_all_caps_draws_capitals_and_keeps_the_text(index):
+    out = lay(index, "abc", caps=True)
+    assert [g.ch for g in out.glyphs] == ["A", "B", "C"]
+
+
+def test_carets_sit_between_the_characters(index):
+    line = lay(index, "AVA").lines[0]
+    assert len(line.carets) == 4 and line.carets[0] == 0 and line.carets[-1] == pytest.approx(line.width)
+    assert line.carets == sorted(line.carets)
+
+
+# ------------------------------------------------------------------ rendering
+
+CANVAS = Canvas(200, 100, dpi=72.0)
+
+
+def text_layer(**kw) -> TextLayer:
+    return new_text_layer("t", **{"text": "H", "size": 60.0, "color": "#ffffff", **kw})
+
+
+def draw(layer, canvas=CANVAS, scale=1, ctx=None):
+    region = canvas_region(canvas, canvas.width_px * scale, canvas.height_px * scale)
+    return render_layer(layer, canvas, region, ctx)
+
+
+def ink_box(alpha, at=0.5):
+    ys, xs = torch.nonzero(alpha > at, as_tuple=True)
+    return xs.min().item(), ys.min().item(), xs.max().item() + 1, ys.max().item() + 1
+
+
+def test_glyphs_are_drawn_at_the_resolution_rendered_not_scaled_up(ctx):
+    layer = text_layer(text="Hxo", transform=Transform(tx=-1.0, ty=0.3))
+    low = draw(layer, ctx=ctx)[..., 3]
+    high = draw(layer, scale=4, ctx=ctx)[..., 3]
+    # the same picture: the sharp one averaged down matches
+    down = F.avg_pool2d(high[None, None], 4)[0, 0]
+    assert (down - low).abs().mean() < 0.02
+    # and sharp: as many soft edge pixels as the edges are long, where a bitmap scaled up would
+    # smear each across 4
+    soft = lambda a: ((a > 0.1) & (a < 0.9)).sum().item()
+    upscaled = F.interpolate(low[None, None], scale_factor=4, mode="bilinear", align_corners=False)[0, 0]
+    assert soft(high) < 0.5 * soft(upscaled)
+
+
+def test_point_text_sits_on_its_baseline_at_the_origin(ctx):
+    alpha = draw(text_layer(text="H", align="left"), ctx=ctx)[..., 3]
+    x0, y0, x1, y1 = ink_box(alpha)
+    # the origin is the canvas centre (100, 50): H starts just right of it and stands on it
+    assert 100 <= x0 <= 106 and y1 == 50
+    alpha = draw(text_layer(text="HH", align="center"), ctx=ctx)[..., 3]
+    x0, _, x1, _ = ink_box(alpha)
+    assert abs((x0 + x1) / 2 - 100) <= 1.5
+    alpha = draw(text_layer(text="H", align="right"), ctx=ctx)[..., 3]
+    assert 94 <= ink_box(alpha)[2] <= 100
+
+
+def test_colour_and_opacity_of_the_type(ctx):
+    rgba = draw(text_layer(color="#ff800080"), ctx=ctx)
+    inside = rgba[rgba[..., 3] > 0.49]
+    assert inside[:, :3].mean(0).tolist() == pytest.approx([1, 128 / 255, 0], abs=1e-3)
+    assert inside[:, 3].max().item() == pytest.approx(128 / 255, abs=1e-3)
+
+
+@pytest.mark.parametrize("position", ["outside", "center", "inside"])
+def test_a_stroke_outlines_the_letters(ctx, position):
+    tall = Canvas(200, 200, dpi=72.0)
+    plain = draw(text_layer(text="I", size=120.0, transform=Transform(ty=0.4)), canvas=tall, ctx=ctx)
+    stroked = draw(text_layer(text="I", size=120.0, transform=Transform(ty=0.4), color="#0000ff", stroke_color="#ff0000", stroke_width=3.0, stroke_position=position), canvas=tall, ctx=ctx)
+    a0, a1 = plain[..., 3], stroked[..., 3]
+    x0, y0, x1, y1 = ink_box(a0)
+    row = (y0 + y1) // 2
+    edge_out, edge_in, middle = x0 - 1, x0 + 1, (x0 + x1) // 2
+    red = lambda x: stroked[row, x, 0].item() > 0.9 and stroked[row, x, 3].item() > 0.9
+    blue = lambda x: stroked[row, x, 2].item() > 0.9 and stroked[row, x, 3].item() > 0.9
+    assert blue(middle)  # the stem is wider than the stroke
+    if position == "outside":
+        assert red(edge_out) and blue(edge_in) and (a1 > 0.5).sum() > (a0 > 0.5).sum()
+    elif position == "center":
+        assert red(edge_out) and red(x0)
+    else:
+        assert a1[row, edge_out - 1].item() < 0.05 and red(edge_in)
+        assert (a1 > 0.5).sum() == (a0 > 0.5).sum()
+
+
+def test_turned_and_stretched_text_is_drawn_too(ctx):
+    tall = Canvas(200, 200, dpi=72.0)
+    straight = draw(text_layer(text="HH"), canvas=tall, ctx=ctx)[..., 3]
+    x0, y0, x1, y1 = ink_box(straight)
+    turned = draw(text_layer(text="HH", transform=Transform(rotation=math.pi / 2)), canvas=tall, ctx=ctx)[..., 3]
+    tx0, ty0, tx1, ty1 = ink_box(turned)
+    assert abs((tx1 - tx0) - (y1 - y0)) <= 1 and abs((ty1 - ty0) - (x1 - x0)) <= 1
+    assert turned.sum().item() == pytest.approx(straight.sum().item(), rel=0.03)
+    wide = draw(text_layer(text="HH", hscale=1.5, transform=Transform(tx=-0.8)), canvas=tall, ctx=ctx)[..., 3]
+    wx0, _, wx1, _ = ink_box(wide)
+    assert (wx1 - wx0) == pytest.approx(1.5 * (x1 - x0), abs=2)
+
+
+def test_a_missing_font_still_draws(ctx):
+    alpha = draw(text_layer(font="No Such Font"), ctx=ctx)[..., 3]
+    assert alpha.max() > 0.9
+
+
+def test_type_size_is_in_points_at_the_canvas_dpi(ctx):
+    at72 = ink_box(draw(text_layer(text="H"), ctx=ctx)[..., 3])
+    at144 = ink_box(draw(text_layer(text="H", size=30.0), canvas=Canvas(200, 100, dpi=144.0), ctx=ctx)[..., 3])
+    assert (at72[3] - at72[1]) == pytest.approx(at144[3] - at144[1], abs=1)
+
+
+# ------------------------------------------------------------------ the document
+
+
+def test_text_layers_save_and_load():
+    doc = Document(canvas=CANVAS, layers=[text_layer(text="a\nb", box=[120.0, 80.0], leading=70.0, caps=True, stroke_width=2.0)])
+    again = doc_from_json(doc_to_json(doc))
+    assert again == doc
+    assert json.loads(doc_to_json(doc))["schema"] == 7
+
+
+def test_older_documents_still_load():
+    doc = Document(canvas=CANVAS, layers=[])
+    data = json.loads(doc_to_json(doc))
+    data["schema"] = 6
+    assert doc_from_json(json.dumps(data)) == doc
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [{"size": 0.0}, {"align": "middle"}, {"stroke_position": "around"}, {"box": [10.0]}, {"box": [0.0, 5.0]}, {"color": "red"}, {"hscale": 0.0}, {"leading": -1.0}, {"font": ""}],
+)
+def test_bad_type_settings_are_refused(bad):
+    with pytest.raises(DocumentError):
+        validate(Document(canvas=CANVAS, layers=[text_layer(**bad)]))
+
+
+# ------------------------------------------------------------------ commands
+
+
+@pytest.fixture
+def session(device, tmp_path):
+    s = Session(device, tmp_path / "work", tmp_path / "home", seed=4)
+    s.apply({"op": "set_canvas", "props": {"width_px": 200, "height_px": 100, "dpi": 72.0}})
+    s.apply({"op": "set_net", "id": s.doc.layers[0].id, "props": {"widths": [8], "z_dim": 2}})
+    s.new_history()
+    return s
+
+
+def test_add_text_makes_a_layer_named_after_its_text(session):
+    bottom = session.doc.layers[0].id
+    made = session.apply({"op": "add_text", "props": {"text": "Hello world\nsecond", "size": 30}, "transform": {"tx": 0.5, "ty": -0.2}, "above": bottom})
+    layer = session.doc.layers[1]
+    assert isinstance(layer, TextLayer) and layer.id == made
+    assert layer.name == "Hello world" and layer.size == 30.0
+    assert (layer.transform.tx, layer.transform.ty) == (0.5, -0.2)
+
+
+def test_typing_in_one_gesture_is_one_undo_step(session):
+    made = session.apply({"op": "add_text", "props": {"text": ""}}, gesture="g1")
+    for text in ("H", "Hi", "Hi!"):
+        session.apply({"op": "set_text", "id": made, "props": {"text": text}}, gesture="g1")
+    assert session.doc.layers[-1].text == "Hi!"
+    session.undo()
+    assert all(l.id != made for l in session.doc.layers)
+    session.redo()
+    session.apply({"op": "set_text", "id": made, "props": {"size": 20, "font": "Times New Roman", "align": "right"}}, gesture="g2")
+    session.undo()
+    assert session.doc.layers[-1].size == 48.0 and session.doc.layers[-1].text == "Hi!"
+
+
+def test_a_renamed_text_layer_keeps_its_name(session):
+    made = session.apply({"op": "add_text", "props": {"text": "first"}})
+    session.apply({"op": "set_text", "id": made, "props": {"text": "second"}})
+    assert session.doc.layers[-1].name == "second"
+    session.apply({"op": "set_layer", "id": made, "props": {"name": "Title"}})
+    session.apply({"op": "set_text", "id": made, "props": {"text": "third"}})
+    assert session.doc.layers[-1].name == "Title"
+
+
+def test_text_commands_refuse_what_they_do_not_know(session):
+    made = session.apply({"op": "add_text", "props": {"text": "a"}})
+    with pytest.raises(CommandError):
+        session.apply({"op": "set_text", "id": made, "props": {"colour": "#fff"}})
+    with pytest.raises(CommandError):
+        session.apply({"op": "set_text", "id": session.doc.layers[0].id, "props": {"text": "x"}})
+    with pytest.raises(CommandError):
+        session.apply({"op": "set_text", "id": made, "props": {"size": -3}})
+
+
+def test_names_follow_the_first_line():
+    assert text_name("") == "Text" and text_name("\n  \n hi there \nmore") == "hi there"
+    assert len(text_name("x" * 100)) == 32
+
+
+def test_the_render_key_follows_the_type_not_the_name(session):
+    made = session.apply({"op": "add_text", "props": {"text": "a"}})
+    key = lambda: render_key(session.doc.layers[-1], 0, session.doc.canvas)
+    k0 = key()
+    session.apply({"op": "set_layer", "id": made, "props": {"name": "n"}})
+    assert key() == k0
+    session.apply({"op": "set_text", "id": made, "props": {"tracking": 50}})
+    assert key() != k0
+
+
+def test_rasterize_turns_text_into_pixels_that_look_the_same(session):
+    made = session.apply({"op": "add_text", "props": {"text": "Hey", "size": 40, "color": "#ff0000"}, "transform": {"rotation": 0.3}})
+    before = render_layer(session.doc.layers[-1], session.doc.canvas, canvas_region(session.doc.canvas), session.ctx)
+    session.apply({"op": "rasterize_layer", "id": made}, gesture="r")
+    after = session.doc.layers[-1]
+    assert isinstance(after, ImageLayer) and after.paint and after.id == made
+    assert session.ctx.assets.size(after.asset) == (200, 100)
+    out = render_layer(after, session.doc.canvas, canvas_region(session.doc.canvas), session.ctx)
+    assert (out[..., 3] - before[..., 3]).abs().max() < 0.01
+    session.undo()
+    assert isinstance(session.doc.layers[-1], TextLayer)
+
+
+def test_text_saves_and_opens_with_the_project(session, tmp_path):
+    session.apply({"op": "add_text", "props": {"text": "kept", "box": [100, 50], "align": "justify"}})
+    path = session.save(tmp_path / "p.cppn")
+    session.apply({"op": "remove_layer", "id": session.doc.layers[-1].id})
+    session.open(path)
+    layer = session.doc.layers[-1]
+    assert isinstance(layer, TextLayer) and (layer.text, layer.box, layer.align) == ("kept", [100.0, 50.0], "justify")
+
+
+def test_a_bigger_canvas_keeps_type_its_size_in_pixels(session):
+    session.apply({"op": "add_text", "props": {"text": "H", "size": 40}})
+    canvas = session.doc.canvas
+    h0 = ink_box(render_layer(session.doc.layers[-1], canvas, canvas_region(canvas), session.ctx)[..., 3])
+    session.apply({"op": "set_canvas", "props": {"width_px": 400, "height_px": 200}, "layers": "keep"})
+    canvas = session.doc.canvas
+    h1 = ink_box(render_layer(session.doc.layers[-1], canvas, canvas_region(canvas), session.ctx)[..., 3])
+    assert (h1[3] - h1[1]) == pytest.approx(h0[3] - h0[1], abs=1)
+
+
+# ------------------------------------------------------------------ served to the UI
+
+
+def test_fonts_are_served_for_the_ui(device, tmp_path, index):
+    from fastapi.testclient import TestClient
+
+    from cppn_maker.app.server import create_app
+
+    app = create_app(Session(device, tmp_path / "work", tmp_path / "home", seed=1), None, mads_per_sec=1e15)
+    with TestClient(app, base_url="http://127.0.0.1", headers={"host": "127.0.0.1"}) as client:
+        listed = client.get("/api/fonts").json()
+        bold = next(f for f in listed if (f["family"], f["style"]) == ("Arial", "Bold"))
+        assert set(bold) == {"id", "family", "style", "weight", "italic"}
+        metrics = client.get(f"/api/fonts/{bold['id']}/metrics").json()
+        assert metrics["upm"] == 2048 and metrics["kern"]
+        file = client.get(f"/api/fonts/{bold['id']}/file")
+        assert file.status_code == 200 and file.content == (index.by_id(bold["id"]) and Path(index.by_id(bold["id"]).path).read_bytes())
+        assert client.get("/api/fonts/nope/file").status_code == 404
+
+
+# ------------------------------------------------------------------ for agents
+
+
+def test_an_agent_can_find_fonts_and_make_text(device, tmp_path):
+    from cppn_maker.mcp.studio import Studio
+
+    studio = Studio(device, tmp_path / "work", seed=4)
+    studio.call("new_project", {"width": 200, "height": 100})
+    listed = "\n".join(c["text"] for c in studio.call("list_fonts", {"query": "aria"}))
+    assert "Arial: Regular, Bold, Italic" in listed and "Times" not in listed
+    studio.call("apply", {"commands": [{"op": "add_text", "props": {"text": "Title", "font": "Arial", "style": "Bold"}}]})
+    summary = "\n".join(c["text"] for c in studio.call("get_document", {}))
+    assert "text 'Title' in Arial Bold 48pt" in summary
+
+
+# ------------------------------------------------------------------ the same layout in the UI
+
+CASES = json.loads((Path(__file__).parent / "fixtures" / "text_layout_cases.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", CASES["cases"], ids=lambda c: c["text"][:20] or "empty")
+def test_layout_matches_the_cases_the_ui_is_held_to(case):
+    """tests/fixtures/text_layout_cases.json holds the UI's layout (frontend/src/text/layout.ts) to
+    the same answers, so its preview puts every glyph where the engine draws it."""
+    from dataclasses import asdict
+
+    lay = layout(case["text"], CASES["metrics"], CASES["dpi"], **case["opts"])
+    got = {"glyphs": [asdict(g) for g in lay.glyphs], "lines": [asdict(l) for l in lay.lines], "size": lay.size, "ascent": lay.ascent, "descent": lay.descent, "bounds": list(lay.bounds)}
+    assert json.dumps(got, sort_keys=True) == json.dumps(case["expected"], sort_keys=True)

@@ -8,6 +8,7 @@ import { Block, Choice, Setting } from "../kit";
 import { Button, Section } from "./controls";
 import { maskLayers, maskTile, type MaskTile } from "../layers/maskSources";
 import { marks } from "../state/store";
+import { TextSettings } from "../text/CharacterBar";
 import { Icon } from "../effects/icons";
 import { BrushIcon, ImageIcon, LayerIcon, MaskIcon, NoneIcon, SnapBackIcon } from "./icons";
 
@@ -81,6 +82,7 @@ export function LayerTab({ layer }: { layer: Layer }) {
           }}
         />
       </div>
+      {layer.kind === "text" && <TextSettings layer={layer} />}
 
       <Section
         title="Position"

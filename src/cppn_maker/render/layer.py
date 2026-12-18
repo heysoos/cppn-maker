@@ -10,7 +10,7 @@ import torch
 from ..assets.sample import image_extent, sample_image
 from ..assets.store import AssetStore
 from ..color import parse_hex, parse_hex_alpha
-from ..document.model import Canvas, CPPNLayer, FillLayer, ImageLayer, Layer, NetworkSpec
+from ..document.model import Canvas, CPPNLayer, FillLayer, ImageLayer, Layer, NetworkSpec, TextLayer
 from ..net import expr
 from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import NetRegistry
@@ -224,6 +224,10 @@ def render_layer(
     should_cancel: Callable[[], bool] | None = None,
 ) -> torch.Tensor:
     """(H, W, 4) float32 in [0, 1]."""
+    if isinstance(layer, TextLayer):
+        from ..text.render import render_text
+
+        return render_text(layer, canvas, region, ctx.device)
     lxy = to_layer_space(region_grid(region, ctx.device), layer.transform)
     px = pixel_size(region) / layer.transform.scale
     aspect = canvas.width_px / canvas.height_px

@@ -17,6 +17,9 @@ import { strokeCommand } from "../state/brush";
 import { dragMode, fillCommand, snapAngle, marqueeResult, paintSelection, tracePath, type Selection, type SelectionOp } from "../state/selection";
 import { Stamper, type Box as TipBox } from "../render/tips";
 import { brushTarget, strokeWhere } from "../layers/kinds";
+import { attachPreview, holdFrame } from "../text/preview";
+import { typeOwns } from "../text/keys";
+import { TextOverlay, textBox } from "../text/TextOverlay";
 
 
 function cssColour(name: string): [number, number, number] {
@@ -34,6 +37,7 @@ const imageInfo = new Map<string, { width: number; height: number; content: [num
 
 /** The transform box of a layer: around what it shows. `ready` is called when a missing size arrives. */
 function boxFor(layer: Layer, aspect: number, ready: () => void): Box {
+  if (layer.kind === "text") return textBox(layer, ready) ?? layerBox(layer.transform, aspect);
   if (layer.kind !== "image") return layerBox(layer.transform, aspect);
   const info = imageInfo.get(layer.asset);
   if (info === undefined) {
@@ -238,6 +242,7 @@ export function CanvasView() {
     let chrome: Chrome = { well: cssColour("--c-well"), checkA: cssColour("--c-check-a"), checkB: cssColour("--c-check-b") };
     const ledger = new RequestLedger();
     let dirty = true;
+    const offPreview = attachPreview({ compositor, invalidate: () => invalidate(), view: currentView }); // text drawn in the page while it is typed
     let stroke: Stroke | null = null;
     const strokeCanvas = document.createElement("canvas"); // the stroke's coverage, in screen pixels
     /** A point in the document, in the stroke canvas's pixels. */
@@ -373,6 +378,7 @@ export function CanvasView() {
       if (!ledger.accepts(`layer:${frame.header.layer}`, frame.header.req, frame.header.final)) return; // superseded
       const doc = useApp.getState().doc;
       if (!doc || !settles("layer", frame)) return;
+      if (holdFrame(frame)) return; // a text layer drawn in the page until the engine catches up
       compositor.setLayerFrame(frame, doc);
       invalidate();
     });
@@ -465,6 +471,8 @@ export function CanvasView() {
     const onPointerDown = (event: PointerEvent) => {
       const state = useApp.getState();
       if (!state.doc) return;
+      // the type overlay handles its own pointer: React's stopPropagation comes too late for this listener
+      if (typeOwns(event.target) && event.button !== 1 && !spaceHeld) return;
       const layer = selectedLayer(state);
       const panning = state.tool === "hand" || event.button === 1 || spaceHeld;
       if (event.button !== 0 && !panning) return;
@@ -765,6 +773,7 @@ export function CanvasView() {
       window.removeEventListener("keyup", onKey);
       window.removeEventListener("blur", onBlur);
       offNone();
+      offPreview();
     };
   }, []);
 
@@ -773,6 +782,7 @@ export function CanvasView() {
     <div ref={wrapRef} className="canvas-view" data-tool={tool}>
       <canvas ref={glRef} className="canvas-gl" />
       <canvas ref={overlayRef} className="canvas-overlay" />
+      <TextOverlay />
     </div>
   );
 }

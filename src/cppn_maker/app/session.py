@@ -46,6 +46,7 @@ from ..document.model import (
     Transform,
     new_id,
     ImageLayer,
+    TextLayer,
 )
 from ..effects import registry as effect_registry
 from ..document.colour import apply_adjust_props
@@ -62,6 +63,7 @@ from ..project.file import load_project, save_project
 from ..net.coords import canvas_region, compose, inverse, pixel_size, region_grid, to_layer_space
 from ..paint import brush, selection as marquee, tips
 from ..render.layer import MAX_MASK_DEPTH, RenderContext, build_inputs, render_layer, render_mask, to_rgba
+from ..text.ops import TextOps, text_key
 
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
@@ -100,6 +102,8 @@ def render_key(layer: Layer, weights_version: int, canvas: Canvas | None = None)
         return _digest(["cppn", dataclasses.asdict(layer.net), layer.z, transform, weights_version, _shape(canvas)])
     if isinstance(layer, FillLayer):
         return _digest(["fill", layer.fill, layer.color, [list(stop) for stop in layer.stops], transform, _shape(canvas)])
+    if isinstance(layer, TextLayer):  # sizes are in points, so the dpi is part of how it looks
+        return _digest(["text", text_key(layer), transform, _shape(canvas), canvas.dpi if canvas is not None else None])
     return _digest(["image", layer.asset, transform, _shape(canvas)])
 
 
@@ -258,7 +262,7 @@ def apply_net_props(layer: CPPNLayer, props: dict, z=None) -> None:
         layer.z = seeded_z(layer.net.seed, layer.net.z_dim)
 
 
-class Session:
+class Session(TextOps):
     def __init__(self, device, workdir: Path, home: Path, seed: int | None = None):
         self.device = torch.device(device)
         limit_memory(self.device)  # a step too big for the card fails, rather than crawl in borrowed memory
@@ -929,6 +933,8 @@ class Session:
                 _merge(getattr(layer, key), value)
             else:
                 setattr(layer, key, value)
+            if key == "name" and isinstance(layer, TextLayer):
+                layer.named = True  # the name no longer follows the text
         label = _LAYER_LABELS[next(iter(props))] if len(props) == 1 else "Edit layer"
         return label, None, {}
 
@@ -1751,6 +1757,8 @@ class Session:
 
         for layer in doc.layers:
             e = refit(layer.asset) if isinstance(layer, ImageLayer) else 1.0
+            if isinstance(layer, TextLayer):
+                e = new[1] / old[1]  # type is measured in canvas pixels, not in units of the canvas
             t = layer.transform
             t.tx, t.ty, t.scale = t.tx * k, t.ty * k, t.scale * k * e
             if layer.mask is not None and not layer.mask.layer:  # a mask made from a layer follows that layer

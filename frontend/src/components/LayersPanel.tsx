@@ -12,6 +12,7 @@ import { isSoloing, toggleSolo } from "../solo";
 import { newGestureId, paints, useApp } from "../state/store";
 import { Icon } from "../effects/icons";
 import { hasPixels } from "../layers/kinds";
+import { TextThumb } from "../text/CharacterBar";
 import { applyMask, rasterize } from "../actions";
 import { liveRun, trainingMark } from "../training";
 import { IconButton, pretty, Segmented, Select } from "./controls";
@@ -110,7 +111,7 @@ function SweepButton({ kind, on, apply, title, help, keys = SWEEP_KEYS, classNam
   );
 }
 
-const KIND_LABEL = { target: "Target", cppn: "CPPN", paint: "Paint", image: "Image" } as const;
+const KIND_LABEL = { target: "Target", cppn: "CPPN", paint: "Paint", image: "Image", text: "Text" } as const;
 
 /** The right-click menu of a layer row. */
 function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; at: { x: number; y: number }; onClose: () => void }) {
@@ -199,7 +200,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const setProp = (prop: "visible" | "target") => (value: boolean, gesture: string) => sendCmd({ op: "set_layer", id: layer.id, props: { [prop]: value } }, gesture);
   // what the layer is, shown as a coloured tag and stripe: a target is told apart from the artwork at a glance
-  const kind = layer.target ? "target" : layer.kind === "cppn" ? "cppn" : layer.paint ? "paint" : "image";
+  const kind = layer.target ? "target" : layer.kind === "cppn" ? "cppn" : layer.kind === "text" ? "text" : layer.paint ? "paint" : "image";
 
   return (
     <li
@@ -273,13 +274,13 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       >
         <TargetIcon />
       </SweepButton>
-      <Thumb
+      {layer.kind === "text" ? <TextThumb layer={layer} /> : <Thumb
         layer={layer}
         painting={paintingOn === "layer"}
         onPick={() => {
           if (brushOn !== "layer") setBrush({ on: "layer", erase: false });
         }}
-      />
+      />}
       <div className="layer-text">
         {renaming ? (
           <input

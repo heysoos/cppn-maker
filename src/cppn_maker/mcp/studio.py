@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 from ..app.presets import PRESET_FIELDS, PresetStore
 from ..app.session import CommandError, Session
 from ..composite.compositor import composite_region, flatten, layer_rgba
-from ..document.model import CPPNLayer
+from ..document.model import CPPNLayer, TextLayer
 from ..document.serialize import DocumentError
 from ..export.export import export_document
 from ..export.options import FORMATS, ExportOptions
@@ -51,6 +51,7 @@ TOOLS = [
     {"name": "render", "description": "Look at the artwork: returns a picture of the canvas. `layer` shows one layer alone, `target` the layers marked as training target.", "inputSchema": _obj({"width": _WIDTH, "layer": {"type": "string"}, "target": {"type": "boolean"}, "save_to": {"type": "string", "description": "Also write a PNG here."}})},
     {"name": "try_variations", "description": "Compare alternatives without changing the document: each variation's commands are applied, drawn and taken back. Returns one labelled contact sheet.", "inputSchema": _obj({"variations": {"type": "array", "items": _obj({"label": {"type": "string"}, "commands": _COMMANDS}, ("commands",))}, "width": {**_WIDTH, "description": "Width of each picture."}, "columns": {"type": "integer"}, "save_to": {"type": "string"}}, ("variations",))},
     {"name": "train", "description": "Train a CPPN layer toward its objectives (set them with the set_train command) for a number of steps or seconds, then stop. One undo step. Returns the losses and the result.", "inputSchema": _obj({"layer": {"type": "string"}, "steps": {"type": "integer"}, "seconds": {"type": "number"}}, ("layer",))},
+    {"name": "list_fonts", "description": "Font families installed on this computer, each with its styles, for text layers (the add_text and set_text commands take a `font` family and a `style`).", "inputSchema": _obj({"query": {"type": "string", "description": "Only families whose name contains this."}})},
     {"name": "undo", "description": "Take back the last change.", "inputSchema": _obj({})},
     {"name": "redo", "description": "Bring back the change undo took away.", "inputSchema": _obj({})},
     {"name": "import_image", "description": "Bring an image file into the project. Returns its asset id, for add_image, masks and training objectives.", "inputSchema": _obj({"path": {"type": "string"}}, ("path",))},
@@ -97,7 +98,10 @@ class Studio:
         s, c = self.session, self.session.doc.canvas
         lines = [f"{s.path.name if s.path else 'Untitled'}: {c.width_px} x {c.height_px} px at {c.dpi:g} dpi, {len(s.doc.layers)} layer(s), bottom first:"]
         for layer in s.doc.layers:
-            what = f"widths {layer.net.widths}" if isinstance(layer, CPPNLayer) else "paint" if layer.paint else "image"
+            if isinstance(layer, TextLayer):
+                what = f"text {layer.text[:40]!r} in {layer.font} {layer.style} {layer.size:g}pt"
+            else:
+                what = f"widths {layer.net.widths}" if isinstance(layer, CPPNLayer) else "paint" if layer.paint else "image"
             flags = "".join(f" [{f}]" for f, on in (("hidden", not layer.visible), ("target", layer.target), ("clip", layer.clip), ("mask", layer.mask is not None)) if on)
             lines.append(f"  {layer.id}  {layer.name!r}  {layer.kind}  {layer.blend} {layer.opacity:.0%}  {what}{flags}")
         return "\n".join(lines)
@@ -213,6 +217,17 @@ class Studio:
         if trainer.message:
             report["stopped"] = trainer.message
         return [_text(report), _picture(self._draw(512))]
+
+    def _tool_list_fonts(self, query: str = ""):
+        from ..text.fonts import default_index
+
+        families: dict[str, list[str]] = {}
+        for face in default_index().faces():
+            if query.lower() in face.family.lower():
+                families.setdefault(face.family, []).append(face.style)
+        if not families:
+            return [_text(f"no installed font family has {query!r} in its name")]
+        return [_text("\n".join(f"{family}: {', '.join(styles)}" for family, styles in families.items()))]
 
     def _tool_undo(self):
         return [_text("undone" if self.session.undo() else "nothing to undo")]

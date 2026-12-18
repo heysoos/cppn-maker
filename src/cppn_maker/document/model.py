@@ -299,7 +299,52 @@ class FillLayer:
     effects_on: bool = True  # the whole stack on or off, keeping each effect's own eye
 
 
-Layer = CPPNLayer | ImageLayer | FillLayer
+TEXT_ALIGNS = ("left", "center", "right", "justify")
+STROKE_POSITIONS = ("outside", "center", "inside")
+
+
+@dataclass(kw_only=True)
+class TextLayer:
+    """Type, drawn from a font at whatever resolution the layer is rendered at.
+
+    Point text (`box` None) starts on its first baseline at the layer's origin; paragraph text
+    wraps inside `box`, [width, height] in canvas pixels, whose top-left corner is the origin.
+    Sizes are in points at the canvas's dpi (`size`, `leading`, `baseline`), the stroke in canvas
+    pixels, tracking in thousandths of an em. One style covers the whole layer."""
+
+    id: str
+    name: str
+    text: str = ""
+    font: str = "Arial"  # family, as the font names it
+    style: str = "Regular"  # the face within the family, as the font names it
+    size: float = 48.0
+    leading: float | None = None  # None: auto, 120% of the size
+    tracking: float = 0.0
+    kerning: bool = True  # the font's own pair kerning
+    align: str = "left"  # one of TEXT_ALIGNS; justify only changes paragraph text
+    color: str = "#000000"
+    stroke_color: str = "#ffffff"
+    stroke_width: float = 0.0
+    stroke_position: str = "outside"  # one of STROKE_POSITIONS
+    hscale: float = 1.0
+    vscale: float = 1.0
+    baseline: float = 0.0  # shift up, points
+    caps: bool = False
+    box: list[float] | None = None
+    named: bool = False  # renamed by hand: the name no longer follows the text
+    kind: str = "text"
+    visible: bool = True
+    opacity: float = 1.0
+    blend: str = "normal"
+    transform: Transform = field(default_factory=Transform)
+    mask: Mask | None = None
+    target: bool = False  # part of the training target, not of the picture
+    clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
+    effects: list[Effect] = field(default_factory=list)  # applied in order, after the layer is drawn
+    effects_on: bool = True  # the whole stack on or off, keeping each effect's own eye
+
+
+Layer = CPPNLayer | ImageLayer | FillLayer | TextLayer
 
 
 @dataclass

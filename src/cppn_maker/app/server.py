@@ -46,6 +46,7 @@ from .places import Places
 from .presets import PRESET_FIELDS, PresetError
 from .session import CommandError, Session, apply_net_props, mask_key
 from ..train.losses import vgg_weights_present
+from ..text.routes import add_font_routes
 from .worker import BACKGROUND, FAST, RENDER, Worker
 
 INIT_FIELDS = ("init", "init_weight", "init_bias", "init_nu", "init_k")  # what a starting-weights preview may change
@@ -822,6 +823,8 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
         region = Region(x0, y0, x1, y1, width, height)
         data = await asyncio.wrap_future(worker.submit(lambda: _to_bytes(composite_region(session.doc, region, session.ctx))))
         return Response(data, media_type="application/octet-stream")
+
+    add_font_routes(app)
 
     if static_dir is not None and (Path(static_dir) / "index.html").is_file():
         app.mount("/", _UI(directory=static_dir, html=True), name="ui")
