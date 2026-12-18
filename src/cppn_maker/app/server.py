@@ -756,6 +756,15 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
         """The losses of a layer's training so far, for the chart when no run is going."""
         return JSONResponse(await asyncio.wrap_future(worker.submit(lambda: session.train_history(layer_id), priority=FAST)), headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/layers/{layer_id}/weights")
+    async def layer_weights(layer_id: str):
+        """The layer's weights as a chain of matrices, for the weights view."""
+        try:
+            got = await asyncio.wrap_future(worker.submit(lambda: session.weights(layer_id), priority=FAST))
+        except CommandError as e:
+            return JSONResponse({"message": str(e)}, status_code=404)
+        return JSONResponse(got, headers={"Cache-Control": "no-store"})
+
     @app.get("/api/recent/{index}/thumb")
     async def recent_thumb(index: int):
         # the picture saved inside a recent project, for File > Open recent

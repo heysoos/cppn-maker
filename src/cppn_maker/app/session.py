@@ -51,7 +51,8 @@ from ..document.model import (
 from ..effects import registry as effect_registry
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
 from ..factory import new_cppn_layer, new_image_layer
-from ..net.cppn import CPPNNet, NetRegistry, load_matching, seeded_z, shape_signature
+from ..net.cppn import CPPNNet, NetRegistry, build_network, load_matching, seeded_z, shape_signature
+from ..net import weights as wview
 from ..train.sampling import to_document
 from ..train.trainer import Trainer, through, trained_effects
 from ..net.presets import PRESETS
@@ -65,7 +66,7 @@ from ..render.layer import MAX_MASK_DEPTH, RenderContext, build_inputs, render_l
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
 _TRAIN_FIELDS = {f.name for f in dataclasses.fields(TrainSpec)}
-_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "remove_layer", "rasterize_layer", "apply_effects", "apply_mask"}
+_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "set_weights", "reset_weights", "remove_layer", "rasterize_layer", "apply_effects", "apply_mask"}
 _LAYER_LABELS = {
     "name": "Rename layer",
     "visible": "Show or hide layer",
@@ -200,6 +201,7 @@ class Session:
         self.doc = Document(Canvas(3000, 2000, 300.0), [new_cppn_layer("Layer 1", self._seed(seed))])
         self._clipboard: list[_Copied] = []  # outlives undo, and opening another project
         self._originals: dict[str, dict] = {}  # for the edit being applied: new layer id -> its original weights
+        self._edits: dict[str, dict] = {}  # and layer id -> its weights edited by hand (training carries on)
         self._trainings: dict[str, dict] = {}  # and new layer id -> where the layer it copies left off training
         self.path: Path | None = None
         self.dirty = False
@@ -296,7 +298,7 @@ class Session:
             self.train_stop()  # the run ends, as its own undo step, before its network is replaced
         before = doc_to_json(self.doc)
         new_doc = doc_from_json(before)
-        self._originals, self._trainings = {}, {}
+        self._originals, self._trainings, self._edits = {}, {}, {}
         try:
             label, created, copy_from = handler(new_doc, cmd)
             validate(new_doc)
@@ -383,7 +385,8 @@ class Session:
         for i in changed:
             if i in old and i in new:
                 new[i].trained_steps = 0  # these weights start again from the seed
-        before_weights = {i: self._clone_state(old[i]) for i in changed if i in old}
+        edits = {i: s for i, s in self._edits.items() if i in old and i in new and i not in changed}
+        before_weights = {i: self._clone_state(old[i]) for i in changed | edits.keys() if i in old}
         before_training = {i: self.ctx.nets.training(old[i]) for i in changed if i in old}
         copies = {new_id_: self._clone_state(old[src]) for new_id_, src in copy_from.items()}
 
@@ -396,11 +399,15 @@ class Session:
                 self.ctx.nets.load_state(new[new_id_], state)
             for i, state in loads.items():
                 load_matching(self.ctx.nets.get(new[i]), state)  # what no longer fits stays as seeded
-            after_weights = {i: self._clone_state(new[i]) for i in changed if i in new}
+            for i, state in edits.items():
+                load_matching(self.ctx.nets.get(new[i]), state)
+            after_weights = {i: self._clone_state(new[i]) for i in changed | edits.keys() if i in new}
         except Exception as e:  # e.g. out of memory: leave everything exactly as it was
             self.doc = old_doc
             self.ctx.nets.restore(old_nets)
             raise CommandError(f"that network could not be built: {e}") from e
+        for i in edits:
+            self._bump(i)
         for i in changed:
             self._bump(i)
             self.ctx.nets.drop_anchor(i)  # a rebuilt network has no "original" until it is trained
@@ -886,6 +893,138 @@ class Session:
             setattr(spec, key, [Objective(**o) for o in value] if key == "objectives" else value)
         layer.train = spec
         return "Training settings", None, {}
+
+    # ---------------------------------------------------------------- weights
+
+    def weights(self, layer_id: str) -> dict:
+        """The layer's weights as a chain of matrices (see net/weights.py), each row a neuron's
+        incoming weights, as base64 float32 row-major; and what the first layer reads and the last writes."""
+        layer = self._layer_by_id(layer_id)
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("only CPPN layers have weights")
+        net = self.ctx.nets.get(layer)
+        b64 = lambda t: base64.b64encode(t.detach().float().cpu().contiguous().numpy().tobytes()).decode()
+        layers = []
+        for parts, bias in wview.chain(net):
+            w = wview.matrix(parts)
+            layers.append({"rows": w.shape[0], "cols": w.shape[1], "w": b64(w), "b": None if bias is None else b64(bias)})
+        return {
+            "layers": layers,
+            "inputs": wview.input_labels(layer.net),
+            "outputs": wview.output_labels(layer.net),
+            "version": self._weights_version.get(layer_id, 0),
+            "original": self.ctx.nets.anchor(layer) is not None,
+        }
+
+    def _editable(self, doc, cmd) -> tuple[CPPNLayer, CPPNNet]:
+        """The layer and a copy of its network to edit; the edit is kept for _commit."""
+        layer = _find(doc, cmd["id"])
+        live = self._layer_by_id(layer.id)
+        if not isinstance(layer, CPPNLayer) or not isinstance(live, CPPNLayer):
+            raise CommandError("only CPPN layers have weights")
+        if shape_signature(layer.net) != shape_signature(live.net):
+            raise CommandError("change the network or its weights, not both in one step")
+        with torch.inference_mode(False):
+            net = CPPNNet(layer.net)
+            net.load_state_dict(self._clone_state(live))
+        return layer, net
+
+    @staticmethod
+    def _where(chain, cmd) -> tuple[int | None, int | None, int | None]:
+        """The layer, neuron and input a command names (None: all of them), checked against the chain."""
+        i, j, k = cmd.get("layer"), cmd.get("neuron"), cmd.get("input")
+        if i is None and (j is not None or k is not None) or j is None and k is not None:
+            raise CommandError("name a layer for a neuron, and a neuron for an input")
+        if i is not None and not 0 <= int(i) < len(chain):
+            raise CommandError(f"the network has {len(chain)} layers of weights")
+        if j is not None:
+            rows, cols = chain[int(i)][0][0].shape[0], sum(p.shape[1] for p in chain[int(i)][0])
+            if not 0 <= int(j) < rows:
+                raise CommandError(f"that layer has {rows} neurons")
+            if k is not None and not 0 <= int(k) < cols:
+                raise CommandError(f"that neuron has {cols} inputs")
+        return (None if i is None else int(i)), (None if j is None else int(j)), (None if k is None else int(k))
+
+    def _op_set_weights(self, doc, cmd):
+        """One neuron's incoming `weights` (all of them) and/or `bias`, or one weight (`input`, `value`)."""
+        layer, net = self._editable(doc, cmd)
+        chain = wview.chain(net)
+        i, j, k = self._where(chain, cmd)
+        if j is None:
+            raise CommandError("name the neuron whose weights to set")
+        parts, bias = chain[i]
+        w = wview.matrix(parts).clone()
+        values = []
+        if k is not None:
+            values.append(float(cmd["value"]))
+            w[j, k] = values[-1]
+        if "weights" in cmd:
+            row = [float(v) for v in cmd["weights"]]
+            if len(row) != w.shape[1]:
+                raise CommandError(f"that neuron has {w.shape[1]} inputs, not {len(row)}")
+            values += row
+            w[j] = torch.tensor(row)
+        if "bias" in cmd:
+            if bias is None:
+                raise CommandError("the neurons of this layer have no bias")
+            values.append(float(cmd["bias"]))
+        if not values:
+            raise CommandError("give weights, a bias, or an input and its value")
+        if not all(math.isfinite(v) for v in values):
+            raise CommandError("weights must be finite numbers")
+        with torch.no_grad():
+            wview.write(parts, w)
+            if "bias" in cmd:
+                bias[j] = float(cmd["bias"])
+        self._edits[layer.id] = {key: v.detach().cpu().clone() for key, v in net.state_dict().items()}
+        return "Edit weights", None, {}
+
+    def _op_reset_weights(self, doc, cmd):
+        """Put back the weights `to` "start" (as seeded), "zero" or "original" (from before training):
+        all of them, or one `layer`, `neuron` (its bias too) or `input`."""
+        layer, net = self._editable(doc, cmd)
+        to = cmd["to"]
+        if to == "start":
+            source = build_network(layer.net, "cpu").state_dict()
+        elif to == "original":
+            source = self.ctx.nets.anchor(self._layer_by_id(layer.id))
+            if source is None:
+                raise CommandError("this layer has no original: it is kept when training starts")
+        elif to == "zero":
+            source = None
+        else:
+            raise CommandError(f"reset weights to 'start', 'zero' or 'original', not {to!r}")
+        chain = wview.chain(net)
+        i, j, k = self._where(chain, cmd)
+        with torch.inference_mode(False):
+            other = CPPNNet(layer.net)
+            if source is not None:
+                other.load_state_dict(source)
+        with torch.no_grad():
+            if i is None and source is not None:
+                net.load_state_dict(other.state_dict())  # every parameter, the Fourier waves too
+            else:
+                src = wview.chain(other)
+                for n, (parts, bias) in enumerate(chain):
+                    if i is not None and n != i:
+                        continue
+                    w, sw = wview.matrix(parts).clone(), wview.matrix(src[n][0])
+                    sw = sw * 0 if source is None else sw
+                    sb = None if bias is None else (src[n][1].detach() * 0 if source is None else src[n][1].detach())
+                    if j is None:
+                        w = sw.clone()
+                        if bias is not None:
+                            bias.copy_(sb)
+                    elif k is None:
+                        w[j] = sw[j]
+                        if bias is not None:
+                            bias[j] = sb[j]
+                    else:
+                        w[j, k] = sw[j, k]
+                    wview.write(parts, w)
+        self._edits[layer.id] = {key: v.detach().cpu().clone() for key, v in net.state_dict().items()}
+        what = {"start": "Restore weights", "zero": "Zero weights", "original": "Weights to original"}[to]
+        return what, None, {}
 
     def _op_reseed(self, doc, cmd):
         layer = _find(doc, cmd["id"])
