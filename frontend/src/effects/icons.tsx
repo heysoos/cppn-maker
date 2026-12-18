@@ -28,6 +28,7 @@ const PATHS = {
   eyeoff: '<path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5z" opacity=".6"/><path d="M2.5 13.5l11-11"/>',
   dup: '<rect x="5" y="5" width="8" height="8" rx="1.2"/><path d="M3 10.5V4a1 1 0 0 1 1-1h6.5"/>',
   del: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/>',
+  eyedropper: '<path d="M10.5 2.5a1.8 1.8 0 0 1 2.6 2.6l-1.6 1.6.8.8-1.1 1.1-3.8-3.8 1.1-1.1.8.8z"/><path d="M8.3 5.9 3.6 10.6 3 13l2.4-.6 4.7-4.7"/>',
   flask: '<path d="M6 2h4M7 2v4L3 12.6c-.4.7.1 1.4.9 1.4h8.2c.8 0 1.3-.7.9-1.4L9 6V2"/><path d="M4.6 10h6.8"/>',
   angle: '<path d="M3 13h10"/><path d="M3 13l8-7"/><path d="M8 13a5 5 0 0 0-1.4-3.5"/>',
   radius: '<circle cx="8" cy="8" r="6"/><path d="M8 8h6"/><circle cx="8" cy="8" r=".9" fill="currentColor"/>',

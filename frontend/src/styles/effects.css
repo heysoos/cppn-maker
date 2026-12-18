@@ -917,3 +917,47 @@
   color: var(--c-ink-dim);
   font-weight: 600;
 }
+
+/* Colour to alpha: the colours by distance over the opacity curve, with range and falloff marks */
+.fx-c2a {
+  position: relative;
+  margin: var(--s-1) 0 var(--s-2);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.fx-c2a-strip {
+  position: absolute;
+  inset: 0 0 auto 0;
+  background: var(--checker);
+  border-radius: 2px;
+}
+.fx-c2a-svg {
+  position: relative;
+  display: block;
+  overflow: visible;
+}
+.fx-c2a-gone {
+  fill: var(--c-ink-dim);
+  opacity: 0.12;
+}
+.fx-c2a-curve {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 1.5;
+}
+.fx-c2a-mark {
+  stroke: var(--c-ink-dim);
+  stroke-dasharray: 2 2;
+}
+.fx-c2a-grip {
+  fill: var(--c-accent);
+}
+.fx-c2a-swatch {
+  stroke: var(--c-ink-dim);
+  stroke-width: 0.5;
+}
+.fx-colour-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}

@@ -26,3 +26,13 @@ export function soloDoc(doc: Doc, solo: readonly string[]): Doc {
 export function toggleSolo(current: readonly string[], id: string): string[] {
   return current.includes(id) ? current.filter((each) => each !== id) : [...current, id];
 }
+
+/** What an effect's eyedropper reads: its layer by itself, plain (full opacity, no mask or blend),
+ *  with that effect and every one after it switched off, so the colour picked is the one it sees. */
+export function beforeEffect(doc: Doc, at: { layer: string; effect: string }): Doc {
+  const layer = doc.layers.find((l) => l.id === at.layer);
+  if (!layer) return doc;
+  const from = layer.effects.findIndex((e) => e.id === at.effect);
+  const effects = layer.effects.map((e, i) => (from >= 0 && i >= from ? { ...e, enabled: false } : e));
+  return { ...doc, layers: [{ ...layer, effects, visible: true, target: false, clip: false, opacity: 1, blend: "normal", mask: null }] };
+}

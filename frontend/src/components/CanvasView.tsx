@@ -1,6 +1,6 @@
 // The live canvas: WebGL composite, a 2D overlay for the frame and crop marks, pointer tools,
 // and the loop that asks the engine for rasters once things have settled.
-import { isSoloing, soloDoc } from "../solo";
+import { isSoloing, soloDoc, beforeEffect } from "../solo";
 import { shownDoc } from "../targetView";
 import { useEffect, useRef } from "react";
 import { Compositor, type Chrome } from "../gl/compositor";
@@ -448,9 +448,9 @@ export function CanvasView() {
     /** The colour under the pointer, as the canvas shows it (less the effect being picked for). */
     const sampleAt = (event: PointerEvent, without?: Eyedropper["without"]): string => {
       const state = useApp.getState();
-      let doc = state.doc!;
-      if (without) doc = { ...doc, layers: doc.layers.map((l) => (l.id === without.layer ? { ...l, effects: l.effects.map((e) => (e.id === without.effect ? { ...e, enabled: false } : e)) } : l)) };
-      const shown = isSoloing(doc, state.solo) ? soloDoc(doc, state.solo) : shownDoc(doc, state.targetView);
+      const doc = state.doc!;
+      // an effect's eyedropper reads its layer as the effect receives it; Alt reads what is on screen
+      const shown = without ? beforeEffect(doc, without) : isSoloing(doc, state.solo) ? soloDoc(doc, state.solo) : shownDoc(doc, state.targetView);
       const [x, y] = toDoc(event);
       const h = 0.5 / state.viewport.zoom;
       const px = compositor.readComposite(shown, { x0: x - h, y0: y - h, x1: x + h, y1: y + h, width: 1, height: 1 });

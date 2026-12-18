@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Doc, Layer } from "./protocol";
-import { isSoloing, soloDoc, toggleSolo } from "./solo";
+import { beforeEffect, isSoloing, soloDoc, toggleSolo } from "./solo";
 
 const layer = (id: string, more: Partial<Layer> = {}) => ({ id, name: id, kind: "cppn", visible: true, opacity: 0.8, blend: "screen", target: false, clip: false, mask: null, ...more }) as unknown as Layer;
 const doc = { canvas: { width_px: 30, height_px: 20 }, layers: [layer("a"), layer("b", { visible: false, clip: true }), layer("c", { target: true }), layer("d")] } as unknown as Doc;
@@ -45,5 +45,16 @@ describe("turning solo on and off, layer by layer", () => {
     expect(toggleSolo(["a"], "b")).toEqual(["a", "b"]);
     expect(toggleSolo(["a", "b"], "a")).toEqual(["b"]);
     expect(toggleSolo(["b"], "b")).toEqual([]);
+  });
+});
+
+describe("what an effect's eyedropper reads", () => {
+  it("is the layer by itself, as it goes into that effect, at full opacity", () => {
+    const fx = (id: string) => ({ id, kind: "blur", enabled: true, params: {} });
+    const withFx = { ...doc, layers: [layer("a"), layer("b", { effects: [fx("e1"), fx("e2"), fx("e3")] } as Partial<Layer>), layer("c")] } as unknown as Doc;
+    const seen = beforeEffect(withFx, { layer: "b", effect: "e2" });
+    expect(seen.layers.map((l) => l.id)).toEqual(["b"]);
+    expect(seen.layers[0]).toMatchObject({ visible: true, opacity: 1, blend: "normal", mask: null });
+    expect(seen.layers[0].effects.map((e) => e.enabled)).toEqual([true, false, false]);
   });
 });
