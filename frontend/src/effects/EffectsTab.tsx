@@ -16,6 +16,7 @@ import type { AmountSpec, ChoiceSpec, FlagSpec } from "../settings/spec";
 import { newGestureId, useApp } from "../state/store";
 import { useUi } from "../actions";
 import { ColourAlphaChart } from "./ColourAlphaChart";
+import { SurrogateCard } from "./SurrogateCard";
 import { pins, usePins } from "./effectList";
 import { settingFor } from "./catalogue";
 import { EffectIcon, Icon, isIconName, type IconName } from "./icons";
@@ -185,26 +186,39 @@ export function dropTo(from: number, slot: number): number | null {
   return to === from ? null : to;
 }
 
-/** The dumbbell mark of an effect training does not see exactly. `full` adds its words. */
-export function TrainingMark({ spec, full }: { spec: EffectSpec; full?: boolean }) {
+/** The dumbbell mark of an effect training does not see exactly. `full` adds its words. Hovering it
+ *  opens the ≈ card: the curve you see, the smooth one training uses, and why. */
+export function TrainingMark({ spec, full, params }: { spec: EffectSpec; full?: boolean; params?: Record<string, unknown> }) {
+  const [at, setAt] = useState<DOMRect | null>(null);
   const badge = trainingBadge(spec);
   if (!badge) return null;
   const soft = spec.training === "soft";
   return (
-    <span className="fx-train-mark" data-soft={soft || undefined} {...helpAttrs(badge.label, badge.help || (soft ? "Training sees a smooth stand-in for this effect." : "Training does not see this effect."))}>
+    <span
+      className="fx-train-mark"
+      data-soft={soft || undefined}
+      onPointerEnter={(e) => setAt(e.currentTarget.getBoundingClientRect())}
+      onPointerLeave={() => setAt(null)}
+      {...helpAttrs(badge.label, badge.help || (soft ? "Training sees a smooth stand-in for this effect." : "Training does not see this effect."))}
+    >
       <Icon name={soft ? "train" : "untrained"} size={12} />
       {full ? badge.label : soft ? "≈" : null}
+      {at && <SurrogateCard spec={spec} params={params ?? defaultParams(spec)} at={at} />}
     </span>
   );
 }
 
+function defaultParams(spec: EffectSpec): Record<string, unknown> {
+  return Object.fromEntries(spec.params.map((p) => [p.name, p.default]));
+}
+
 /** An effect's marks in a corner of its picture: how training treats it, and (on picker tiles) whether it has an Example. */
-function Marks({ spec, example }: { spec: EffectSpec; example?: boolean }) {
+function Marks({ spec, example, params }: { spec: EffectSpec; example?: boolean; params?: Record<string, unknown> }) {
   const flask = example && spec.example;
   if (!trainingBadge(spec) && !flask) return null;
   return (
     <span className="fx-marks">
-      <TrainingMark spec={spec} />
+      <TrainingMark spec={spec} params={params} />
       {flask && (
         <span className="fx-example-mark" {...helpAttrs("Example", "This effect has an Example in its settings: a small scene that shows what it is for.")}>
           <Icon name="flask" size={12} />
@@ -529,7 +543,7 @@ function Step({ layer, raw, index, spec, selected, result, ghost, stepRef, onPic
       <span className="fx-no">{index + 1}</span>
       <span className="fx-thumb">
         <Pic raw={raw} look={layer} upTo={upToStep(layer, index)} />
-        {spec && <Marks spec={spec} />}
+        {spec && <Marks spec={spec} params={{ ...defaultParams(spec), ...effect.params }} />}
       </span>
       <span className="fx-name">
         {spec && <EffectIcon svg={spec.icon} />}
@@ -639,7 +653,7 @@ function EffectSettings({ layer, raw, effect, index, spec }: { layer: Layer; raw
         <span className="fx-title-name" {...helpAttrs(spec.label, spec.help)}>
           {spec.label}
         </span>
-        <TrainingMark spec={spec} full />
+        <TrainingMark spec={spec} full params={{ ...defaultParams(spec), ...effect.params }} />
         <span className="grow" />
         {spec.example && (
           <button type="button" className="button" onClick={() => send({ type: "place_example", kind: spec.kind, above: layer.id } satisfies PlaceExampleMessage)} {...helpAttrs("Example", "Adds a small example that shows what this effect is for.")}>

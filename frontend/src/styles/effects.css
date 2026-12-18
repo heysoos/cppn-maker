@@ -961,3 +961,117 @@
   align-items: center;
   gap: var(--s-1);
 }
+
+/* the ≈ card: what training uses in place of an effect it cannot follow exactly */
+.sg-card {
+  position: fixed;
+  z-index: 50;
+  width: 300px;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  background: var(--c-bench-2);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow-pop);
+  font: 12px/1.45 var(--font-ui);
+  color: var(--c-ink);
+  pointer-events: none;
+}
+.sg-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.sg-kind {
+  font-weight: 600;
+}
+.sg-name {
+  color: var(--c-ink-dim);
+}
+.sg-plot {
+  display: block;
+}
+.sg-plot text {
+  fill: var(--c-ink-faint);
+  font: 10px var(--font-ui);
+}
+.sg-axis {
+  stroke: var(--c-line);
+}
+.sg-slope {
+  fill: color-mix(in srgb, var(--c-series-2) 25%, transparent);
+  stroke: var(--c-series-2);
+  stroke-width: 1.5;
+}
+.sg-hard {
+  fill: none;
+  stroke: var(--c-ink-faint);
+  stroke-dasharray: 4 3;
+}
+.sg-soft {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-width: 2;
+}
+.sg-legend {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  column-gap: 8px;
+  row-gap: 3px;
+  align-items: center;
+  color: var(--c-ink-dim);
+  font-size: 11px;
+}
+.sg-legend i {
+  display: block;
+  height: 0;
+  border-top: 2px solid;
+}
+.sg-legend i.hard {
+  border-top: 2px dashed var(--c-ink-faint);
+}
+.sg-legend i.soft {
+  border-color: var(--c-accent);
+}
+.sg-legend i.slope {
+  height: 8px;
+  border-top: 1.5px solid var(--c-series-2);
+  background: color-mix(in srgb, var(--c-series-2) 25%, transparent);
+  border-radius: 1px;
+}
+.sg-legend b {
+  color: var(--c-ink);
+  font-weight: 600;
+}
+.sg-eq {
+  padding: 6px 8px;
+  border-radius: var(--r-1);
+  background: var(--c-well);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sg-row {
+  display: block;
+}
+.sg-row + .sg-row {
+  color: var(--c-ink-dim);
+  font-size: 11px;
+  margin-top: 2px;
+}
+.sg-eq i {
+  font-style: italic;
+  margin-right: 0.06em;
+}
+.sg-op {
+  padding: 0 0.18em;
+  color: var(--c-ink-dim);
+}
+.sg-fn {
+  font-weight: 500;
+}
+.sg-say {
+  margin: 0;
+  color: var(--c-ink-dim);
+}
