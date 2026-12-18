@@ -155,7 +155,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         {showVariations && <Variations layer={layer} mayRestart={mayRestart} />}
       </Section>
 
-      <Section title="Presets">
+      <Section title="Presets" help="Built-in: a shape, the rest at defaults. Saved: shape, inputs, zoom, output; weights if kept, else from the seed.">
         <PresetGrid layer={layer} onApply={(recipe) => void applyPreset(recipe)} />
       </Section>
 

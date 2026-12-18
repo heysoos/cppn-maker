@@ -11,6 +11,7 @@ import { BrushBar } from "./BrushBar";
 import { FillBar, MarqueeBar } from "./SelectBars";
 import { BrushIcon, BucketIcon, EraserIcon, FitIcon, MarqueeIcon, HandIcon, MoveIcon, RotateIcon, ScaleIcon } from "./icons";
 import { LayersPanel } from "./LayersPanel";
+import { helpAttrs } from "../kit/help";
 import { HelpBar, HoverScope } from "../kit/HoverScope";
 import { LayerTab } from "./LayerTab";
 import { NetworkTab } from "./NetworkTab";
@@ -83,7 +84,8 @@ function Splitter({ kind }: { kind: "width" | "layers" }) {
       className={`splitter splitter-${kind}`}
       role="separator"
       aria-orientation={kind === "width" ? "vertical" : "horizontal"}
-      title="Drag to resize. Double-click to put it back."
+      title="Resize"
+      {...helpAttrs("Resize", kind === "width" ? "The side panel's width; remembered." : "Layers list height; remembered.", "Drag resizes · double-click resets")}
       onDoubleClick={() => save(undefined)}
       onPointerDown={(e) => {
         e.preventDefault();
@@ -297,7 +299,9 @@ export function App() {
       <WeightsDrawer />
       <aside className="side">
         <Splitter kind="width" />
-        <LayersPanel />
+        <HoverScope bodyClass="layers-scope">
+          <LayersPanel />
+        </HoverScope>
         <Splitter kind="layers" />
         <Properties />
       </aside>

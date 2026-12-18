@@ -10,6 +10,7 @@ import { lockedNames, presetRecipe, recipeMatches, type PresetRecipe } from "../
 import type { CPPNLayer } from "../protocol";
 import { drawOwnLook, rawPicture, type Look, type RawPicture } from "../render/ownLook";
 import { useApp } from "../state/store";
+import { helpAttrs } from "../kit/help";
 import { Button, pretty } from "./controls";
 import { LockIcon } from "./icons";
 
@@ -73,7 +74,7 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
       {locked.length > 0 && (
         <div className="preset-locks">
           <LockIcon open={false} />
-          <span title="Presets and Randomise leave locked settings as they are. The pictures below already include them.">
+          <span {...helpAttrs("Locked", "Presets and Randomise keep locked settings; the pictures include them.")}>
             Locked, so presets keep {locked.length === 1 ? "it" : "them"}: {locked.map(lockLabel).join(", ")}
           </span>
           <Button onClick={() => clearLocks(layer.id)} title="Unlock every setting of this layer">
@@ -88,11 +89,7 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
               type="button"
               className="preset-tile"
               onClick={() => onApply(recipes[i])}
-              title={
-                preset.weights
-                  ? `${preset.name}: its network, weights, latent, inputs and zoom. Everything else goes back to the defaults.`
-                  : `${preset.builtin ? pretty(preset.name) : preset.name}: ${preset.builtin ? "this shape, with everything else back at the defaults" : "its shape, inputs, zoom and colour output"}. Weights come from the seed.`
-              }
+              title={preset.builtin && !preset.weights ? pretty(preset.name) : preset.name}
             >
               <canvas
                 ref={(el) => {
@@ -112,7 +109,7 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
       </div>
       {naming === null ? (
         <div className="row">
-          <Button onClick={() => setNaming("")} title="Keep this network's shape, inputs, zoom and colour output as a preset">
+          <Button onClick={() => setNaming("")} title="Saves the shape, inputs, zoom and colour output as a preset">
             Save preset
           </Button>
         </div>

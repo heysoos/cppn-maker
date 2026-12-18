@@ -700,11 +700,11 @@ function GoalTiles({ objectives, layerId, chosen, onChoose, onRemove, onAdd, dis
             }}
             {...helpAttrs(title(o), `${CATEGORIES[look.category].label}. ${look.help}`, `Bar: its ${look.anchor ? "strength" : "weight"} · click shows its settings · right-click removes it`)}
           >
-            <GoalThumb o={o} layerId={layerId} />
-            <span className="kit-goal-name">
+            <span className="kit-goal-pic">
+              <GoalThumb o={o} layerId={layerId} />
               {look.anchor && <AnchorIcon />}
-              {title(o)}
             </span>
+            <span className="kit-goal-name">{title(o)}</span>
             <span className="kit-goal-bar">
               <i style={{ width: `${weightBar(o.weight) * 100}%`, background: look.colour }} />
             </span>
