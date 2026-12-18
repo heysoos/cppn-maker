@@ -58,6 +58,12 @@ def gamut_clip(lab: torch.Tensor) -> torch.Tensor:
     return torch.where(inside, lin, scaled).clamp(0.0, 1.0)  # the clamp only trims rounding
 
 
+def grey_lightness(v: torch.Tensor) -> torch.Tensor:
+    """An sRGB grey value (0..1) -> its OKLab lightness, so a lightness output reads as RGB's grey
+    would (a mid output is mid grey, not darker). Kept off 0, where the cube root's slope is infinite."""
+    return srgb_to_linear(v).clamp_min(1e-6) ** (1 / 3)
+
+
 def oklab_to_srgb(lab: torch.Tensor) -> torch.Tensor:
     """OKLab (..., 3) -> gamma-encoded sRGB in 0..1, out-of-gamut colours clipped by hue."""
     return linear_to_srgb(gamut_clip(lab))

@@ -306,3 +306,14 @@ def test_a_bad_gradient_colour_error_names_the_accepted_forms(tmp_path, device):
     lid = s.doc.layers[0].id
     with pytest.raises((CommandError, DocumentError), match="#rgb"):
         s.apply({"op": "set_net", "id": lid, "props": {"gradient": [[0, "black"], [1, "#fff"]]}})
+
+
+def test_oklab_lightness_output_reads_like_an_rgb_grey():
+    """A neutral OKLab output of v is the grey RGB shows for v: a fresh network, its outputs about
+    0.5, is mid grey in both, not darker in OKLab."""
+    from cppn_maker.render.layer import to_rgba
+
+    for v in (0.0, 0.25, 0.5, 0.8, 1.0):
+        raw = torch.tensor([[v, 0.0, 0.0]])
+        rgb = to_rgba(raw, _layer("oklab").net)[0, :3]
+        assert torch.allclose(rgb, torch.full((3,), v), atol=2e-3), (v, rgb)

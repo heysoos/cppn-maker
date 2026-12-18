@@ -160,7 +160,7 @@ export function PaletteWindow({ layer, onClose }: { layer: CPPNLayer; onClose: (
   const shown: Palette = { stops: draft.gradient ?? pal.stops, loop: draft.gradient_loop ?? pal.loop, space: draft.gradient_space ?? pal.space };
 
   return (
-    <div className="scrim" onPointerDown={onScrimDown}>
+    <div className="scrim scrim-faint" onPointerDown={onScrimDown}>
       <div className="pw" role="dialog" aria-label="Palette" aria-modal="true" ref={win.ref} style={win.style}>
         <div className="pw-head" {...win.handle}>
           Palette
@@ -350,6 +350,7 @@ function drawWheel(cv: HTMLCanvasElement | null, h: HarmonySettings) {
     g.fill();
   }
   const ink = css("--c-ink");
+  const shade = css("--c-bench");
   const rr = (R + r0) / 2;
   harmonyHues(h.mode, h.hue, h.spread).forEach((hue, i) => {
     const x = c + rr * Math.cos(rad(hue));
@@ -366,7 +367,11 @@ function drawWheel(cv: HTMLCanvasElement | null, h: HarmonySettings) {
     g.arc(x, y, i === 0 ? 15 : 10, 0, Math.PI * 2);
     g.fillStyle = rgbToHex(lchToRgb(0.72, h.chroma, hue));
     g.fill();
-    g.lineWidth = 3;
+    g.strokeStyle = shade; // a dark halo, then a light rim: the dot stands out from the ring it sits on
+    g.lineWidth = 9;
+    g.stroke();
+    g.strokeStyle = ink;
+    g.lineWidth = 4;
     g.stroke();
   });
 }
