@@ -10,6 +10,8 @@ export type ChoiceOption<T extends string | number = string> = {
   swatch?: string;
   /** A CSS background or an image URL, drawn as a small picture. */
   picture?: string;
+  /** A line icon (effects/icons.tsx) drawn beside the label. */
+  glyph?: string;
 };
 
 /** A number in a range: drawn as a meter row (drag, right-click resets). */
@@ -30,7 +32,7 @@ export type AmountSpec = {
   rebuilds?: boolean;
   /** A CSS background drawn along the bottom of the row: what each value looks like. */
   strip?: string;
-  /** An icon beside the row (effects/icons.tsx), for settings the canvas tools also change. */
+  /** An icon beside the row (effects/icons.tsx). */
   icon?: string;
 };
 
@@ -43,10 +45,12 @@ export type ChoiceSpec<T extends string | number = string> = {
   options: readonly ChoiceOption<T>[];
   look?: "chips" | "tiles";
   rebuilds?: boolean;
+  /** An icon beside the row (effects/icons.tsx). */
+  icon?: string;
 };
 
 /** On or off: a check. */
-export type FlagSpec = { kind: "flag"; label: string; help: string; default: boolean; rebuilds?: boolean };
+export type FlagSpec = { kind: "flag"; label: string; help: string; default: boolean; rebuilds?: boolean; icon?: string };
 
 export type SettingSpec = AmountSpec | ChoiceSpec<string> | ChoiceSpec<number> | FlagSpec;
 

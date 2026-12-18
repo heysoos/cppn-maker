@@ -10,7 +10,7 @@ import { CHART_FULL, lossAxis, panView, pinnedHeight, shownSteps, wheelZooms, zo
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
 import { Button, IconButton, NumberField, Pair, Section, Segmented, Select, Slider, Toggle } from "./controls";
-import { FadeIcon, FalloffIcon, ImageIcon, LayerIcon, OriginalIcon, RailGoalsIcon, RailLearningIcon, RailSamplingIcon, RailWarmupIcon, TargetIcon, TrashIcon } from "./icons";
+import { DetailIcon, FadeIcon, FalloffIcon, ImageIcon, LayerIcon, OriginalIcon, PixelsIcon, RailGoalsIcon, RailLearningIcon, RailSamplingIcon, RailWarmupIcon, StyleIcon, TargetIcon, TrashIcon } from "./icons";
 import { Rail } from "./Rail";
 import { useWidth } from "../kit/useWidth";
 import { lrPlan, type LrInput } from "../kit/lr";
@@ -22,15 +22,18 @@ import { GoalChart } from "./GoalChart";
 import { KeepColourFixed, RatesLink, RatesMark } from "./RatesLink";
 import { gridDots, samplingHint, type Samples } from "../kit/samples";
 import { afterRemove, selectedGoal } from "../kit/goals";
-import { AnchorIcon, Bars, Block, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
+import { AnchorIcon, Bars, Block, CheckedPicture, Choice, FadeProfile, helpAttrs, IconRow, Setting } from "../kit";
 import { TRAIN } from "../settings/train";
 import { needsGrid } from "../effects/catalogue";
-import { CATEGORIES, describeObjective, goalItem, goalName, METHODS, OBJECTIVE, OTHER_GOALS, SOURCES, weightBar, type AddItem, type GoalMethod, type GoalSource } from "../settings/objectives";
+import { CATEGORIES, describeObjective, goalBadge, goalItem, goalName, METHODS, OBJECTIVE, OTHER_GOALS, SOURCES, weightBar, type AddItem, type GoalBadge, type GoalMethod, type GoalSource } from "../settings/objectives";
 
 const title = goalName;
 
 const SOURCE_ICONS: Record<GoalSource, () => JSX.Element> = { image: ImageIcon, layers: TargetIcon, layer: LayerIcon, original: OriginalIcon };
 export const OTHER_ICONS = [FadeIcon, FalloffIcon, () => <AnchorIcon />];
+const METHOD_ICONS: Record<GoalMethod, () => JSX.Element> = { pixels: PixelsIcon, style: StyleIcon, detail: DetailIcon };
+// a goal tile's corner badge; the anchor has its own mark on the other corner
+const BADGE_ICONS: Record<Exclude<GoalBadge, "anchor">, () => JSX.Element> = { ...SOURCE_ICONS, style: StyleIcon, detail: DetailIcon, vignette: FadeIcon, falloff: FalloffIcon };
 
 /** What the original's picture changes with: the kept weights and the effects (colour ones included) it is trained through. */
 function useOriginalVersion(layerId: string): string | null {
@@ -686,6 +689,8 @@ function GoalTiles({ objectives, layerId, chosen, onChoose, onRemove, onAdd, dis
     <div ref={ref} className="kit-goals">
       {objectives.map((o) => {
         const look = describeObjective(o);
+        const badge = goalBadge(o);
+        const Badge = badge && badge !== "anchor" ? BADGE_ICONS[badge] : null;
         return (
           <button
             key={o.id}
@@ -704,6 +709,11 @@ function GoalTiles({ objectives, layerId, chosen, onChoose, onRemove, onAdd, dis
             <span className="kit-goal-pic">
               <GoalThumb o={o} layerId={layerId} />
               {look.anchor && <AnchorIcon />}
+              {Badge && (
+                <i className="kit-goal-badge">
+                  <Badge />
+                </i>
+              )}
             </span>
             <span className="kit-goal-name">{title(o)}</span>
             <span className="kit-goal-bar">
@@ -731,7 +741,7 @@ function GoalTiles({ objectives, layerId, chosen, onChoose, onRemove, onAdd, dis
             })}
           </div>
           <span className="kit-add-head">By</span>
-          <Segmented value={method} resetTo="pixels" options={(Object.keys(METHODS) as GoalMethod[]).map((m) => ({ value: m, label: METHODS[m].label }))} onChange={setMethod} help="How the source is compared: pixel by pixel, by texture and colour, or by how much detail there is." />
+          <Segmented value={method} resetTo="pixels" options={(Object.keys(METHODS) as GoalMethod[]).map((m) => { const Icon = METHOD_ICONS[m]; return { value: m, label: METHODS[m].label, icon: <Icon /> }; })} onChange={setMethod} help="How the source is compared: pixel by pixel, by texture and colour, or by how much detail there is." />
           <span className="kit-add-head">Other</span>
           <div className="kit-add-tiles kit-add-other">
             {OTHER_GOALS.map((item, i) => {
@@ -1150,7 +1160,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
           label: "Goals",
           icon: <RailGoalsIcon />,
           content: (
-            <Section fixed title="Objectives" help="What this layer learns. Several goals are added together by their weights.">
+            <Section fixed title="Goals" help="What this layer learns. Several goals are added together by their weights.">
               <GoalTiles objectives={spec.objectives} layerId={layer.id} chosen={chosen} onChoose={setChosenId} onRemove={removeGoal} onAdd={add} disabled={(item) => !!item.needs?.includes("other-layer") && others.length === 0} />
               {spec.objectives.length === 0 && <p className="caption">No goals yet</p>}
               {spec.objectives.map(
@@ -1181,7 +1191,9 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
                 {!cosine && <Setting spec={TRAIN.lr_decay} value={spec.lr_decay} onChange={(lr_decay, g) => set({ lr_decay }, g)} />}
                 {!cosine && spec.lr_decay < 1 && <Setting spec={TRAIN.decay_every} value={spec.decay_every} onChange={(decay_every, g) => set({ decay_every: Math.max(1, Math.round(decay_every)) }, g)} />}
                 <div {...helpAttrs("Stop after", "How many steps a run takes. 0 trains until you stop it.")}>
-                  <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
+                  <IconRow icon="stop">
+                    <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
+                  </IconRow>
                 </div>
               </LrGroup>
               <RatesLink layer={layer} />
@@ -1254,7 +1266,9 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
                 <Setting spec={TRAIN.coord_noise} value={spec.coord_noise} onChange={(coord_noise, g) => set({ coord_noise }, g)} />
               </Pair>
               <Setting spec={TRAIN.mask_aware} value={spec.mask_aware} onChange={(mask_aware) => set({ mask_aware })} />
-              <NumberField label="Repaint every" resetTo={DEFAULT_TRAIN.preview_every} value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
+              <IconRow icon="refresh">
+                <NumberField label="Repaint every" resetTo={DEFAULT_TRAIN.preview_every} value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
+              </IconRow>
             </Section>
           ),
         },
@@ -1275,7 +1289,9 @@ function PointsPerStep({ layer, spec, onChange }: { layer: CPPNLayer; spec: Trai
   const times = shown / evenGrid;
   return (
     <>
-      <Slider label={TRAIN.scatter_points.label} help={TRAIN.scatter_points.help} value={shown} min={TRAIN.scatter_points.min} max={top} log digits={0} resetTo={evenGrid} onChange={(v, gesture) => onChange(storedPoints(v, evenGrid), gesture)} />
+      <IconRow icon={TRAIN.scatter_points.icon}>
+        <Slider label={TRAIN.scatter_points.label} help={TRAIN.scatter_points.help} value={shown} min={TRAIN.scatter_points.min} max={top} log digits={0} resetTo={evenGrid} onChange={(v, gesture) => onChange(storedPoints(v, evenGrid), gesture)} />
+      </IconRow>
       <div className="row points-note">
         <Button onClick={() => onChange(0)} disabled={spec.points === 0} help="Use as many points as the even grid has pixels at this resolution, and keep following it when the resolution changes.">
           Match grid
@@ -1387,7 +1403,7 @@ function SamplingView({ layer, spec, src, boxes, hot, draw }: { layer: CPPNLayer
   const patchy = spec.sampling === "patches"; // the patches are what to look at: the grid's dots would only hide them
   const drawn = dots.map(([x, y], i) => <circle key={i} cx={x * w} cy={y * H} r={r} />);
   const [x0, y0, x1, y1] = s.box;
-  const help = "Where each training step compares the layer with its targets, drawn over the first picture goal. Resolution sets how many pixels, Look at where they go, Position noise how much they move, and the mask option hides what the mask hides.";
+  const help = "Where each training step compares the layer with its targets, drawn over the first picture goal. Resolution sets how many pixels, Area where they go, Position noise how much they move, and the mask option hides what the mask hides.";
   return (
     <div ref={ref} className="kit-samples-wrap">
       <div className="kit-samples" style={{ width: w, height: H }} data-drawing={drawOn || undefined} {...pointer} {...helpAttrs("Sampling", help)}>

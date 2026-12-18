@@ -192,6 +192,19 @@ export function goalName(o: Pick<Objective, "kind" | "source" | "spectrum">): st
   return `${source.one} ${o.kind === "style" ? "style" : "detail"}`;
 }
 
+export type GoalBadge = GoalSource | "style" | "detail" | "vignette" | "falloff" | "anchor";
+
+/** The icon in a goal tile's corner: the one it was picked by in the + Goal menu. A goal that
+ * compares by style or detail shows its method; one that compares pixels, its source. */
+export function goalBadge(o: Pick<Objective, "kind" | "source" | "spectrum">): GoalBadge | null {
+  if (o.kind === "anchor") return "anchor";
+  if (o.kind === "text") return null;
+  if (o.source === "vignette") return "vignette";
+  if (o.kind === "spectral") return o.source === "image" && o.spectrum !== "image" ? "falloff" : "detail";
+  if (o.kind === "style") return "style";
+  return o.source as GoalSource;
+}
+
 /** The goal that matches `source` by `method`. */
 export function goalItem(source: GoalSource, method: GoalMethod): AddItem {
   const kind = METHODS[method].kind;

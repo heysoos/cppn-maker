@@ -19,3 +19,20 @@ describe("mask sources", () => {
     expect(maskSource(layer("a"))).toBe("");
   });
 });
+
+describe("mask source tiles", () => {
+  it("lights none, an image, the brush on the mask, or a layer", async () => {
+    const { maskTile } = await import("./maskSources");
+    expect(maskTile(layer("a"), false)).toBe("none");
+    expect(maskTile(layer("a", imageMask), false)).toBe("image");
+    expect(maskTile(layer("a", { ...imageMask, asset: "", layer: "b" }), false)).toBe("layer");
+    expect(maskTile(layer("a"), true)).toBe("paint");
+    expect(maskTile(layer("a", imageMask), true)).toBe("paint");
+  });
+
+  it("the Layer tile's choices are this layer, then the others", async () => {
+    const { maskLayers } = await import("./maskSources");
+    const layers = [layer("a"), layer("b"), layer("c")];
+    expect(maskLayers(layers[1], layers).map((o) => o.label)).toEqual(["This layer", "Lc", "La"]);
+  });
+});

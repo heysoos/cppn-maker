@@ -20,3 +20,17 @@ export function maskSources(layer: Layer, layers: Layer[]): { value: string; lab
     ...(from && !layers.some((l) => l.id === from) ? [{ value: from, label: "A layer that is gone" }] : []),
   ];
 }
+
+export type MaskTile = "none" | "image" | "paint" | "layer";
+
+/** Which Source tile is lit: the brush while it paints this mask, else what the mask is made from. */
+export function maskTile(layer: Layer, painting: boolean): MaskTile {
+  if (painting) return "paint";
+  const mask = layer.mask;
+  return !mask ? "none" : mask.layer ? "layer" : "image";
+}
+
+/** The layers a mask can be read from, under the Layer tile: this one, then the others top first. */
+export function maskLayers(layer: Layer, layers: Layer[]): { value: string; label: string }[] {
+  return maskSources(layer, layers).filter((o) => o.value !== "" && o.value !== "image");
+}

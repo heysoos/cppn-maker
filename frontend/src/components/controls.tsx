@@ -301,7 +301,7 @@ export function pretty(name: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-type SegmentedProps<T extends string | number> = { label?: string; value: T; options: readonly { value: T; label: string; help?: string }[]; onChange: (value: T) => void; resetTo?: T; help?: string };
+type SegmentedProps<T extends string | number> = { label?: string; value: T; options: readonly { value: T; label: string; help?: string; icon?: ReactNode }[]; onChange: (value: T) => void; resetTo?: T; help?: string };
 
 /** A row of mutually exclusive choices, all visible at once. */
 export function Segmented<T extends string | number>({ label, value, options, onChange, resetTo, help }: SegmentedProps<T>) {
@@ -318,6 +318,7 @@ export function Segmented<T extends string | number>({ label, value, options, on
     >
       {options.map((o) => (
         <button type="button" role="tab" key={String(o.value)} aria-selected={o.value === value} onClick={() => onChange(o.value)} {...(o.help ? helpAttrs(o.label, o.help) : {})}>
+          {o.icon}
           {o.label}
         </button>
       ))}
@@ -393,13 +394,16 @@ export function Pair({ children }: { children: ReactNode }) {
   return <div className="meter-pair">{children}</div>;
 }
 
-export function Section({ title, children, actions, folded = false, help, fixed = false }: { title: string; children: ReactNode; actions?: ReactNode; folded?: boolean; help?: string; fixed?: boolean }) {
+export function Section({ title, children, actions, folded = false, help, fixed = false, icon }: { title: string; children: ReactNode; actions?: ReactNode; folded?: boolean; help?: string; fixed?: boolean; icon?: ReactNode }) {
   const [open, toggle] = useFold(title, folded);
   if (fixed)
     return (
       <section className="section">
         <header className="section-head">
-          <h3>{title}</h3>
+          <h3>
+            {icon}
+            {title}
+          </h3>
           {actions}
         </header>
         {children}
@@ -412,7 +416,10 @@ export function Section({ title, children, actions, folded = false, help, fixed 
           <svg className="section-chev" viewBox="0 0 10 10" aria-hidden>
             <path d="M3 1.5 7 5 3 8.5" />
           </svg>
-          <h3>{title}</h3>
+          <h3>
+            {icon}
+            {title}
+          </h3>
         </button>
         {open && actions}
       </header>

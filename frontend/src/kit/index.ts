@@ -5,7 +5,7 @@ export { Block, Card } from "./Card";
 export { Choice, type ChoiceItem } from "./Choice";
 export { HELP_DEFAULT, helpAttrs } from "./help";
 export { HelpBar, HoverScope } from "./HoverScope";
-export { Setting } from "./Setting";
+export { IconRow, Setting } from "./Setting";
 export { AnchorIcon, CategoryLegend } from "./bits";
 export { Bars } from "./Bars";
 export { CheckedPicture, FadeProfile } from "./Fade";

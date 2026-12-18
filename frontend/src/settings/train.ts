@@ -10,6 +10,7 @@ export const TRAIN = {
     log: true,
     digits: 6,
     default: 1e-3,
+    icon: "stepSize",
   }),
   optimizer: choice({
     label: "Optimiser",
@@ -26,6 +27,7 @@ export const TRAIN = {
     min: 0.1,
     max: 1,
     default: 1,
+    icon: "decay",
   }),
   decay_every: amount({
     label: "Decay every",
@@ -36,6 +38,7 @@ export const TRAIN = {
     digits: 0,
     suffix: " steps",
     default: 1000,
+    icon: "every",
   }),
   warmup: amount({
     label: "Warmup",
@@ -46,14 +49,15 @@ export const TRAIN = {
     digits: 0,
     suffix: " steps",
     default: 100,
+    icon: "warmup",
   }),
   schedule: choice({
     label: "Schedule",
     help: "How the rate comes down. Cosine eases it to the end rate at Stop after; without a limit, Decay applies.",
     default: "cosine",
     options: [
-      { value: "step", label: "Steps", help: "Multiplied by Decay every so many steps." },
-      { value: "cosine", label: "Cosine", help: "A smooth fall to the end rate at Stop after." },
+      { value: "step", label: "Steps", glyph: "steps", help: "Multiplied by Decay every so many steps." },
+      { value: "cosine", label: "Cosine", glyph: "cosine", help: "A smooth fall to the end rate at Stop after." },
     ],
   }),
   lr_end: amount({
@@ -65,6 +69,7 @@ export const TRAIN = {
     digits: 0,
     suffix: "%",
     default: 0.1,
+    icon: "lrEnd",
   }),
   clip_norm: amount({
     label: "Clip gradients",
@@ -73,6 +78,7 @@ export const TRAIN = {
     max: 10,
     digits: 2,
     default: 1,
+    icon: "clip",
   }),
   ema: amount({
     label: "Smoothing",
@@ -81,6 +87,7 @@ export const TRAIN = {
     max: 0.999,
     digits: 3,
     default: 0,
+    icon: "smooth",
   }),
   first_lr: amount({
     label: "First layer rate",
@@ -91,6 +98,7 @@ export const TRAIN = {
     digits: 2,
     suffix: "x",
     default: 1,
+    icon: "firstLayer",
   }),
   fourier_anneal: amount({
     label: "Coarse to fine",
@@ -101,6 +109,7 @@ export const TRAIN = {
     digits: 0,
     suffix: " steps",
     default: 0,
+    icon: "chirp",
   }),
   grad_norm: flag({
     label: "Equalise layer gradients",
@@ -116,17 +125,17 @@ export const TRAIN = {
     label: "Resolution",
     help: "How many pixels across each training step looks at. Higher learns finer detail and takes longer per step.",
     default: 256,
-    options: [64, 128, 256, 384, 512].map((v) => ({ value: v, label: String(v) })),
+    options: [64, 128, 256, 384, 512].map((v) => ({ value: v, label: String(v), glyph: `res${v}` })),
   }),
   sampling: choice({
-    label: "Look at",
+    label: "Area",
     help: "Which places a training step compares with the target. Point at each choice to read what it does.",
     default: "grid",
     options: [
-      { value: "grid", label: "Canvas", help: "An even grid over the whole canvas, the same every step." },
-      { value: "area", label: "Target", help: "The even grid, fitted to the part of the canvas the image goals cover, so it is seen more closely." },
-      { value: "scatter", label: "Scattered", help: "New points every step where the image goals ask for something. Goals that compare whole pictures keep the grid." },
-      { value: "patches", label: "Patches", help: "The whole canvas, plus close-up squares cut afresh each step where the target has detail." },
+      { value: "grid", label: "Canvas", glyph: "sGrid", help: "An even grid over the whole canvas, the same every step." },
+      { value: "area", label: "Target", glyph: "sArea", help: "The even grid, fitted to the part of the canvas the image goals cover, so it is seen more closely." },
+      { value: "scatter", label: "Scattered", glyph: "sScatter", help: "New points every step where the image goals ask for something. Goals that compare whole pictures keep the grid." },
+      { value: "patches", label: "Patches", glyph: "sPatches", help: "The whole canvas, plus close-up squares cut afresh each step where the target has detail." },
     ],
   }),
   emphasis: amount({
@@ -135,6 +144,7 @@ export const TRAIN = {
     min: 0,
     max: 1,
     default: 0.5,
+    icon: "emphasis",
   }),
   patches: amount({
     label: "Patches per step",
@@ -144,6 +154,7 @@ export const TRAIN = {
     step: 1,
     digits: 0,
     default: 8,
+    icon: "patches",
   }),
   patch_min: amount({
     label: "Smallest patch",
@@ -155,6 +166,7 @@ export const TRAIN = {
     digits: 0,
     suffix: "%",
     default: 0.1,
+    icon: "patchSmall",
   }),
   patch_max: amount({
     label: "Largest patch",
@@ -166,6 +178,7 @@ export const TRAIN = {
     digits: 0,
     suffix: "%",
     default: 0.3,
+    icon: "patchLarge",
   }),
   patch_size: choice<number>({
     label: "Patch resolution",
@@ -182,6 +195,7 @@ export const TRAIN = {
     log: true,
     digits: 0,
     default: 65536,
+    icon: "points",
   }),
   z_noise: amount({
     label: "Latent noise",
@@ -189,6 +203,7 @@ export const TRAIN = {
     min: 0,
     max: 1,
     default: 0,
+    icon: "latentNoise",
   }),
   coord_noise: amount({
     label: "Position noise",
@@ -197,15 +212,18 @@ export const TRAIN = {
     max: 2,
     suffix: " px",
     default: 0,
+    icon: "positionNoise",
   }),
   whole_canvas: flag({
     label: "Whole canvas",
     help: "Each step also compares the whole canvas, not only the patches. Off: only the patches count.",
     default: true,
+    icon: "sGrid",
   }),
   mask_aware: flag({
-    label: "Train only where the layer's mask shows",
-    help: "Leaves out what this layer's mask hides, for image goals. No effect without a mask.",
+    label: "Mask only",
+    help: "Trains only where this layer's mask shows, for image goals. No effect without a mask.",
     default: false,
+    icon: "mask",
   }),
 };

@@ -15,7 +15,7 @@ import { allWeights, useWeights } from "../weights/useWeights";
 import { rulerMax, signColours } from "../weights/draws";
 import { bandAt, bandNames, bandScales, condense, decodeGrads, difference, gainAt, inkScale, linkShare, neuronShare, percentile, refLabel, smoothShares, spreadLabels, stack, type Grads } from "../weights/live";
 import { Button } from "./controls";
-import { CloseIcon, RateIcon, WeightsIcon } from "./icons";
+import { ChangeIcon, CloseIcon, GradientIcon, RateIcon, WeightsIcon } from "./icons";
 import { rateAfterDrag, rateAfterWheel, rateLabel, rateOf, scaleLabel, type Rate } from "../weights/rates";
 import { countLabel, WeightsHistogram } from "./WeightsHistogram";
 import { latestPoint, RestoreIcons, StatusChip } from "./WeightsStatus";
@@ -167,10 +167,11 @@ export function WeightsDrawer() {
   );
 }
 
-const VIEWS: { id: Mode; sym: string; name: string; help: string }[] = [
-  { id: "w", sym: "", name: "Weights", help: "Every weight: red above zero, blue below." },
-  { id: "d", sym: "Δ", name: "Change", help: "How far each weight has moved: since training started, or since the last restore point." },
-  { id: "g", sym: "∇", name: "Gradients", help: "How hard, and which way, training pushes each weight, before clipping." },
+// the symbol stays in the help bar's name: Δ Change, ∇ Gradients
+const VIEWS: { id: Mode; sym: string; icon: () => JSX.Element; name: string; help: string }[] = [
+  { id: "w", sym: "", icon: WeightsIcon, name: "Weights", help: "Every weight: red above zero, blue below." },
+  { id: "d", sym: "Δ", icon: ChangeIcon, name: "Change", help: "How far each weight has moved: since training started, or since the last restore point." },
+  { id: "g", sym: "∇", icon: GradientIcon, name: "Gradients", help: "How hard, and which way, training pushes each weight, before clipping." },
 ];
 
 function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void }) {
@@ -210,9 +211,9 @@ function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void 
                 data-on={shownMode === v.id || undefined}
                 disabled={off}
                 onClick={() => setMode(v.id)}
-                {...helpAttrs(v.name, off ? "Nothing to compare with yet: train or edit first." : v.help, v.id === "g" ? "Recorded while the drawer is open: training runs about 3% slower" : undefined)}
+                {...helpAttrs(`${v.sym} ${v.name}`.trim(), off ? "Nothing to compare with yet: train or edit first." : v.help, v.id === "g" ? "Recorded while the drawer is open: training runs about 3% slower" : undefined)}
               >
-                {v.sym && <i>{v.sym}</i>}
+                <v.icon />
                 {v.name}
               </button>
             );

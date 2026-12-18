@@ -238,6 +238,82 @@ export const StepIcon = ({ back }: { back?: boolean }) => (
   </Icon>
 );
 
+/** Compare by style: a brush stroke across a swatch. */
+export const StyleIcon = () => (
+  <Icon>
+    <rect x="2" y="2" width="12" height="12" rx="1.6" opacity="0.45" />
+    <path d="M3 12.6c1.6.4 3-.6 4.2-2.4s2.4-3.4 3.6-4.6 2.2-2 3.2-2.4c-.4 1.4-1.2 3-2.6 4.6S8.6 11 7 12.2s-2.6 1.4-4 .4Z" fill="currentColor" strokeWidth="1" />
+  </Icon>
+);
+/** Compare by detail: a power spectrum, strong at coarse scales and thinning toward fine ones. */
+export const DetailIcon = () => (
+  <Icon>
+    <path d="M2 14h12" opacity="0.45" />
+    <path d="M3.5 12V2.5M6.5 12V6M9.5 12V8.5M12.5 12v-2" />
+  </Icon>
+);
+/** Compare pixel by pixel: a grid of squares. */
+export const PixelsIcon = () => (
+  <Icon>
+    <rect x="2" y="2" width="12" height="12" rx="1" />
+    <path d="M6 2v12M10 2v12M2 6h12M2 10h12" opacity="0.6" />
+    <path d="M2.7 2.7h2.6v2.6H2.7zM10.7 6.7h2.6v2.6h-2.6zM6.7 10.7h2.6v2.6H6.7z" fill="currentColor" stroke="none" />
+  </Icon>
+);
+/** A palette preset: a colour bar with its stops under it. */
+export const RampIcon = () => (
+  <Icon>
+    <rect x="1.5" y="4" width="13" height="8" rx="1.4" />
+    <g fill="currentColor" stroke="none">
+      <rect x="5.5" y="4" width="3" height="8" opacity="0.3" />
+      <rect x="8.5" y="4" width="3" height="8" opacity="0.6" />
+      <path d="M11.5 4h1.6A1.4 1.4 0 0 1 14.5 5.4v5.2a1.4 1.4 0 0 1-1.4 1.4h-1.6Z" opacity="0.9" />
+    </g>
+  </Icon>
+);
+/** Colour harmony: a wheel with three colours picked from its rim. */
+export const HarmonyIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="6" opacity="0.5" />
+    <path d="M8 8V2.8M8 8l4.5 2.6M8 8l-4.5 2.6" />
+    <circle cx="8" cy="2.2" r="1.1" fill="currentColor" />
+    <circle cx="13.1" cy="11" r="1.1" fill="currentColor" />
+    <circle cx="2.9" cy="11" r="1.1" fill="currentColor" />
+  </Icon>
+);
+/** A cosine wave. */
+export const WaveIcon = () => (
+  <Icon>
+    <path d="M1.5 8c1.6-4.5 3.4-4.5 4.4 0s2.9 4.5 4.3 0 2.8-4.5 4.3 0" />
+  </Icon>
+);
+/** Loops: the end runs back into the start. */
+export const LoopIcon = () => (
+  <Icon>
+    <path d="M5 4.5h6a3.5 3.5 0 0 1 0 7H5a3.5 3.5 0 0 1 0-7" />
+    <path d="M8.6 2.4 10.8 4.5 8.6 6.6" />
+  </Icon>
+);
+/** How far each weight moved (Δ). */
+export const ChangeIcon = () => (
+  <Icon>
+    <path d="M8 2.5 14 13H2Z" />
+  </Icon>
+);
+/** How training pushes each weight (∇). */
+export const GradientIcon = () => (
+  <Icon>
+    <path d="M2 3h12L8 13.5Z" />
+  </Icon>
+);
+/** Nothing: a struck-through circle. */
+export const NoneIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="5.5" />
+    <path d="M4.2 11.8l7.6-7.6" />
+  </Icon>
+);
+
 // The section rail's pictures: 24-unit line drawings, sized by the rail.
 function RailIcon({ children }: { children: ReactNode }) {
   return (
