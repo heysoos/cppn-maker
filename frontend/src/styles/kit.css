@@ -852,6 +852,9 @@ svg [data-lit] {
 path.net-wire {
   stroke-width: 1;
 }
+path.net-wire-band {
+  stroke-width: 0.6;
+}
 
 .net-diagram .net-out-letter {
   fill: var(--c-accent-ink);

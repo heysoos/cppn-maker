@@ -103,3 +103,17 @@ describe("schedule and gradient settings", () => {
     expect(TRAIN.clip_norm.label).toMatch(/clip/i);
   });
 });
+
+describe("setting icons", () => {
+  it("the layer's place, turn and size, and the network's input scale, show icons", async () => {
+    const { LAYER } = await import("./layer");
+    const { NETWORK } = await import("./network");
+    expect([LAYER.tx.icon, LAYER.ty.icon, LAYER.rotation.icon, LAYER.scale.icon]).toEqual(["posX", "posY", "rotate", "scale"]);
+    expect(NETWORK.zoom.icon).toBe("scale");
+  });
+  it("every icon a setting names is drawn", async () => {
+    const { isIconName } = await import("../effects/icons");
+    const named = Object.values(ALL_SETTINGS).flatMap((specs) => Object.values(specs) as SettingSpec[]).filter((s) => "icon" in s && s.icon);
+    for (const s of named) expect(isIconName((s as { icon: string }).icon)).toBe(true);
+  });
+});

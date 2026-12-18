@@ -515,11 +515,11 @@
 
 .weights-nread [data-sign] {
   font-weight: 700;
-  color: var(--c-accent);
+  color: var(--c-wpos);
 }
 
 .weights-nread [data-sign="neg"] {
-  color: var(--c-series-2);
+  color: var(--c-wneg);
 }
 
 /* Learning rates set by hand, in the gradients view. */

@@ -6,6 +6,7 @@ import type { AmountSpec, ChoiceSpec, FlagSpec, SettingSpec } from "../settings/
 import { Slider, Toggle } from "../components/controls";
 import { Block } from "./Card";
 import { Choice, type ChoiceItem } from "./Choice";
+import { Icon, isIconName } from "../effects/icons";
 
 /** `bare`: the setting sits alone under a heading of the same name, so it shows no label of its own. */
 type Common = { label?: string; link?: string; lockKey?: string; bare?: boolean };
@@ -17,8 +18,8 @@ export function Setting(props: Common & { spec: SettingSpec; value: unknown; onC
   const { spec, link, lockKey } = props;
   const label = props.label ?? spec.label;
   const onChange = props.onChange as (v: unknown, gesture?: string) => void;
-  if (spec.kind === "amount")
-    return (
+  if (spec.kind === "amount") {
+    const slider = (
       <Slider
         label={label}
         value={props.value as number}
@@ -39,6 +40,16 @@ export function Setting(props: Common & { spec: SettingSpec; value: unknown; onC
         onChange={(v, g) => onChange(v, g)}
       />
     );
+    // the same icon row as an effect's settings
+    return isIconName(spec.icon) ? (
+      <div className="fx-param">
+        <Icon name={spec.icon} />
+        <div className="fx-param-control">{slider}</div>
+      </div>
+    ) : (
+      slider
+    );
+  }
   if (spec.kind === "flag") return <Toggle label={label} checked={props.value as boolean} resetTo={spec.default} help={spec.help} restarts={spec.rebuilds} onChange={(v) => onChange(v)} />;
   const options = props.options ?? spec.options;
   return (

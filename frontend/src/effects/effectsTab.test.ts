@@ -198,6 +198,7 @@ describe("a setting's icon", () => {
   it("says what kind of setting it is", () => {
     expect(paramIcon(p("angle", "amount", "angle"))).toBe("angle");
     expect(paramIcon(p("angle", "amount", "turn"))).toBe("angle");
+    expect(paramIcon(p("scale", "amount"))).toBe("scale");
     expect(paramIcon(p("radius", "amount", "size"))).toBe("radius");
     expect(paramIcon(p("size", "amount"))).toBe("radius");
     expect(paramIcon(p("centre", "point"))).toBe("centre");

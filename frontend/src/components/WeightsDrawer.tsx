@@ -1,5 +1,5 @@
-// The weights drawer under the canvas. On the left the network: every link, orange positive, blue
-// negative. Drag a column name or a neuron up or down to scale all its weights (through zero, too);
+// The weights drawer under the canvas. On the left the network: every link, red positive, blue
+// negative (Δ: green and purple, ∇: ochre and teal). Drag a column name or a neuron up or down to scale all its weights (through zero, too);
 // click a neuron to see its weights in and out as bars on the right, and drag those or its links.
 // Three views: the weights, how far they moved (Δ), or how training pushes them (∇, recorded only
 // while this view is on). In ∇ the same drags set learning rates instead. Every edit is a command,
@@ -10,9 +10,9 @@ import type { CPPNLayer } from "../protocol";
 import { HoverScope } from "../kit/HoverScope";
 import { helpAttrs } from "../kit/help";
 import { newGestureId, selectedLayer, useApp } from "../state/store";
-import { allParams, columnSizes, inputGroups, neuronLabel, type WeightLayer, type WeightsView } from "../weights/view";
+import { allParams, columnSizes, inputGroups, neuronLabel, wire, wireDist2, type WeightLayer, type WeightsView } from "../weights/view";
 import { allWeights, useWeights } from "../weights/useWeights";
-import { rulerMax } from "../weights/draws";
+import { rulerMax, signColours } from "../weights/draws";
 import { bandAt, bandNames, bandScales, condense, decodeGrads, difference, gainAt, inkScale, linkShare, neuronShare, percentile, refLabel, smoothShares, spreadLabels, stack, type Grads } from "../weights/live";
 import { Button } from "./controls";
 import { CloseIcon, RateIcon, WeightsIcon } from "./icons";
@@ -168,7 +168,7 @@ export function WeightsDrawer() {
 }
 
 const VIEWS: { id: Mode; sym: string; name: string; help: string }[] = [
-  { id: "w", sym: "", name: "Weights", help: "Every weight: orange above zero, blue below." },
+  { id: "w", sym: "", name: "Weights", help: "Every weight: red above zero, blue below." },
   { id: "d", sym: "Δ", name: "Change", help: "How far each weight has moved: since training started, or since the last restore point." },
   { id: "g", sym: "∇", name: "Gradients", help: "How hard, and which way, training pushes each weight, before clipping." },
 ];
@@ -416,7 +416,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
   useEffect(() => {
     const g = paint(canvas.current, W, H);
     if (!g) return;
-    const [pos, neg, ink, dim, accent, edited] = ["--c-accent", "--c-series-2", "--c-ink", "--c-ink-dim", "--c-accent-strong", "--c-st-edited"].map(css);
+    const [pos, neg, ink, dim, accent, edited] = [...signColours(mode), "--c-ink", "--c-ink-dim", "--c-accent-strong", "--c-st-edited"].map(css);
     const rel = mode !== "w";
     // ∇: each band on its own scale (a band with a small share still shows), eased over time
     let scales = shown.map(() => 1);
@@ -478,7 +478,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
         g.lineWidth = st.width;
         g.beginPath();
         g.moveTo(a[st.j][0], a[st.j][1]);
-        g.lineTo(b[st.i][0], b[st.i][1]);
+        g.bezierCurveTo(...wire(a[st.j], b[st.i]), b[st.i][0], b[st.i][1]);
         g.stroke();
       }
     });
@@ -664,10 +664,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
       if (k.l === 0 && groups && first && first.member(k.i, groups.of[k.j]) !== k.j) continue;
       const a = posOf(k.l, k.j);
       const b = geom.pos[k.l + 1][k.i];
-      const dx = b[0] - a[0];
-      const dy = b[1] - a[1];
-      const t = Math.max(0.06, Math.min(0.94, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
-      const d = (a[0] + t * dx - x) ** 2 + (a[1] + t * dy - y) ** 2;
+      const d = wireDist2(a, b, x, y);
       if (d < bd) [bd, best] = [d, { l: k.l, i: k.i, j: k.j }];
     }
     return best;
@@ -722,7 +719,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
         style={{ width: W, height: H }}
         {...(mode === "g"
           ? helpAttrs("Network", "How hard training pushes each weight, each band on its own scale. Click a neuron to reach its weights.", gradHelp)
-          : helpAttrs("Network", "Every weight, orange above zero, blue below. Drag a neuron to scale its weights; click it to edit them one by one.", `Right-click goes back to the ${latestPoint(view)} weights`))}
+          : helpAttrs("Network", "Every weight, red above zero, blue below. Drag a neuron to scale its weights; click it to edit them one by one.", `Right-click goes back to the ${latestPoint(view)} weights`))}
         onPointerMove={(e) => {
           const [x, y] = at(e);
           const ld = linkDrag.current;
@@ -895,7 +892,7 @@ function Side(props: Shared & { hover: Neuron | null; band: number | null; setBa
     return (
       <div className="weights-side">
         <div className="weights-side-fill" {...helpAttrs("Change", `How far each weight and bias has moved. ${RULER_HELP}`)}>
-          <WeightsHistogram values={delta} ruler="grow" title={`Δ ${refLabel(view.ref.name)}`} className="weights-hist weights-hist-fill" />
+          <WeightsHistogram values={delta} ruler="grow" title={`Δ ${refLabel(view.ref.name)}`} colours="d" className="weights-hist weights-hist-fill" />
         </div>
         {traced}
       </div>
@@ -904,7 +901,7 @@ function Side(props: Shared & { hover: Neuron | null; band: number | null; setBa
   const values = allParams({ layers: now });
   return (
     <div className="weights-side">
-      <div className="weights-side-fill" {...helpAttrs("Weights now", `Every weight and bias, blue below zero, orange above. ${RULER_HELP}`)}>
+      <div className="weights-side-fill" {...helpAttrs("Weights now", `Every weight and bias, blue below zero, red above. ${RULER_HELP}`)}>
         <WeightsHistogram values={values} ruler={rulerMax(props.layer.net)} title={countLabel(values.length)} className="weights-hist weights-hist-fill" />
       </div>
     </div>
@@ -1101,7 +1098,7 @@ function NeuronPanel({ layer, view, mode, grads, focus, setFocus, hl, setHl, dra
   useEffect(() => {
     const g = paint(canvas.current, W, CH);
     if (!g) return;
-    const [pos, neg, dim, faint, line, ink] = ["--c-accent", "--c-series-2", "--c-ink-dim", "--c-ink-faint", "--c-line", "--c-ink"].map(css);
+    const [pos, neg, dim, faint, line, ink] = [...signColours(mode), "--c-ink-dim", "--c-ink-faint", "--c-line", "--c-ink"].map(css);
     const mags = ks.map((k) => Math.abs(val(k))).sort((a, b) => a - b);
     const m = Math.max(mode === "w" ? 0.5 : 1e-9, mags[Math.floor((mags.length - 1) * 0.9)] ?? 0); // one huge weight does not shrink the rest
     items.current = [];

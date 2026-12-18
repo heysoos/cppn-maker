@@ -96,6 +96,7 @@ export function paramIcon(p: Pick<EffectParam, "name" | "kind" | "unit" | "icon"
   if (p.kind === "colour") return "swatch";
   if (p.kind === "choice") return "choice";
   if (p.kind === "flag") return "flag";
+  if (/scale|zoom/.test(p.name)) return "scale";
   if (/soft|smooth|falloff/.test(p.name)) return "soft";
   if (/levels|black|white|midtones/.test(p.name)) return "levels";
   if (p.unit === "size" || /radius|size|width/.test(p.name)) return "radius";

@@ -189,3 +189,8 @@ export function glyphSample(scheme: InitScheme): Float32Array {
   glyphs.set(scheme, out);
   return out;
 }
+
+/** The theme colours [above zero, below zero] for weights, their change (Δ) and their gradients (∇). */
+export function signColours(mode: "w" | "d" | "g"): [string, string] {
+  return [`--c-${mode}pos`, `--c-${mode}neg`];
+}
