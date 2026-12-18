@@ -110,3 +110,9 @@ def test_each_is_one_undo_step(session):
     session.apply({"op": "fill", "id": layer, "on": "layer", "colour": "#ffffff"})
     session.undo()
     assert _pixels(session, layer)[..., 3].max() == 0
+
+
+@pytest.mark.parametrize("bad", [{**LEFT, "invert": "false"}, {**LEFT, "invert": 1}, {"shape": "rect", "box": [0, 0, True, 1]}, {"shape": "rect", "box": [0, 0, "0", 1]}])
+def test_selections_take_only_booleans_and_numbers(bad):
+    with pytest.raises(ValueError):
+        parse_selection(bad)

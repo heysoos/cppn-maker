@@ -426,3 +426,32 @@ def test_layout_matches_the_cases_the_ui_is_held_to(case):
     lay = layout(case["text"], CASES["metrics"], CASES["dpi"], **case["opts"])
     got = {"glyphs": [asdict(g) for g in lay.glyphs], "lines": [asdict(l) for l in lay.lines], "size": lay.size, "ascent": lay.ascent, "descent": lay.descent, "bounds": list(lay.bounds)}
     assert json.dumps(got, sort_keys=True) == json.dumps(case["expected"], sort_keys=True)
+
+
+def test_a_stroke_wider_than_the_letters_is_solid_not_a_ring(ctx):
+    # FreeType's stroker turns a band much wider than the glyph inside out: a ring far from the letters
+    layer = text_layer(text="Hi", size=30.0, stroke_width=200.0, stroke_position="outside", stroke_color="#ff0000")
+    alpha = draw(layer, ctx=ctx)[..., 3]
+    assert alpha.min().item() > 0.99
+
+
+@pytest.mark.parametrize("props", [{"size": 10000.0, "hscale": 1.5}, {"size": 10000.0, "vscale": 0.8}, {"size": 3000.0, "hscale": 10.0, "vscale": 10.0}, {"size": 10000.0, "hscale": 10.0, "vscale": 10.0}, {"size": 10000.0}])
+def test_huge_text_renders_without_failing(ctx, props):
+    layer = text_layer(text="Hi", **props)
+    out = draw(layer, ctx=ctx)
+    assert out.shape == (100, 200, 4) and torch.isfinite(out).all()
+
+
+def test_huge_straight_text_still_covers_where_its_letters_are(ctx):
+    # an "H" 10000 pt tall centred on the canvas: the canvas sits inside one of its strokes or its gap
+    small = draw(text_layer(text="I", size=1000.0), canvas=Canvas(200, 100, dpi=72.0), ctx=ctx)[..., 3]
+    big = draw(text_layer(text="I", size=10000.0, align="center"), canvas=Canvas(200, 100, dpi=72.0), ctx=ctx)[..., 3]
+    assert small.mean().item() > 0.0 and big.mean().item() > 0.05  # not blank
+
+
+@pytest.mark.parametrize("props, word", [({"text": 5}, "text"), ({"text": None}, "text"), ({"text": ["a"]}, "text"), ({"box": ["a", "b"]}, "box"), ({"box": 3}, "box")])
+def test_wrong_types_are_refused_by_name(session, props, word):
+    made = session.apply({"op": "add_text", "props": {"text": "a"}})
+    with pytest.raises(CommandError, match=word) as e:
+        session.apply({"op": "set_text", "id": made, "props": props})
+    assert "bad command" not in str(e.value)

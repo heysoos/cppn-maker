@@ -62,7 +62,7 @@ function currentView(): View {
 }
 
 /** A brush stroke being drawn, in document coordinates; `stamper` stamps its dabs in canvas pixels. */
-type Stroke = { brush: Brush; tool: "brush" | "eraser"; on: "mask" | "layer"; id: string; gesture?: string; seed: number; points: [number, number][]; last: [number, number]; stamper: Stamper; selection: Selection | null };
+type Stroke = { brush: Brush; tool: "brush" | "eraser"; on: "mask" | "layer"; id: string; above?: string; gesture?: string; seed: number; points: [number, number][]; last: [number, number]; stamper: Stamper; selection: Selection | null };
 
 /** Copy part of a stroke's coverage into the canvas the compositor reads it from (grey, in the red channel). */
 function showCoverage(canvas: HTMLCanvasElement, stamper: Stamper, box: TipBox): void {
@@ -171,6 +171,10 @@ function drawOverlay(canvas: HTMLCanvasElement, doc: Doc, view: View, selected: 
     [area.width, area.height] = [canvas.width, canvas.height];
     const actx = area.getContext("2d")!;
     actx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // a fill never reaches past the document, even with an inverted selection
+    actx.beginPath();
+    actx.rect(left, top, right - left, bottom - top);
+    actx.clip();
     if (g.selection) paintSelection(actx, g.selection, toScreen);
     else {
       actx.fillStyle = "white"; // theme-ok: coverage, not a UI colour
@@ -310,6 +314,15 @@ export function CanvasView() {
       landing = null;
       invalidate();
     };
+    // the fill's picture is on screen once the engine has answered it and the frame with it has arrived
+    const checkLanded = () => {
+      if (!landing) return;
+      const state = useApp.getState();
+      if (state.lastAck < landing.seq) return;
+      const cached = compositor.cached().layers.get(landing.layer)?.key;
+      const key = state.renderKeys[landing.layer];
+      if (key == null || key === cached) landed();
+    };
     let frameHandle = 0;
     let pumpTimer = 0;
 
@@ -380,6 +393,7 @@ export function CanvasView() {
       if (!doc || !settles("layer", frame)) return;
       if (holdFrame(frame)) return; // a text layer drawn in the page until the engine catches up
       compositor.setLayerFrame(frame, doc);
+      checkLanded();
       invalidate();
     });
     const offNone = onMessage((message) => {
@@ -426,10 +440,14 @@ export function CanvasView() {
         const cached = compositor.cached()[mask ? "masks" : "layers"].get(pending.layer)?.key;
         if (pending.nothingComing(state.lastAck, (mask ? state.maskKeys : state.renderKeys)[pending.layer], cached)) dropPending();
       }
-      if (landing && state.lastAck >= landing.seq) {
-        const cached = compositor.cached().layers.get(landing.layer)?.key;
-        const key = state.renderKeys[landing.layer];
-        if (key == null || key === cached) landed();
+      checkLanded();
+      // Esc while dragging the eyedropper: the drag ends and the colour goes back
+      if (previous.eyedropper && !state.eyedropper && drag?.kind === "pick" && picking === previous.eyedropper) {
+        const p = picking;
+        picking = null;
+        drag = null;
+        p.cancel?.();
+        state.endGesture();
       }
       if (state.theme !== previous.theme) {
         requestAnimationFrame(() => {
@@ -464,7 +482,7 @@ export function CanvasView() {
       return "#" + Array.from(px.subarray(0, 3), (v) => v.toString(16).padStart(2, "0")).join("");
     };
     // the last stroke's end, so Shift-click can draw straight on from it
-    let lastDab: { id: string; at: [number, number] } | null = null;
+    let lastDab: { id: string; at: [number, number]; above?: string } | null = null;
     let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush" | "marquee" | "fill" | "pick"; startX: number; startY: number; start: any; gesture: string; id?: string; on?: "mask" | "layer"; starts?: { id: string; transform: Layer["transform"] }[]; middle?: boolean; moved?: boolean; box?: Box; handle?: number } = null;
     let spaceHeld = false;
 
@@ -490,7 +508,10 @@ export function CanvasView() {
       // pixels asked of a live layer go on a new paint layer above it, added in the stroke's undo step
       let target = layer;
       let paintGesture: string | undefined;
-      if (layer && !panning && marks(state.tool) && strokeWhere(layer, state.brush.on, state.tool as "brush" | "eraser" | "fill") === "above") {
+      const madeAbove = lastDab?.above === layer?.id ? state.doc?.layers.find((l) => l.id === lastDab!.id) : undefined;
+      if (layer && !panning && event.shiftKey && paints(state.tool) && madeAbove && strokeWhere(layer, state.brush.on, state.tool as "brush" | "eraser" | "fill") === "above") {
+        target = madeAbove; // Shift-click on the live layer again: the line goes on the paint layer the last stroke made
+      } else if (layer && !panning && marks(state.tool) && strokeWhere(layer, state.brush.on, state.tool as "brush" | "eraser" | "fill") === "above") {
         const id = `paint-${newGestureId()}`;
         paintGesture = newGestureId();
         state.sendCmd({ op: "add_paint", above: layer.id, id }, paintGesture); // its reply selects it
@@ -532,7 +553,7 @@ export function CanvasView() {
         const here: [number, number] = [x, y];
         const from = event.shiftKey && lastDab?.id === target.id ? lastDab.at : here;
         const stamper = new Stamper(strokeCanvas.width, strokeCanvas.height, Math.max(0.5, (brush.size / 2) * view.zoom * view.dpr), brush, brush.flow, seed, toDevice(from[0], from[1]));
-        stroke = { brush, tool: state.tool, on, id: target.id, gesture: paintGesture, seed, points: [from], last: here, stamper, selection: state.selection };
+        stroke = { brush, tool: state.tool, on, id: target.id, above: target.id !== layer.id ? layer.id : undefined, gesture: paintGesture, seed, points: [from], last: here, stamper, selection: state.selection };
         if (from !== here) {
           stroke.points.push(here);
           stamper.lineTo(...toDevice(x, y));
@@ -643,10 +664,11 @@ export function CanvasView() {
     const onPointerUp = (event: PointerEvent) => {
       if (!drag) return;
       if (drag.kind === "pick") {
-        picking?.pick(sampleAt(event, picking.without), true);
-        if (useApp.getState().eyedropper === picking) useApp.getState().setEyedropper(null);
-        picking = null;
+        const p = picking;
+        picking = null; // cleared first: the eyedropper going away below is not an Esc
         drag = null;
+        p?.pick(sampleAt(event, p.without), true);
+        if (p && useApp.getState().eyedropper === p) useApp.getState().setEyedropper(null);
         wrap.releasePointerCapture(event.pointerId);
         useApp.getState().endGesture();
         return;
@@ -657,7 +679,7 @@ export function CanvasView() {
           s.points.push(s.last);
           s.stamper.lineTo(...toDevice(s.last[0], s.last[1]));
         }
-        lastDab = { id: s.id, at: s.last };
+        lastDab = { id: s.id, at: s.last, above: s.above };
         s.stamper.finish();
         showFresh();
         useApp.getState().sendCmd({ ...strokeCommand(s.brush, s.tool, s.on, s.id, s.points, s.seed), ...(s.selection ? { selection: s.selection } : {}) } as Command, s.gesture);

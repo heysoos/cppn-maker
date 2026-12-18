@@ -853,7 +853,7 @@ function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange,
               )}
             </>
           )}
-          {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="caption">No transparency to train: set the output to RGBA in the Network tab (restarts the network).</p>}
+          {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="caption">No transparency to train: set the output to RGBA in the Network tab; the trained colours are kept.</p>}
           {o.kind === "image" && (
             <div className="kit-with-pic">
               <Setting spec={OBJECTIVE.detail} value={o.detail} onChange={(detail, g) => onChange({ detail }, g)} />

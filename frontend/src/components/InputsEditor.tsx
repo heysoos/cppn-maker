@@ -240,7 +240,7 @@ export function InputsEditor({ layer, setNet, mayRestart, onAddImage, children, 
           onClick={async () => {
             if (await mayRestart()) setNet({ inputs: [...inputs, generateExpression(generatorSettings(layer.net.normalize_inputs), new Set(inputs.map(canonical)))] });
           }}
-          help="A formula over x, y, r and a. Adding or removing an input starts the network again."
+          help="A formula over x, y, r and a. Adding or removing an input keeps the trained weights."
         >
           <i className="input-dot" data-kind="formula" /> + Input
         </Button>

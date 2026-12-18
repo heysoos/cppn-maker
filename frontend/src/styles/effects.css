@@ -1075,3 +1075,9 @@
   margin: 0;
   color: var(--c-ink-dim);
 }
+
+/* in the chain the step's Duplicate and Remove take the top corner: its marks sit at the bottom */
+.fx-step .fx-marks {
+  top: auto;
+  bottom: 2px;
+}

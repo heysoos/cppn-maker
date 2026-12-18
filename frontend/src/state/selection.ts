@@ -29,10 +29,15 @@ export function selectionFromDrag(a: [number, number], b: [number, number], shap
   return { shape, box: [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)] };
 }
 
+/** As many added or taken-away shapes as the engine takes (paint/selection.py). */
+export const MAX_PARTS = 64;
+
 /** `prev` with `next` put in its place, added to it, or taken out of it. */
 export function combineSelection(prev: Selection | null, next: Selection, op: SelectionOp): Selection | null {
   if (op === "new" || !prev) return op === "subtract" ? null : next;
-  const part = { shape: next.shape, box: next.box, op };
+  if ((prev.more?.length ?? 0) >= MAX_PARTS) return prev;
+  // an inverted selection inverts after its parts, so adding to it takes the part out first
+  const part = { shape: next.shape, box: next.box, op: prev.invert ? (op === "add" ? "subtract" : "add") : op } as const;
   return { ...prev, more: [...(prev.more ?? []), part] };
 }
 

@@ -41,7 +41,11 @@ def _set_props(layer: TextLayer, props: dict, error) -> None:
     for key, value in props.items():
         if key not in TEXT_PROPS:
             raise error(f"unknown text property {key!r}")
+        if key == "text" and not isinstance(value, str):
+            raise error("text must be a string")
         if key == "box" and value is not None:
+            if not isinstance(value, (list, tuple)) or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value):
+                raise error("a text box is [width, height] in points, or null")
             value = [float(v) for v in value]
         if key in ("size", "tracking", "stroke_width", "hscale", "vscale", "baseline") and isinstance(value, int) and not isinstance(value, bool):
             value = float(value)

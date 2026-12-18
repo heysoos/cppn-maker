@@ -32,6 +32,8 @@ class SelectionError(ValueError):
 
 def _point(p, what: str) -> tuple[float, float]:
     try:
+        if any(isinstance(v, (bool, str)) for v in p[:2]):
+            raise TypeError
         x, y = float(p[0]), float(p[1])
     except (TypeError, ValueError, IndexError):
         raise SelectionError(f"{what} must be a point [x, y]") from None
@@ -66,7 +68,10 @@ def parse_selection(data) -> dict | None:
             parts.append({**_shape(part), "op": part["op"]})
         if parts:
             out["more"] = parts
-    if data.get("invert"):
+    invert = data.get("invert", False)
+    if not isinstance(invert, bool):
+        raise SelectionError("a selection's 'invert' is true or false")
+    if invert:
         out["invert"] = True
     return out
 

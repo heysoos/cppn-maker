@@ -239,7 +239,6 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
                 <Choice
                   label="Alpha"
                   help={NETWORK.alpha.help}
-                  restarts
                   value={net.alpha ? "on" : "off"}
                   options={[
                     { value: "off", label: "Opaque", picture: "var(--c-ink-faint)" },

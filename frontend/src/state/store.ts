@@ -146,7 +146,8 @@ export type AppState = {
 };
 
 /** `pick` gets each colour as "#rrggbb", with `done` on release; `without` leaves out the effect being set, so it does not pick its own result. */
-export type Eyedropper = { pick: (hex: string, done: boolean) => void; without?: { layer: string; effect: string } };
+/** A colour picked off the canvas: `pick` on every move and on release; `cancel` (Esc mid-drag) puts back what was there. */
+export type Eyedropper = { pick: (hex: string, done: boolean) => void; cancel?: () => void; without?: { layer: string; effect: string } };
 
 const EMPTY_UNDO: UndoInfo = { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null };
 

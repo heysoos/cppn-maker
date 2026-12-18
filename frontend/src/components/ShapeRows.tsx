@@ -37,7 +37,6 @@ export function ShapeRows({ layer, onWidths, onActivations }: { layer: CPPNLayer
             digits={0}
             suffix=" units"
             commitOnRelease
-            restarts
             resetTo={NETWORK.width.default}
             lockKey={`${layer.id}/w${i}`}
             help={NETWORK.width.help}
@@ -65,10 +64,10 @@ export function ShapeRows({ layer, onWidths, onActivations }: { layer: CPPNLayer
         </div>
       ))}
       <div className="row shape-foot">
-        <Button disabled={widths.length >= MAX_LAYERS * 4} onClick={() => onWidths([...widths, widths[widths.length - 1]])} help="Add a layer at the end." restarts>
+        <Button disabled={widths.length >= MAX_LAYERS * 4} onClick={() => onWidths([...widths, widths[widths.length - 1]])} help="Add a layer at the end.">
           + Layer
         </Button>
-        <Button disabled={widths.length <= 1} onClick={() => onWidths(widths.slice(0, -1))} help="Remove the last layer." restarts>
+        <Button disabled={widths.length <= 1} onClick={() => onWidths(widths.slice(0, -1))} help="Remove the last layer.">
           − Layer
         </Button>
       </div>

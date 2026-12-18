@@ -171,7 +171,7 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
               e.preventDefault();
               setUnits(b.index, NETWORK.width.default);
             }}
-            {...helpAttrs(`Layer ${b.index + 1}`, `${b.units} units: taller means more.`, `Drag up or down (40 px doubles), Shift for fine · right-click: ${NETWORK.width.default} · ⟲ starts the network again`)}
+            {...helpAttrs(`Layer ${b.index + 1}`, `${b.units} units: taller means more.`, `Drag up or down (40 px doubles), Shift for fine · right-click: ${NETWORK.width.default}`)}
           >
             <rect className="net-bar-hit" x={b.x - 14} y={b.top - 16} width="28" height={b.h + 16} />
             <rect className="net-bar" x={b.x - 9} y={b.top} width="18" height={b.h} rx="4" />
@@ -212,11 +212,11 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
         </g>
       ))}
       <g className="net-addrm">
-        <g role="button" data-off={net.widths.length >= MOST_LAYERS || undefined} onClick={() => net.widths.length < MOST_LAYERS && onWidths(addLayer(net.widths))} {...helpAttrs("Add a layer", "One more layer at the end, as wide as the last.", "⟲ starts the network again")}>
+        <g role="button" data-off={net.widths.length >= MOST_LAYERS || undefined} onClick={() => net.widths.length < MOST_LAYERS && onWidths(addLayer(net.widths))} {...helpAttrs("Add a layer", "One more layer at the end, as wide as the last: it starts as a pass-through, so the picture stays.")}>
           <rect x={PILL_W + 30} y={H - 16} width="16" height="14" rx="3" />
           <text x={PILL_W + 38} y={H - 5} textAnchor="middle">+</text>
         </g>
-        <g role="button" data-off={net.widths.length <= 1 || undefined} onClick={() => net.widths.length > 1 && onWidths(net.widths.slice(0, -1))} {...helpAttrs("Remove a layer", "Takes away the last layer.", "⟲ starts the network again")}>
+        <g role="button" data-off={net.widths.length <= 1 || undefined} onClick={() => net.widths.length > 1 && onWidths(net.widths.slice(0, -1))} {...helpAttrs("Remove a layer", "Takes away the last layer; the others keep their trained weights.")}>
           <rect x={PILL_W + 50} y={H - 16} width="16" height="14" rx="3" />
           <text x={PILL_W + 58} y={H - 5} textAnchor="middle">−</text>
         </g>

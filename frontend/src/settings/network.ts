@@ -25,7 +25,7 @@ export const NETWORK = {
     ],
   }),
   fourier_scale: amount({ label: "Feature scale", icon: "scale", help: "How fine the Fourier waves get: outside Classic, in cycles across the canvas.", min: 0.1, max: 20, log: true, rebuilds: true, default: DEFAULT_NET.fourier_scale }),
-  fourier_dim: amount({ label: "Feature count", help: "How many Fourier waves are fed in.", min: 4, max: 512, step: 1, digits: 0, log: true, rebuilds: true, default: DEFAULT_NET.fourier_dim }),
+  fourier_dim: amount({ label: "Feature count", help: "How many Fourier waves are fed in.", min: 4, max: 512, step: 1, digits: 0, log: true, default: DEFAULT_NET.fourier_dim }),
   init: choice<NonNullable<NetworkSpec["init"]>>({
     label: "Draw",
     help: "How each starting weight is drawn from the seed. Classic: the original look; old seeds stay as they were.",
@@ -46,8 +46,8 @@ export const NETWORK = {
   init_bias: amount({ label: "Bias scale σb", help: "The spread of the hidden neurons' biases. Higher shifts shapes off-centre.", min: 0, max: 2, rebuilds: true, default: DEFAULT_NET.init_bias }),
   init_nu: amount({ label: "Degrees of freedom ν", help: "Student‑t's tails: low gives a few very large weights, high is close to Normal.", min: 0.5, max: 30, log: true, digits: 1, rebuilds: true, default: DEFAULT_NET.init_nu }),
   init_k: amount({ label: "Non-zero inputs k", help: "How many inputs each neuron reads; the rest of its weights are zero.", min: 1, max: 32, step: 1, digits: 0, log: true, rebuilds: true, default: DEFAULT_NET.init_k }),
-  z_dim: amount({ label: "Dimensions", help: "How many latent values there are.", min: 1, max: 64, step: 1, digits: 0, rebuilds: true, default: DEFAULT_NET.z_dim }),
-  width: amount({ label: "Units", help: "Units in this layer: taller in the diagram.", min: 1, max: 64, step: 1, digits: 0, rebuilds: true, default: 16 }),
+  z_dim: amount({ label: "Dimensions", help: "How many latent values there are.", min: 1, max: 64, step: 1, digits: 0, default: DEFAULT_NET.z_dim }),
+  width: amount({ label: "Units", help: "Units in this layer: taller in the diagram.", min: 1, max: 64, step: 1, digits: 0, default: 16 }),
   gain: amount({ label: "Image", help: "How strongly this image's brightness feeds in. Negative turns it over.", min: -5, max: 5, default: 1 }),
   latent: amount({ label: "z", help: "One latent value. Changing it morphs the picture without changing its character.", min: -3, max: 3, default: 0 }),
   activation: choice<NetworkSpec["activation"]>({

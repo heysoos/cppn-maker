@@ -30,6 +30,8 @@ from .metrics import font_metrics
 MIN_GLYPH_PX = 0.5  # glyphs smaller than this are not drawn
 MIN_STROKE_PX = 0.02
 MAX_TEXELS = 1 << 25  # the most a turned layer's glyph texture may hold
+MAX_GLYPH_PX = 2048.0  # the largest em FreeType is asked to draw; larger glyphs are enlarged from it
+MAX_DILATE_PX = 256.0  # the widest band grown at full resolution
 
 _fonts: OrderedDict[tuple, ImageFont.FreeTypeFont] = OrderedDict()
 _fonts_lock = threading.Lock()
@@ -71,14 +73,80 @@ def _stamp(acc: np.ndarray, a: np.ndarray, x: int, y: int) -> None:
     dst += sub * (1.0 - dst)
 
 
+def _stamp_scaled(acc: np.ndarray, a: np.ndarray, gx: float, gy: float, k: float) -> None:
+    """Union `a`, drawn `k` times larger, into `acc` with its top-left corner at (gx, gy). Only the
+    part that lands in `acc` is ever enlarged."""
+    if k == 1.0:
+        _stamp(acc, a, math.floor(gx), math.floor(gy))
+        return
+    h, w = a.shape
+    H, W = acc.shape
+    x0, y0 = max(0, math.floor(gx)), max(0, math.floor(gy))
+    x1, y1 = min(W, math.ceil(gx + w * k)), min(H, math.ceil(gy + h * k))
+    if x0 >= x1 or y0 >= y1 or h == 0 or w == 0:
+        return
+    box = ((x0 - gx) / k, (y0 - gy) / k, (x1 - gx) / k, (y1 - gy) / k)
+    big = Image.fromarray(np.ascontiguousarray(a, dtype=np.float32), mode="F").resize((x1 - x0, y1 - y0), Image.Resampling.BILINEAR, box=box)
+    sub = np.clip(np.asarray(big, dtype=np.float32), 0.0, 1.0)
+    dst = acc[y0:y1, x0:x1]
+    dst += sub * (1.0 - dst)
+
+
+def _grow(a: np.ndarray, r: float, pad: int, outside: float) -> np.ndarray:
+    """`a`, padded by `pad` with `outside`, grown by a disc of radius `r` (an FFT convolution)."""
+    grown = np.pad(a, pad, constant_values=outside)
+    k = 2 * pad + 1
+    yy, xx = np.mgrid[0:k, 0:k] - pad
+    disc = np.clip(r + 0.5 - np.hypot(xx, yy), 0.0, 1.0).astype(np.float32)
+    size = (grown.shape[0] + k - 1, grown.shape[1] + k - 1)
+    out = torch.fft.irfft2(torch.fft.rfft2(torch.from_numpy(grown), s=size) * torch.fft.rfft2(torch.from_numpy(disc), s=size), s=size)
+    return out[pad : pad + grown.shape[0], pad : pad + grown.shape[1]].clamp(0.0, 1.0).numpy().astype(np.float32)
+
+
+def _ring(ink: np.ndarray, r: float) -> tuple[np.ndarray, int]:
+    """The band within `r` of the ink's outline, as FreeType's stroker means it, and the padding
+    added on each side: near the ink from outside, and near the outside from within the ink."""
+    pad = math.ceil(r) + 1
+    return _grow(ink, r, pad, 0.0) * _grow(1.0 - ink, r, pad, 1.0), pad
+
+
+def _edge(ink: np.ndarray) -> np.ndarray:
+    """Ink pixels next to a pixel without ink: where the outline runs."""
+    solid = np.pad(ink > 0.5, 1)
+    bare = ~solid[:-2, 1:-1] | ~solid[2:, 1:-1] | ~solid[1:-1, :-2] | ~solid[1:-1, 2:]
+    return solid[1:-1, 1:-1] & bare
+
+
+def _band(font, ch: str, fx: float, fy: float, r: float, ink: np.ndarray, ox: int, oy: int) -> tuple[np.ndarray, float, float, float]:
+    """The stroke band of one glyph at radius `r`: coverage, its top-left (glyph pixels) and its
+    pixel size. FreeType's band is used unless it misses the outline it is drawn along, as it does
+    once the radius outgrows the letter (the band turns inside out); then it is grown from the ink."""
+    b, bx, by = _glyph(font, ch, fx, fy, r)
+    if ink.size == 0:
+        return b, bx, by, 1.0
+    h, w = ink.shape
+    y, x = oy - by, ox - bx
+    if 0 <= y and 0 <= x and y + h <= b.shape[0] and x + w <= b.shape[1]:
+        if not (_edge(ink) & (b[y : y + h, x : x + w] < 0.5)).any():
+            return b, bx, by, 1.0
+    q = max(1.0, r / MAX_DILATE_PX)  # very wide bands are grown at a lower resolution
+    if q > 1.0:
+        small = Image.fromarray(ink, mode="F").resize((max(1, round(w / q)), max(1, round(h / q))), Image.Resampling.BILINEAR)
+        ink = np.asarray(small, dtype=np.float32)
+    ring, pad = _ring(ink, r / q)
+    return ring, ox - pad * q, oy - pad * q, q
+
+
 def _draw(lay: Layout, path: str, index: int, size_px: float, to_px, shape: tuple[int, int], stroke_px: float) -> tuple[np.ndarray, np.ndarray | None]:
     """Fill and stroke-band coverage of every glyph, drawn at `size_px` (the em in target pixels),
-    each glyph's pen placed at to_px(x, y)."""
+    each glyph's pen placed at to_px(x, y). Glyphs larger than MAX_GLYPH_PX are drawn at that size
+    and enlarged where they land, so no size asks FreeType for more than it can draw."""
     fill = np.zeros(shape, np.float32)
     band = np.zeros(shape, np.float32) if stroke_px >= MIN_STROKE_PX else None
     if size_px < MIN_GLYPH_PX:
         return fill, band
-    font = _font(path, index, size_px)
+    k = max(1.0, size_px / MAX_GLYPH_PX)
+    font = _font(path, index, size_px / k)
     H, W = shape
     reach = 2.0 * size_px + stroke_px + 2  # how far a glyph's ink may lie from its pen
     for g in lay.glyphs:
@@ -87,12 +155,14 @@ def _draw(lay: Layout, path: str, index: int, size_px: float, to_px, shape: tupl
         X, Y = to_px(g.x, g.y)
         if X < -reach or Y < -reach or X > W + reach or Y > H + reach:
             continue
-        ix, iy = math.floor(X), math.floor(Y)
-        a, ox, oy = _glyph(font, g.ch, X - ix, Y - iy, 0.0)
-        _stamp(fill, a, ix + ox, iy + oy)
+        # drawn at full size, the pen's fraction of a pixel goes to FreeType; enlarged, it is in the placing
+        ix, iy = (math.floor(X), math.floor(Y)) if k == 1.0 else (X, Y)
+        fx, fy = X - ix, Y - iy
+        a, ox, oy = _glyph(font, g.ch, fx, fy, 0.0)
+        _stamp_scaled(fill, a, ix + ox * k, iy + oy * k, k)
         if band is not None:
-            a, ox, oy = _glyph(font, g.ch, X - ix, Y - iy, stroke_px)
-            _stamp(band, a, ix + ox, iy + oy)
+            b, bx, by, q = _band(font, g.ch, fx, fy, stroke_px / k, a, ox, oy)
+            _stamp_scaled(band, b, ix + bx * k, iy + by * k, k * q)
     return fill, band
 
 

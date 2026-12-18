@@ -87,7 +87,6 @@ function SweepButton({ kind, on, apply, title, help, keys = SWEEP_KEYS, classNam
     <button
       type="button"
       className={className}
-      title={title}
       aria-label={title}
       {...helpAttrs(title, help, keys)}
       aria-pressed={kind === "visible" ? undefined : on}

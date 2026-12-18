@@ -758,8 +758,9 @@ function ColourParam({ param, value, without, onChange }: { param: EffectParam; 
       onChange(hex, g);
       if (done) setEyedropper(null);
     };
+    const before = value;
     mine.current = pick;
-    setEyedropper({ pick, without });
+    setEyedropper({ pick, cancel: () => onChange(before, g), without });
   };
   return (
     <label

@@ -80,3 +80,22 @@ describe("snapAngle", () => {
     expect(b - 1).toBeCloseTo(a - 1);
   });
 });
+
+describe("combining with an inverted selection", () => {
+  const box = { shape: "rect" as const, box: [0, 0, 10, 10] as [number, number, number, number] };
+  const hole = { shape: "rect" as const, box: [20, 20, 30, 30] as [number, number, number, number] };
+  it("adding selects the new area, subtracting leaves it out", () => {
+    const inv = invertSelection(box);
+    const added = combineSelection(inv, hole, "add")!;
+    expect(selectionHas(added, [25, 25])).toBe(true);
+    expect(selectionHas(added, [5, 5])).toBe(false);
+    const taken = combineSelection(inv, hole, "subtract")!;
+    expect(selectionHas(taken, [25, 25])).toBe(false);
+    expect(selectionHas(taken, [50, 50])).toBe(true);
+  });
+  it("stops at the engine's 64 shapes", () => {
+    let sel = box as ReturnType<typeof combineSelection>;
+    for (let i = 0; i < 70; i++) sel = combineSelection(sel, hole, "add");
+    expect(sel!.more!.length).toBe(64);
+  });
+});
