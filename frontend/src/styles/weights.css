@@ -468,6 +468,19 @@
   margin: 0;
 }
 
+/* the short trace over steps under the Δ histogram and the ∇ share stream */
+.weights-trace {
+  position: relative;
+  flex: 0 1 64px;
+  min-height: 44px;
+}
+
+.weights-trace > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
 .weights-nhead {
   display: flex;
   align-items: center;

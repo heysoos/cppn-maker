@@ -1,6 +1,7 @@
 // The weights drawer's views that follow training and edits: the change since a restore point, the
 // gradient's push on each weight, and each band's share of the gradient over time (GET
 // /api/layers/{id}/grads). A band is one matrix of the chain: the weights from one column to the next.
+import { decodeTrace, type RawTrace, type Trace } from "./trace";
 import { decode, type InputGroups, type RestorePoint, type WeightLayer, type WeightsView } from "./view";
 
 /** a - b, weight by weight and bias by bias. */
@@ -99,12 +100,12 @@ export function linkShare(push: WeightLayer[], band: number, neuron: number, inp
 /** A gain dragged `dy` px (down is positive): 1 at rest, 80 px up adds 1, and on down through zero. */
 export const gainAt = (dy: number) => +(1 - dy / 80).toFixed(3);
 
-export type Grads = { layers: WeightLayer[]; shares: number[][]; clipped: number; of: number; step: number };
-type RawGrads = { layers: { rows: number; cols: number; w: string; b: string | null }[]; shares: number[][]; clipped: number; of: number; step: number };
+export type Grads = { layers: WeightLayer[]; shares: number[][]; clipped: number; of: number; step: number; trace: Trace | null };
+type RawGrads = { layers: { rows: number; cols: number; w: string; b: string | null }[]; shares: number[][]; clipped: number; of: number; step: number; trace?: RawTrace };
 
 export function decodeGrads(raw: RawGrads): Grads {
   const view = decode({ layers: raw.layers, inputs: [], outputs: [], version: 0, original: false });
-  return { ...raw, layers: view.layers };
+  return { ...raw, layers: view.layers, trace: decodeTrace(raw.trace) };
 }
 
 /** What the change view compares with, named for the drawer. */

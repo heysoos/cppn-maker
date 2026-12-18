@@ -19,6 +19,8 @@ import { CloseIcon, RateIcon, WeightsIcon } from "./icons";
 import { rateAfterDrag, rateAfterWheel, rateLabel, rateOf, scaleLabel, type Rate } from "../weights/rates";
 import { countLabel, WeightsHistogram } from "./WeightsHistogram";
 import { latestPoint, RestoreIcons, StatusChip } from "./WeightsStatus";
+import { WeightsTrace } from "./WeightsTrace";
+import { traceBand } from "../weights/trace";
 
 const HEIGHT_KEY = "cppn-maker.weights-height";
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -55,7 +57,7 @@ function withDraft(layers: WeightLayer[], d: Draft | null): WeightLayer[] {
 }
 
 /** The engine's record of how training pushes each weight: recorded while the drawer is open, so
- * switching views keeps the history; read a few times a second while the ∇ view shows. */
+ * switching views keeps the history; read a few times a second while the Δ or ∇ view shows. */
 function useGrads(layerId: string, on: boolean, running: boolean): Grads | null {
   const send = useApp((s) => s.send);
   const [grads, setGrads] = useState<Grads | null>(null);
@@ -177,7 +179,7 @@ function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void 
   const running = useApp((s) => s.training?.status === "running" && s.training.layer === layer.id);
   const mode = useApp((s) => s.weightsMode);
   const setMode = useApp((s) => s.setWeightsMode);
-  const grads = useGrads(layer.id, mode === "g", running);
+  const grads = useGrads(layer.id, mode !== "w", running);
   const rates = layer.train?.rates ?? [];
   const [focus, setFocus] = useState<{ col: number; i: number } | null>(null);
   const [hover, setHover] = useState<Neuron | null>(null);
@@ -874,12 +876,17 @@ const RULER_HELP = "The ruler under it is fixed: its lit stretch is the bars' sp
 
 function Side(props: Shared & { hover: Neuron | null; band: number | null; setBand: (b: number | null) => void }) {
   const { view, mode, grads, focus, hover, hl, draft, running, rates, band, setBand } = props;
-  if (focus) return <NeuronPanel {...props} focus={focus} />;
+  // the trace over steps follows the band pointed at, else the focused neuron's, else the whole net
+  const tb = traceBand({ band: mode === "g" && !focus ? band : null, hl, hover, focus });
+  const trace = (kind: "delta" | "grad") => <WeightsTrace trace={grads?.trace ?? null} kind={kind} band={tb} who={tb === null ? "" : bandNames(view.layers.length)[tb]} running={running} />;
+  const traced = mode === "g" ? trace("grad") : mode === "d" && view.ref?.name === "original" ? trace("delta") : null;
+  if (focus) return <NeuronPanel {...props} focus={focus} below={traced} />;
   const now = withDraft(view.layers, draft);
   if (mode === "g") {
     return (
       <div className="weights-side">
         <ShareStream grads={grads} bands={view.layers.length} rates={rates} hover={hover} hl={hl} band={band} setBand={setBand} running={running} who={hover?.i !== undefined ? neuronLabel(view, hover.col, hover.i) : hl ? "weight" : ""} />
+        {traced}
       </div>
     );
   }
@@ -890,6 +897,7 @@ function Side(props: Shared & { hover: Neuron | null; band: number | null; setBa
         <div className="weights-side-fill" {...helpAttrs("Change", `How far each weight and bias has moved. ${RULER_HELP}`)}>
           <WeightsHistogram values={delta} ruler="grow" title={`Δ ${refLabel(view.ref.name)}`} className="weights-hist weights-hist-fill" />
         </div>
+        {traced}
       </div>
     );
   }
@@ -1064,7 +1072,7 @@ const ROW_MIN = 4; // px: a wide layer's rows scroll rather than shrink further
 
 /** The picked neuron: its bias and its weights in and out, as bars from a zero line, under a scale;
  * drag a bar along its own axis to change it. A wide layer's rows scroll. */
-function NeuronPanel({ layer, view, mode, grads, focus, setFocus, hl, setHl, draft, setDraft, setDragging, running }: Shared & { focus: { col: number; i: number } }) {
+function NeuronPanel({ layer, view, mode, grads, focus, setFocus, hl, setHl, draft, setDraft, setDragging, running, below }: Shared & { focus: { col: number; i: number }; below?: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const { w: W, h: H } = useSize(box);
@@ -1250,6 +1258,7 @@ function NeuronPanel({ layer, view, mode, grads, focus, setFocus, hl, setHl, dra
           </>
         )}
       </div>
+      {below}
     </div>
   );
 }
