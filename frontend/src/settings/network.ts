@@ -77,7 +77,7 @@ export const NETWORK = {
   }),
   alpha: flag({
     label: "Alpha",
-    help: "One more output: transparency. Works with every colour model. Needed to train a fade or a cut-out.",
+    help: "Adds an alpha output.",
     rebuilds: true,
     default: false,
   }),
