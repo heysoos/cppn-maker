@@ -1,6 +1,7 @@
 // Optimistic application of a command to the local document, so edits show before the engine answers.
 // Commands whose result only the engine knows (new ids, seeds, weights) are left for its reply.
 import { DEFAULT_TRAIN, type Command, type Doc, type Layer } from "../protocol";
+import { applyTextCmd } from "../text/model";
 
 function mapLayer(doc: Doc, id: string, fn: (layer: Layer) => Layer): Doc {
   let hit = false;
@@ -19,6 +20,7 @@ export function applyLocal(doc: Doc, cmd: Command): Doc {
       return mapLayer(doc, cmd.id, (layer) => ({
         ...layer,
         ...rest,
+        ...(layer.kind === "text" && rest.name !== undefined && { named: true }), // renamed: the name stops following the text
         transform: transform ? { ...layer.transform, ...transform } : layer.transform,
       }));
     }
@@ -65,6 +67,9 @@ export function applyLocal(doc: Doc, cmd: Command): Doc {
       });
     case "remove_effect":
       return mapLayer(doc, cmd.id, (layer) => ({ ...layer, effects: layer.effects.filter((e) => e.id !== cmd.effect) }));
+    case "add_text":
+    case "set_text":
+      return applyTextCmd(doc, cmd);
     case "set_canvas":
       return { ...doc, canvas: { ...doc.canvas, ...cmd.props } };
     default:
