@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { newGestureId, useApp } from "../state/store";
 import { clickKeys, dragKeys, helpAttrs } from "../kit/help";
 import { useFold } from "../kit/fold";
+import { useMovable } from "../kit/move";
 import { LockIcon } from "./icons";
 
 const SEND_EVERY_MS = 50;
@@ -405,6 +406,7 @@ export function Section({ title, children, actions, folded = false, help }: { ti
 }
 
 export function Dialog({ title, children, footer, onClose }: { title: string; children: ReactNode; footer: ReactNode; onClose: () => void }) {
+  const win = useMovable(`dialog:${title}`);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -414,8 +416,8 @@ export function Dialog({ title, children, footer, onClose }: { title: string; ch
   }, [onClose]);
   return (
     <div className="scrim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" role="dialog" aria-label={title}>
-        <h2>{title}</h2>
+      <div className="dialog" role="dialog" aria-label={title} ref={win.ref} style={win.style}>
+        <h2 {...win.handle}>{title}</h2>
         <div className="dialog-body">{children}</div>
         <footer className="dialog-foot">{footer}</footer>
       </div>

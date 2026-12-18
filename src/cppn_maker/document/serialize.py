@@ -305,7 +305,9 @@ def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
         fail("z values must be finite numbers")
     if len(spec.gradient) < 2:
         fail("gradient needs at least 2 stops")
-    for _, colour in spec.gradient:
+    for pos, colour in spec.gradient:
+        if not _finite(pos) or not 0 <= pos <= 1:
+            fail(f"gradient positions must be from 0 to 1, got {pos!r}")
         try:
             parse_hex(colour)
         except ValueError as e:

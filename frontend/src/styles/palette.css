@@ -325,3 +325,8 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
+
+/* the palette edits the canvas live: dim it only a little, so its colours read true */
+.scrim-faint {
+  background: var(--c-scrim-faint);
+}

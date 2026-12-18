@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useUi } from "../actions";
 import { describe } from "../input/keys";
 import { helpAttrs } from "../kit";
+import { useMovable } from "../kit/move";
 import type { EffectSpec } from "../protocol";
 import { selectedLayer, useApp } from "../state/store";
 import { filterEffects, hitRange, moveCurrent, opensAllEffects, pins, sideways, usePins, whereLabel } from "./effectList";
@@ -44,6 +45,7 @@ export function AllEffectsHost() {
 }
 
 function AllEffects({ onClose }: { onClose: () => void }) {
+  const win = useMovable("effects");
   const catalogue = useApp((s) => s.effectCatalogue);
   const layer = useApp(selectedLayer);
   const sendCmd = useApp((s) => s.sendCmd);
@@ -123,8 +125,8 @@ function AllEffects({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="scrim" onPointerDown={onScrimDown}>
-      <div className="allfx" role="dialog" aria-label="All effects" aria-modal="true">
-        <div className="allfx-head">
+      <div className="allfx" role="dialog" aria-label="All effects" aria-modal="true" ref={win.ref} style={win.style}>
+        <div className="allfx-head" {...win.handle}>
           <label className="allfx-search">
             <Icon name="search" />
             <input

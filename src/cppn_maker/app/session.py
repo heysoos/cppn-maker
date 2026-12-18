@@ -15,6 +15,7 @@ import importlib
 import io
 import json
 import math
+import re
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -201,10 +202,29 @@ def _training_grid(resolution: int, aspect: float) -> tuple[int, int]:
     return (resolution, max(8, round(resolution / aspect))) if aspect >= 1 else (max(8, round(resolution * aspect)), resolution)
 
 
+def _gradient_stops(stops) -> list[tuple[float, str]]:
+    """[[position 0..1, colour], ...] -> sorted stops, '#rgb' widened and every colour lower case."""
+    out = []
+    for stop in stops:
+        if not isinstance(stop, (list, tuple)) or len(stop) != 2:
+            raise CommandError(f"a gradient stop is [position, colour], got {stop!r}")
+        pos, colour = stop
+        if isinstance(pos, bool) or not isinstance(pos, (int, float)) or not 0 <= pos <= 1:
+            raise CommandError(f"a gradient position is a number from 0 to 1, got {pos!r}")
+        if isinstance(colour, str) and re.fullmatch(r"#[0-9a-fA-F]{3}", colour):
+            colour = "#" + "".join(c * 2 for c in colour[1:])
+        if not isinstance(colour, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
+            raise CommandError(f"a gradient colour is '#rrggbb' or '#rgb', got {colour!r}")
+        out.append((float(pos), colour.lower()))
+    return sorted(out, key=lambda stop: stop[0])
+
+
 def apply_net_props(layer: CPPNLayer, props: dict, z=None) -> None:
     """Set network settings (and optionally the latent) on a layer, as the set_net command does."""
     if props.get("output") == "rgba":  # the old way to ask for transparency
         props = {**props, "output": "rgb", "alpha": True}
+    elif props.get("output") in ("palette", "gradient"):  # what the UI calls the one-output mode
+        props = {**props, "output": "mono"}
     for key, value in props.items():
         if key not in _NET_FIELDS:
             raise CommandError(f"unknown network setting {key!r}")
@@ -217,7 +237,7 @@ def apply_net_props(layer: CPPNLayer, props: dict, z=None) -> None:
         elif key == "image_inputs":
             value = [ImageInputSpec(**i) for i in value]
         elif key == "gradient":
-            value = [(float(pos), str(colour)) for pos, colour in value]
+            value = _gradient_stops(value)
         setattr(layer.net, key, value)
     if z is not None:
         layer.z = [float(v) for v in z]

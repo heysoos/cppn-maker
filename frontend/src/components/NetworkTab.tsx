@@ -238,7 +238,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
           />
         </div>
         <div className="chan-line" {...helpAttrs("Network outputs", "What the network's last layer puts out, one value per pixel each.")}>
-          Network outputs
+          Outputs
           {outputChannels(net.output, net.alpha).map((c) => (
             <span key={c.letter} className="chan" style={{ background: c.fill }}>
               {c.letter}

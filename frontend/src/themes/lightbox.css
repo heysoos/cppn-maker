@@ -53,5 +53,6 @@
   --c-chan-b: #2f6fcf;
   --c-chan-a: #ffffff;
   --c-scrim: rgba(60, 60, 60, 0.45);
+  --c-scrim-faint: rgba(60, 60, 60, 0.14);
   --shadow-pop: 0 10px 30px rgba(0, 0, 0, 0.22);
 }

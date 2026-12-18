@@ -205,7 +205,7 @@ def to_rgba(raw: torch.Tensor, spec: NetworkSpec) -> torch.Tensor:
     if spec.output == "hsv":
         rgb = _hsv_to_rgb(torch.cat([raw[:, :1] * cs.HUE_SCALE, raw[:, 1:3]], dim=1))
     elif spec.output == "oklab":
-        lab = torch.cat([raw[:, :1], raw[:, 1:3] * cs.OKLAB_AB_RANGE], dim=1)
+        lab = torch.cat([cs.grey_lightness(raw[:, :1]), raw[:, 1:3] * cs.OKLAB_AB_RANGE], dim=1)
         rgb = cs.oklab_to_srgb(lab)
     elif spec.output == "mono":
         t = raw[:, 0] * cs.LOOP_SCALE if spec.gradient_loop else raw[:, 0]
