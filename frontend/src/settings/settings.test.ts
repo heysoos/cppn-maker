@@ -61,7 +61,8 @@ describe("training settings", () => {
   it("say the mask toggle is about this layer's own mask, not the target's transparency", () => {
     const spec = ALL_SETTINGS.train?.mask_aware;
     expect(spec?.kind).toBe("flag");
-    expect(spec?.label).toMatch(/layer's mask/);
+    expect(spec?.label).toBe("Mask only");
+    expect(spec?.help).toMatch(/this layer's mask/);
     expect(spec?.help).toMatch(/No effect without a mask/);
   });
 });
@@ -110,10 +111,27 @@ describe("setting icons", () => {
     const { NETWORK } = await import("./network");
     expect([LAYER.tx.icon, LAYER.ty.icon, LAYER.rotation.icon, LAYER.scale.icon]).toEqual(["posX", "posY", "rotate", "scale"]);
     expect(NETWORK.zoom.icon).toBe("scale");
+    expect([LAYER.mask_invert.icon, LAYER.mask_linked.icon]).toEqual(["contrast", "link"]);
   });
   it("every icon a setting names is drawn", async () => {
     const { isIconName } = await import("../effects/icons");
     const named = Object.values(ALL_SETTINGS).flatMap((specs) => Object.values(specs) as SettingSpec[]).filter((s) => "icon" in s && s.icon);
     for (const s of named) expect(isIconName((s as { icon: string }).icon)).toBe(true);
+  });
+});
+
+describe("training rows have icons", () => {
+  it("where a step looks is called Area, and its choices and the resolutions are drawn", async () => {
+    const { isIconName } = await import("../effects/icons");
+    expect(TRAIN.sampling.label).toBe("Area");
+    for (const o of [...TRAIN.sampling.options, ...TRAIN.resolution.options, ...TRAIN.schedule.options]) expect([o.value, isIconName(o.glyph)]).toEqual([o.value, true]);
+    expect(new Set(TRAIN.resolution.options.map((o) => o.glyph)).size).toBe(TRAIN.resolution.options.length);
+  });
+
+  it("the learning, warmup and sampling rows each name an icon that is drawn", async () => {
+    const { isIconName } = await import("../effects/icons");
+    const keys = ["lr", "lr_decay", "decay_every", "warmup", "lr_end", "clip_norm", "ema", "first_lr", "fourier_anneal", "patches", "patch_min", "patch_max", "emphasis", "scatter_points", "z_noise", "coord_noise", "mask_aware", "whole_canvas"] as const;
+    for (const k of keys) expect([k, isIconName((TRAIN[k] as { icon?: string }).icon)]).toEqual([k, true]);
+    expect(TRAIN.mask_aware.icon).toBe("mask");
   });
 });

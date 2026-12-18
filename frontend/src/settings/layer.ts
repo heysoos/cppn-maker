@@ -40,6 +40,6 @@ export const LAYER = {
       { value: "b", label: "B", swatch: "var(--c-chan-b)", help: "The blue channel: shows where the picture is blue." },
     ],
   }),
-  mask_invert: flag({ label: "Invert", help: "Shows the layer where the mask is dark instead of light.", default: false }),
-  mask_linked: flag({ label: "Move with the layer", help: "Moving, turning or scaling the layer takes the mask along.", default: true }),
+  mask_invert: flag({ label: "Invert", help: "Shows the layer where the mask is dark instead of light.", default: false, icon: "contrast" }),
+  mask_linked: flag({ label: "Move with the layer", help: "Moving, turning or scaling the layer takes the mask along.", default: true, icon: "link" }),
 };
