@@ -123,6 +123,21 @@ def train_spec(d: dict | None) -> TrainSpec | None:
     return TrainSpec(**{**d, "objectives": [Objective(**o) for o in d.get("objectives", [])]})
 
 
+def fold_freeze_readout(spec: TrainSpec, net: NetworkSpec) -> None:
+    """The old "Keep the colour layer fixed" (trainable "freeze_readout") is now a frozen Out column
+    in spec.rates: one place says whether the colour layer trains."""
+    if spec.trainable != "freeze_readout":
+        return
+    from ..net.weights import chain_sizes
+
+    out = len(chain_sizes(net)) - 1
+    rates = [dict(r) for r in spec.rates if not (isinstance(r, dict) and (r.get("column"), r.get("neuron"), r.get("input")) == (out, None, None))]
+    old = next((r for r in spec.rates if isinstance(r, dict) and (r.get("column"), r.get("neuron"), r.get("input")) == (out, None, None)), None)
+    rates.append({"column": out, "neuron": None, "input": None, "scale": float(old["scale"]) if old else 1.0, "frozen": True})
+    spec.rates = rates
+    spec.trainable = "all"
+
+
 _EFFECT_FIELDS = ("id", "kind", "enabled", "params")
 
 
@@ -169,7 +184,11 @@ def _layer(d: dict) -> Layer:
         "effects": _effects(d.get("effects", [])),
     }
     if d["kind"] == "cppn":
-        return CPPNLayer(**{**common, "net": _net(d["net"]), "train": train_spec(d.get("train"))})
+        net = _net(d["net"])
+        train = train_spec(d.get("train"))
+        if train is not None:
+            fold_freeze_readout(train, net)
+        return CPPNLayer(**{**common, "net": net, "train": train})
     if d["kind"] == "image":
         return ImageLayer(**common)
     if d["kind"] == "fill":

@@ -49,7 +49,7 @@ from ..document.model import (
 )
 from ..effects import registry as effect_registry
 from ..document.colour import apply_adjust_props
-from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
+from ..document.serialize import DocumentError, doc_from_json, doc_to_json, fold_freeze_readout, referenced_assets, validate
 from ..factory import new_cppn_layer, new_image_layer
 from ..net.cppn import CPPNNet, NetRegistry, build_network, load_matching, seeded_z, shape_signature
 from ..net import weights as wview
@@ -167,12 +167,25 @@ def _same_state(have: dict, other: dict) -> bool:
     return have.keys() == other.keys() and all(have[k].shape == other[k].shape and torch.allclose(have[k], other[k].to(have[k].device), atol=1e-6) for k in have)
 
 
-def _fit_rates(doc: Document) -> None:
-    """Drop the learning rates (TrainSpec.rates) a changed network no longer has a place for."""
+def _out_columns(doc: Document) -> dict[str, int]:
+    """Each CPPN layer's Out column: the last of its chain."""
+    return {layer.id: len(wview.chain_sizes(layer.net)) - 1 for layer in doc.layers if isinstance(layer, CPPNLayer)}
+
+
+def _fit_rates(doc: Document, outs: dict[str, int] | None = None) -> None:
+    """Drop the learning rates (TrainSpec.rates) a changed network no longer has a place for. A whole
+    Out column's rate (the colour layer kept fixed) follows the Out column when layers come or go:
+    `outs` is each layer's Out column before the change."""
     for layer in doc.layers:
         if not isinstance(layer, CPPNLayer) or layer.train is None or not layer.train.rates:
             continue
         sizes = wview.chain_sizes(layer.net)
+        was, out = (outs or {}).get(layer.id), len(sizes) - 1
+        if was is not None and was != out:
+            whole = lambda r, c: isinstance(r, dict) and (r.get("column"), r.get("neuron"), r.get("input")) == (c, None, None)  # noqa: E731
+            moved = [{**r, "column": out} for r in layer.train.rates if whole(r, was)]
+            if moved:
+                layer.train.rates = [r for r in layer.train.rates if not whole(r, was) and not whole(r, out)] + moved
 
         def fits(r) -> bool:
             if not isinstance(r, dict) or not isinstance(r.get("column"), int) or not 1 <= r["column"] < len(sizes):
@@ -359,13 +372,14 @@ class Session:
         if self.trainer is not None and cmd["op"] in _RESTARTS_WEIGHTS and cmd.get("id") == self.trainer.layer_id and self._rebuilds(cmd):
             self.train_stop()  # the run ends, as its own undo step, before its network is replaced
         before = doc_to_json(self.doc)
+        outs = _out_columns(self.doc)
         new_doc = doc_from_json(before)
         self._originals, self._trainings, self._edits = {}, {}, {}
         self._copied_marks, self._preset_ids = {}, set()
         self._applying_gesture = gesture
         try:
             label, created, copy_from = handler(new_doc, cmd)
-            _fit_rates(new_doc)
+            _fit_rates(new_doc, outs)
             validate(new_doc)
             missing = referenced_assets(new_doc) - set(self.ctx.assets.ids())
             if missing:
@@ -997,6 +1011,7 @@ class Session:
             if key not in _TRAIN_FIELDS:
                 raise CommandError(f"unknown training setting {key!r}")
             setattr(spec, key, [Objective(**o) for o in value] if key == "objectives" else value)
+        fold_freeze_readout(spec, layer.net)
         layer.train = spec
         return "Training settings", None, {}
 
