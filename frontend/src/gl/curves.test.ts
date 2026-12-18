@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../../tests/fixtures/curves.json";
 import type { CurvePoint } from "../protocol";
-import { addPoint, adjustActive, adjustPixels, channelFn, curveLut, curveOn, CURVE_LUT_SIZE, DEFAULT_POINTS, gammaFromGrey, greyAt, histogram, IDENTITY_LEVELS, levelsAt, levelsInverse, movePoint, removePoint, setHandle, toggleCorner, tone, toneInverse } from "./curves";
+import { addPoint, channelFn, curvesActive, curveLut, curveOn, CURVE_LUT_SIZE, DEFAULT_POINTS, gammaFromGrey, greyAt, histogram, IDENTITY_LEVELS, levelsAt, levelsInverse, movePoint, removePoint, setHandle, toggleCorner, tone, toneInverse } from "./curves";
 import type { Levels } from "../protocol";
 
 describe("curves", () => {
@@ -25,13 +25,12 @@ describe("curves", () => {
     expect(tone(0.75, 0, 1)).toBeCloseTo(1);
   });
 
-  it("an adjustment is active when anything differs from the default", () => {
-    const base = { exposure: 0, contrast: 0, saturation: 0, hue: 0, invert: false, curves: {} };
-    expect(adjustActive(base)).toBe(false);
-    expect(adjustActive({ ...base, curves: { r: {} } })).toBe(false);
-    expect(adjustActive({ ...base, curves: { r: { exposure: 0.5 } } })).toBe(true);
-    expect(adjustActive({ ...base, curves: { a: { points: DEFAULT_POINTS } } })).toBe(true);
-    expect(adjustActive({ ...base, hue: 3 })).toBe(true);
+  it("curves are active when any channel changes anything", () => {
+    expect(curvesActive({})).toBe(false);
+    expect(curvesActive({ r: {} })).toBe(false);
+    expect(curvesActive({ r: { exposure: 0.5 } })).toBe(true);
+    expect(curvesActive({ all: { contrast: 0.2 } })).toBe(true);
+    expect(curvesActive({ a: { points: DEFAULT_POINTS } })).toBe(true);
   });
 });
 
@@ -82,22 +81,7 @@ describe("editing curve points", () => {
   });
 });
 
-describe("adjusting a small picture as the engine does", () => {
-  const base = { exposure: 0, contrast: 0, saturation: 0, hue: 0, invert: false, curves: {} };
-  const px = (...v: number[]) => new Uint8ClampedArray(v);
-
-  it("bends grey with the All curve and leaves alpha", () => {
-    const lift: CurvePoint[] = [DEFAULT_POINTS[0], [0.5, 0.75, 1 / 3, 1 / 3, 0, 0], DEFAULT_POINTS[1]];
-    expect([...adjustPixels(px(128, 128, 128, 200), { ...base, curves: { all: { points: lift } } })]).toEqual([191, 191, 191, 200]);
-  });
-
-  it("turns red into green at +120° and bends alpha with its own curve", () => {
-    expect([...adjustPixels(px(255, 0, 0, 64), { ...base, hue: 120, curves: { a: { exposure: 1 } } })]).toEqual([0, 255, 0, 128]);
-  });
-});
-
 describe("levels", () => {
-  const base = { exposure: 0, contrast: 0, saturation: 0, hue: 0, invert: false, curves: {} };
 
   it("stretch the input range, bend the middle by the grey, and set the output range", () => {
     expect(levelsAt(0.5, IDENTITY_LEVELS)).toBeCloseTo(0.5);
@@ -122,10 +106,9 @@ describe("levels", () => {
   it("turn a channel on, and act on its own", () => {
     expect(curveOn({ levels: [0, 1, 0.5, 0, 1] })).toBe(true);
     expect(curveOn({ exposure: 1 })).toBe(false);
-    expect(adjustActive({ ...base, curves: { g: { levels: [0, 1, 0.5, 0, 1] } } })).toBe(true);
-    expect(channelFn({ ...base, curves: { all: { levels: [0, 1, 0.5, 0, 1] } } }, "all")(0.25)).toBeCloseTo(0.5);
-    const px = new Uint8ClampedArray([64, 64, 64, 255]);
-    expect([...adjustPixels(px, { ...base, curves: { g: { levels: [0, 1, 0.5, 0, 1] } } })]).toEqual([64, 128, 64, 255]);
+    expect(curvesActive({ g: { levels: [0, 1, 0.5, 0, 1] } })).toBe(true);
+    expect(channelFn({ all: { levels: [0, 1, 0.5, 0, 1] } }, "all")(0.25)).toBeCloseTo(0.5);
+    expect(channelFn({ all: { exposure: 1 } }, "all")(0.25)).toBeCloseTo(0.5); // All has its own exposure
   });
 });
 

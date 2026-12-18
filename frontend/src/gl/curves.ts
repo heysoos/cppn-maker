@@ -1,8 +1,8 @@
-// Point curves for colour adjustments, the same maths as the engine's composite/adjust.py: cubic
+// Point curves for the Tone curve effect, the same maths as the engine's composite/adjust.py: cubic
 // Bezier segments between points [x, y, l, r, ml, mr], sampled into a lookup table that the
 // shader reads with linear interpolation. Levels come first and are folded into the same table.
 // tests/fixtures/curves.json holds both sides to it.
-import type { ChannelCurve, ColorAdjust, CurvePoint, Levels } from "../protocol";
+import type { ChannelCurve, CurveChannel, CurvePoint, Curves, Levels } from "../protocol";
 
 export const CURVE_LUT_SIZE = 257;
 const T = 1 / 3;
@@ -85,15 +85,14 @@ export const tone = (v: number, exposure: number, contrast: number) => (v * 2 **
 /** Whether a channel's curve changes anything. */
 export const curveActive = (c: ChannelCurve | undefined) => !!c && (!!c.exposure || !!c.contrast || curveOn(c));
 
-export function adjustActive(a: ColorAdjust): boolean {
-  return a.invert || a.exposure !== 0 || a.contrast !== 0 || a.saturation !== 0 || a.hue !== 0 || Object.values(a.curves ?? {}).some(curveActive);
-}
+/** Whether any channel's curve changes anything. */
+export const curvesActive = (curves: Curves) => Object.values(curves ?? {}).some(curveActive);
 
 /** A channel's whole curve as one function, for drawing: its tone, its levels, then its points. */
-export function channelFn(a: ColorAdjust, channel: keyof ColorAdjust["curves"]): (v: number) => number {
-  const c = a.curves?.[channel];
-  const e = channel === "all" ? a.exposure : (c?.exposure ?? 0);
-  const k = channel === "all" ? a.contrast : (c?.contrast ?? 0);
+export function channelFn(curves: Curves, channel: CurveChannel): (v: number) => number {
+  const c = curves?.[channel];
+  const e = c?.exposure ?? 0;
+  const k = c?.contrast ?? 0;
   const pts = c?.points;
   const lv = c?.levels;
   return (v) => {
@@ -167,7 +166,7 @@ export function toggleCorner(points: CurvePoint[], i: number): CurvePoint[] {
 
 /** How many pixels have each value of a channel (All: brightness), in `bins` bins, the tallest 1.
  * Fully transparent pixels count only for A. */
-export function histogram(src: Uint8ClampedArray, channel: keyof ColorAdjust["curves"], bins = 64): Float32Array {
+export function histogram(src: Uint8ClampedArray, channel: CurveChannel, bins = 64): Float32Array {
   const out = new Float32Array(bins);
   for (let i = 0; i < src.length; i += 4) {
     if (channel !== "a" && src[i + 3] === 0) continue;
@@ -179,43 +178,20 @@ export function histogram(src: Uint8ClampedArray, channel: keyof ColorAdjust["cu
   return out;
 }
 
-// ------------------------------------------------------------------ a small picture, adjusted
+// ------------------------------------------------------------------ the lookup table
 
-/** RGBA8 (straight alpha) adjusted as composite/adjust.py does, for previews beside the controls. */
-export function adjustPixels(src: Uint8ClampedArray, a: ColorAdjust): Uint8ClampedArray<ArrayBuffer> {
-  // invert, tone and curves act on each channel alone: one table per channel
-  const all = channelFn(a, "all");
-  const tables = (["r", "g", "b"] as const).map((ch) => {
-    const own = channelFn({ ...a, exposure: 0, contrast: 0, curves: { all: undefined, [ch]: a.curves?.[ch] } }, ch);
-    return Float32Array.from({ length: 256 }, (_, v) => own(all(a.invert ? 1 - v / 255 : v / 255)));
+/**
+ * The curves as one 257 x 2 RGBA table, as tone_curve/effect.glsl reads it: row 0 holds the r, g,
+ * b and a curves (levels then points) in their own channels, row 1 the All curve in red.
+ */
+export function curvesTable(curves: Curves): Float32Array {
+  const n = CURVE_LUT_SIZE;
+  const data = new Float32Array(n * 2 * 4);
+  (["r", "g", "b", "a"] as const).forEach((ch, c) => {
+    const lut = curveLut(curves[ch]?.points, n, curves[ch]?.levels);
+    for (let k = 0; k < n; k++) data[k * 4 + c] = lut[k];
   });
-  const alpha = a.curves?.a ? Float32Array.from({ length: 256 }, (_, v) => channelFn(a, "a")(v / 255)) : null;
-  const m = hueRows(a.hue);
-  const s = 1 + a.saturation;
-  const out = new Uint8ClampedArray(src.length);
-  for (let i = 0; i < src.length; i += 4) {
-    let r = tables[0][src[i]];
-    let g = tables[1][src[i + 1]];
-    let b = tables[2][src[i + 2]];
-    const grey = 0.3 * r + 0.59 * g + 0.11 * b;
-    r = grey + (r - grey) * s;
-    g = grey + (g - grey) * s;
-    b = grey + (b - grey) * s;
-    out[i] = Math.round(clamp01(m[0] * r + m[1] * g + m[2] * b) * 255);
-    out[i + 1] = Math.round(clamp01(m[3] * r + m[4] * g + m[5] * b) * 255);
-    out[i + 2] = Math.round(clamp01(m[6] * r + m[7] * g + m[8] * b) * 255);
-    out[i + 3] = alpha ? Math.round(clamp01(alpha[src[i + 3]]) * 255) : src[i + 3];
-  }
-  return out;
-}
-
-/** The hue rotation of adjust.py, row by row. */
-function hueRows(degrees: number): number[] {
-  const t = (degrees * Math.PI) / 180;
-  const c = Math.cos(t);
-  const s = Math.sin(t);
-  const a = c + (1 - c) / 3;
-  const b = (1 - c) / 3 - s / Math.sqrt(3);
-  const d = (1 - c) / 3 + s / Math.sqrt(3);
-  return [a, b, d, d, a, b, b, d, a];
+  const all = curveLut(curves.all?.points, n, curves.all?.levels);
+  for (let k = 0; k < n; k++) data[(n + k) * 4] = all[k];
+  return data;
 }

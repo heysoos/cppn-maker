@@ -249,3 +249,12 @@ def test_the_old_command_is_one_undo_step_and_refuses_bad_values(session):
     with pytest.raises(CommandError):
         _set(session, sparkle=1.0)
     assert session.doc.layers[0].effects == []
+
+
+def test_the_catalogue_lists_its_groups_in_order_colour_first():
+    from cppn_maker.effects.base import GROUPS
+    from cppn_maker.effects.registry import catalogue
+
+    groups = [e["group"] for e in catalogue()]
+    assert groups[0] == "Colour"
+    assert groups == sorted(groups, key=GROUPS.index)

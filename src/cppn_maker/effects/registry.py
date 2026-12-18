@@ -13,7 +13,7 @@ from types import ModuleType
 import torch
 
 from ..document.model import Effect, Transform
-from .base import GLSL_PRELUDE, Space, clamp_amount, reach_of, resolve
+from .base import GLSL_PRELUDE, GROUPS, Space, clamp_amount, reach_of, resolve
 
 _DIR = Path(__file__).parent
 
@@ -112,9 +112,10 @@ def stack_reach(effects_list) -> float:
 
 @lru_cache(maxsize=1)
 def catalogue() -> list[dict]:
-    """What the UI needs to know about every effect. Built once and shared: do not change it."""
+    """What the UI needs to know about every effect, group by group in GROUPS order (the picker's
+    order). Built once and shared: do not change it."""
     out = []
-    for kind, mod in effects().items():
+    for kind, mod in sorted(effects().items(), key=lambda km: GROUPS.index(km[1].SPEC.group)):
         s, d = mod.SPEC, folder_of(kind)
         params = []
         for p in s.params:

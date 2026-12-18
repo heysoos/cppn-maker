@@ -990,18 +990,9 @@ path.net-wire {
   min-width: 0;
 }
 
-/* ------------------------------------------------------------ layer: curves, wheel, before and after */
+/* ------------------------------------------------------------ curves and the hue wheel (colour effects) */
 .kit-stack { display: flex; flex-direction: column; gap: 3px; }
 .kit-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
-
-.kit-ba { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 6px; }
-.kit-ba > div { position: relative; border-radius: var(--r-1); overflow: hidden; background: var(--checker); }
-.kit-ba canvas { display: block; width: 100%; height: auto; }
-.kit-ba span {
-  position: absolute; left: 4px; top: 4px; padding: 0 4px; border-radius: 2px;
-  font-size: var(--fs-small); color: var(--c-ink);
-  background: color-mix(in srgb, var(--c-well) 70%, transparent);
-}
 
 .kit-curve { display: block; width: 100%; height: auto; margin-top: 6px; border-radius: var(--r-1); touch-action: none; cursor: crosshair; overflow: visible; }
 .kit-curve-bg { fill: var(--c-field); }

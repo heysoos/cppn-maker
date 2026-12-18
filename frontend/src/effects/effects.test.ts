@@ -122,14 +122,13 @@ describe("EffectRunner with a shader that does not compile", () => {
 describe("effectKey", () => {
   const layer = {
     id: "a", name: "A", visible: true, opacity: 1, blend: "normal", mask: null,
-    adjust: { exposure: 0 }, effects: [fx("blur")], effects_on: true,
+    effects: [fx("blur")], effects_on: true,
     transform: { tx: 0, ty: 0, rotation: 0, scale: 1 },
   } as unknown as Layer;
   const base = effectKey(layer, 1, null);
 
-  it("changes with the raster, the colour settings, the effects, the effects switch and the strokes", () => {
+  it("changes with the raster, the effects, the effects switch and the strokes", () => {
     expect(effectKey(layer, 2, null)).not.toBe(base);
-    expect(effectKey({ ...layer, adjust: { exposure: 1 } } as unknown as Layer, 1, null)).not.toBe(base);
     expect(effectKey({ ...layer, effects: [fx("blur", true, { radius: 0.02 })] }, 1, null)).not.toBe(base);
     expect(effectKey({ ...layer, effects_on: false }, 1, null)).not.toBe(base);
     expect(effectKey(layer, 1, [3])).not.toBe(base);

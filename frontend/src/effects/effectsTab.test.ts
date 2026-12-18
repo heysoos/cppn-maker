@@ -93,14 +93,14 @@ describe("a step's pictures", () => {
 
 describe("a picker tile", () => {
   it("is the layer with that effect, at its defaults, after the steps it has", () => {
-    const l = { ...layer([fx("a"), fx("b", false)]), adjust: {}, transform: {} } as unknown as Layer;
+    const l = { ...layer([fx("a"), fx("b", false)]), transform: {} } as unknown as Layer;
     const look = pickerLook(l, "twirl");
     expect(look.effects_on).toBe(true);
     expect(look.effects.map((e) => [e.kind, e.enabled, e.params])).toEqual([["blur", true, { radius: 0.02 }], ["twirl", true, {}]]);
   });
 
   it("leaves out the layer's steps while its effects are switched off", () => {
-    const l = { ...layer([fx("a")]), effects_on: false, adjust: {}, transform: {} } as unknown as Layer;
+    const l = { ...layer([fx("a")]), effects_on: false, transform: {} } as unknown as Layer;
     expect(pickerLook(l, "twirl").effects.map((e) => e.kind)).toEqual(["twirl"]);
   });
 });

@@ -31,7 +31,6 @@ function cppn(id: string, extra: Partial<CPPNLayer> = {}): CPPNLayer {
     blend: "normal",
     transform: { ...T0 },
     mask: null,
-    adjust: { exposure: 0, contrast: 0, saturation: 0, hue: 0, invert: false, curves: {} },
     z: [0, 0, 0, 0],
     net: {
       widths: [32, 16],

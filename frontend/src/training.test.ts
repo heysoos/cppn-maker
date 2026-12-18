@@ -78,15 +78,15 @@ describe("points per step", () => {
 });
 
 describe("when the pictures of what a layer trains toward are drawn again", () => {
-  const layer = (id: string, extra: object = {}) => ({ id, visible: true, opacity: 1, blend: "normal", target: true, clip: false, adjust: { invert: false, exposure: 0, curves: {} }, mask: null, ...extra });
+  const layer = (id: string, extra: object = {}) => ({ id, visible: true, opacity: 1, blend: "normal", target: true, clip: false, effects: [], effects_on: true, mask: null, ...extra });
   const doc = (...layers: object[]) => ({ canvas: { width_px: 300, height_px: 200, dpi: 300, background: null }, layers }) as unknown as Doc;
   const keys = { net: "k-net", a: "k-a", b: "k-b" };
   const masks = { net: null, a: "m-a", b: null };
   const base = othersKey(doc(layer("net", { target: false }), layer("a"), layer("b")), keys, masks, "net");
 
   it.each([
-    ["inverted", { adjust: { invert: true, exposure: 0, curves: {} } }],
-    ["given a curve", { adjust: { invert: false, exposure: 0, curves: { all: { points: [[0, 0.2, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0]] } } } }],
+    ["inverted", { effects: [{ id: "i", kind: "invert", enabled: true, params: { amount: 1 } }] }],
+    ["given a curve", { effects: [{ id: "t", kind: "tone_curve", enabled: true, params: { curves: { all: { points: [[0, 0.2, 0, 0, 0, 0], [1, 1, 0, 0, 0, 0]] } } } }] }],
     ["made half see-through", { opacity: 0.5 }],
     ["blended another way", { blend: "multiply" }],
     ["hidden", { visible: false }],
@@ -106,7 +106,7 @@ describe("when the pictures of what a layer trains toward are drawn again", () =
   });
 
   it("is not so when only the layer being trained changes: its own picture changes every step", () => {
-    const d = doc(layer("net", { target: false, opacity: 0.3, adjust: { invert: true, exposure: 1, curves: {} } }), layer("a"), layer("b"));
+    const d = doc(layer("net", { target: false, opacity: 0.3, effects: [{ id: "i", kind: "invert", enabled: true, params: { amount: 1 } }] }), layer("a"), layer("b"));
     expect(othersKey(d, { ...keys, net: "k-net2" }, masks, "net")).toBe(base);
   });
 });

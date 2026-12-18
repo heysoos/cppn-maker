@@ -1,11 +1,15 @@
 // Small pictures redraw only when what they show changed, at most once a frame each.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ColorAdjust, Effect } from "../protocol";
+import type { Effect } from "../protocol";
 import { drawOwnLook, lookKey, type Look, type RawPicture } from "./ownLook";
 
-const plain: ColorAdjust = { exposure: 0, contrast: 0, saturation: 0, hue: 0, invert: false, curves: {} };
+// no GPU here: "running" a stack writes its length into the colour channels
+vi.mock("../effects/offscreen", () => ({
+  runEffects: (px: Uint8ClampedArray, _w: number, _h: number, stack: Effect[]) => Uint8ClampedArray.from(px, (v, i) => (i % 4 === 3 ? v : stack.length)),
+}));
+
 const fx = (id: string, radius = 0.02, enabled = true): Effect => ({ id, kind: "blur", enabled, params: { radius } });
-const look = (effects: Effect[], tx = 0, adjust = plain): Look => ({ adjust, effects, effects_on: true, transform: { tx, ty: 0, scale: 1, rotation: 0 } });
+const look = (effects: Effect[], tx = 0): Look => ({ effects, effects_on: true, transform: { tx, ty: 0, scale: 1, rotation: 0 } });
 
 describe("a step picture's key", () => {
   const before = look([fx("a"), fx("b"), fx("c")]);
@@ -19,10 +23,6 @@ describe("a step picture's key", () => {
   it("changes for the edited step and the whole stack", () => {
     expect(lookKey(after, 3)).not.toBe(lookKey(before, 3));
     expect(lookKey(after)).not.toBe(lookKey(before));
-  });
-
-  it("changes with the colour settings, which come before every step", () => {
-    expect(lookKey(look(before.effects, 0, { ...plain, invert: true }), 0)).not.toBe(lookKey(before, 0));
   });
 
   it("follows the placement only when the picture does not carry its own", () => {
@@ -49,12 +49,12 @@ describe("drawOwnLook", () => {
     const canvas = { width: 0, height: 0, getContext: () => ({ putImageData: (img: { data: Uint8ClampedArray }) => drawn.push(img.data) }) } as unknown as HTMLCanvasElement;
     const raw: RawPicture = { pixels: new Uint8ClampedArray([200, 100, 0, 255]), width: 1, height: 1 };
     drawOwnLook(canvas, raw, look([]));
-    drawOwnLook(canvas, raw, look([], 0, { ...plain, exposure: -1 }));
-    drawOwnLook(canvas, raw, look([], 0, { ...plain, invert: true }));
+    drawOwnLook(canvas, raw, look([fx("a")]));
+    drawOwnLook(canvas, raw, look([fx("a"), fx("b")]));
     expect(drawn).toEqual([]);
     expect(frames.length).toBe(1);
     frames.shift()!();
     expect(drawn.length).toBe(1);
-    expect([...drawn[0]]).toEqual([55, 155, 255, 255]); // the last look asked for
+    expect([...drawn[0]]).toEqual([2, 2, 2, 255]); // the last look asked for
   });
 });

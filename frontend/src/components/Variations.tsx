@@ -48,7 +48,7 @@ export function Variations({ layer, mayRestart }: { layer: CPPNLayer; mayRestart
     };
   }, [layer.id, mode, round, scale, mode === "z" ? key : null]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the layer's colour settings or effects changed: the tiles follow, as the canvas does
+  // the layer's effects changed: the tiles follow, as the canvas does
   useEffect(() => raws.current.forEach((raw, i) => drawOwnLook(canvases.current[i], raw, layer)), [look, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const choose = async (item: Item | undefined) => {

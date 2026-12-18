@@ -30,14 +30,14 @@ const title = goalName;
 const SOURCE_ICONS: Record<GoalSource, () => JSX.Element> = { image: ImageIcon, layers: TargetIcon, layer: LayerIcon, original: OriginalIcon };
 export const OTHER_ICONS = [FadeIcon, FalloffIcon, () => <AnchorIcon />];
 
-/** What the original's picture changes with: the kept weights, the layer's colour settings, and the effects it is trained through. */
+/** What the original's picture changes with: the kept weights and the effects (colour ones included) it is trained through. */
 function useOriginalVersion(layerId: string): string | null {
   return useApp((s) => {
     if (!s.anchors[layerId]) return null;
     const l = s.doc?.layers.find((x) => x.id === layerId);
     const fx = l && l.effects_on ? l.effects.filter((e) => e.enabled).map((e) => [e.kind, e.params]) : [];
     const through = l && l.kind === "cppn" ? (l.train ?? DEFAULT_TRAIN).through_effects : true;
-    return `${s.anchors[layerId]}-${hashKey(JSON.stringify([l?.adjust, fx, through]))}`;
+    return `${s.anchors[layerId]}-${hashKey(JSON.stringify([fx, through]))}`;
   });
 }
 

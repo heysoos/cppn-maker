@@ -5,7 +5,7 @@
 // Under it, the Levels row: input black, grey and white, then output black and white. Same maths as
 // the engine (gl/curves.ts).
 import { useEffect, useRef, useState } from "react";
-import type { ColorAdjust, CurveChannel, CurvePoint, Levels } from "../protocol";
+import type { CurveChannel, CurvePoint, Curves, Levels } from "../protocol";
 import {
   addPoint,
   channelFn,
@@ -52,7 +52,8 @@ const HELP = {
 };
 
 type Props = {
-  adjust: ColorAdjust;
+  /** Every channel's curve: this one is edited, the others drawn faintly behind. */
+  curves: Curves;
   channel: CurveChannel;
   /** New points for this channel; null straightens it. */
   onPoints: (points: CurvePoint[] | null, gesture: string) => void;
@@ -69,7 +70,7 @@ type Drag =
   | { kind: "tan"; i: number; side: "l" | "r" }
   | { kind: "e" | "c"; y0: number; v0: number };
 
-export function CurveEditor({ adjust, channel, onPoints, onTone, histogram }: Props) {
+export function CurveEditor({ curves, channel, onPoints, onTone, histogram }: Props) {
   const box = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const gesture = useRef("");
@@ -86,33 +87,14 @@ export function CurveEditor({ adjust, channel, onPoints, onTone, histogram }: Pr
   useEffect(() => setSelected(null), [channel]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  const own = adjust.curves?.[channel];
+  const own = curves[channel];
   const stored = own?.points?.length ? own.points : DEFAULT_POINTS;
   const points = local?.points ?? stored;
-  const e =
-    local?.exposure ??
-    (channel === "all" ? adjust.exposure : (own?.exposure ?? 0));
-  const c =
-    local?.contrast ??
-    (channel === "all" ? adjust.contrast : (own?.contrast ?? 0));
-  // what is drawn: the adjustment as it will be once the drag is sent
+  const e = local?.exposure ?? own?.exposure ?? 0;
+  const c = local?.contrast ?? own?.contrast ?? 0;
+  // what is drawn: the curve as it will be once the drag is sent
   const lv = own?.levels;
-  const shownAdjust: ColorAdjust =
-    channel === "all"
-      ? {
-          ...adjust,
-          exposure: e,
-          contrast: c,
-          curves: { ...adjust.curves, all: { levels: lv, points } },
-        }
-      : {
-          ...adjust,
-          curves: {
-            ...adjust.curves,
-            [channel]: { exposure: e, contrast: c, levels: lv, points },
-          },
-        };
-  const f = channelFn(shownAdjust, channel);
+  const f = channelFn({ ...curves, [channel]: { exposure: e, contrast: c, levels: lv, points } }, channel);
 
   const flush = () => {
     window.clearTimeout(timer.current);
@@ -309,7 +291,7 @@ export function CurveEditor({ adjust, channel, onPoints, onTone, histogram }: Pr
           <path
             key={k}
             className="kit-curve-other"
-            d={path(channelFn(adjust, k))}
+            d={path(channelFn(curves, k))}
             style={{ stroke: COLOUR[k] }}
           />
         ))}

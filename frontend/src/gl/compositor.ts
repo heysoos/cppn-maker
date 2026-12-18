@@ -1,14 +1,13 @@
 // Composites cached layer rasters on the GPU. Nothing here talks to the engine: opacity, blend,
-// masks, order, colour adjustments and in-flight transforms are all resolved from what is cached.
+// masks, order, effects and in-flight transforms are all resolved from what is cached.
 import { layerGroups } from "../targetView";
-import type { Affine, ColorAdjust, CurveChannel, Doc, EffectSpec, Frame, Layer, Region } from "../protocol";
-import { adjustActive, curveLut, curveOn, CURVE_LUT_SIZE } from "./curves";
+import type { Affine, Doc, EffectSpec, Frame, Layer, Region } from "../protocol";
 import { keepWhole, showWhole, type Cached, type View } from "../render/scheduler";
 import { invert, layerLookup, maskLookup, toMat3 } from "./affine";
 import { EffectFailed, EffectRunner, effectKey, planPasses } from "../effects/runner";
 import { shortSide } from "../effects/space";
 import type { PendingStrokes } from "../render/strokes";
-import { BLEND_INDEX, GRID_VERTEX, hueMatrix, LAYER_FRAGMENT, PRESENT_FRAGMENT, SOURCE_FRAGMENT, VERTEX } from "./shaders";
+import { BLEND_INDEX, GRID_VERTEX, LAYER_FRAGMENT, PRESENT_FRAGMENT, SOURCE_FRAGMENT, VERTEX } from "./shaders";
 
 /** The part of the document being drawn: its centre and half its width and height. */
 type Window = { cx: number; cy: number; halfX: number; halfY: number };
@@ -95,8 +94,6 @@ export class Compositor {
   pending: PendingStrokes | null = null;
   private pendingTex: { over: WebGLTexture; cut: WebGLTexture } | null = null;
   private readback: Target | null = null;
-  /** Each layer's curve lookup table, made again when its curves change. */
-  private curveTex = new Map<string, { key: string; tex: WebGLTexture }>();
   private size = { width: 0, height: 0 };
   private readonly layers = new Map<string, Raster>();
   private readonly masks = new Map<string, Raster>();
@@ -157,7 +154,7 @@ export class Compositor {
     map.set(header.layer, { tex, key: header.key, region: header.region, toLocal: header.toLocal, final: header.final, asset: header.asset, invert: header.invert, width: header.width, height: header.height, serial: this.serial });
   }
 
-  /** A layer raster from the engine: RGBA8, straight alpha, before mask, opacity and adjustments. */
+  /** A layer raster from the engine: RGBA8, straight alpha, before its effects, mask and opacity. */
   setLayerFrame(frame: Frame, doc: Doc): void {
     this.store(this.layers, this.wholeLayers, frame, doc, this.gl.RGBA8, this.gl.RGBA);
   }
@@ -214,12 +211,6 @@ export class Compositor {
       const layer = live.get(id);
       if (!layer || !layer.visible || layer.opacity <= 0) this.dropEffected(id);
     }
-    for (const [id, curves] of this.curveTex) {
-      if (!live.has(id)) {
-        this.gl.deleteTexture(curves.tex);
-        this.curveTex.delete(id);
-      }
-    }
     for (const [id, raster] of this.masks) {
       if (!live.get(id)?.mask) {
         this.gl.deleteTexture(raster.tex);
@@ -272,7 +263,7 @@ export class Compositor {
     return { stroke, pending };
   }
 
-  /** What `layerSource` and `adjust` read, for either program: the raster, strokes and colour settings. */
+  /** What `layerSource` reads, for either program: the raster and strokes. */
   private bindSource(p: Program, layer: Layer, raster: Raster, live: boolean, lookup: Affine): void {
     const gl = this.gl;
     const { stroke, pending } = this.strokesOn(layer, live);
@@ -299,24 +290,6 @@ export class Compositor {
     gl.uniform1i(p.loc("uPendCut"), 6);
     gl.uniform1i(p.loc("uPendMode"), pending ? (pending.kind === "mask" ? 1 : 2) : 0);
     if (pending) gl.uniform4f(p.loc("uPendView"), pending.window.cx, pending.window.cy, pending.window.halfX, pending.window.halfY);
-    const a = layer.adjust;
-    const active = adjustActive(a);
-    gl.uniform1i(p.loc("uAdjust"), active ? 1 : 0);
-    const curves = a.curves ?? {};
-    const has = (ch: CurveChannel) => curveOn(curves[ch]);
-    gl.activeTexture(gl.TEXTURE7);
-    gl.bindTexture(gl.TEXTURE_2D, active ? this.curvesFor(layer.id, curves) : this.white);
-    gl.uniform1i(p.loc("uCurves"), 7);
-    gl.uniform1i(p.loc("uCurveAll"), has("all") ? 1 : 0);
-    gl.uniform4i(p.loc("uCurveOn"), has("r") ? 1 : 0, has("g") ? 1 : 0, has("b") ? 1 : 0, has("a") ? 1 : 0);
-    const chan = (["r", "g", "b", "a"] as const).map((ch) => curves[ch]);
-    gl.uniform4fv(p.loc("uChanExposure"), chan.map((c) => Math.pow(2, c?.exposure ?? 0)));
-    gl.uniform4fv(p.loc("uChanContrast"), chan.map((c) => c?.contrast ?? 0));
-    gl.uniform1i(p.loc("uInvert"), a.invert ? 1 : 0);
-    gl.uniform1f(p.loc("uExposure"), Math.pow(2, a.exposure));
-    gl.uniform1f(p.loc("uContrast"), a.contrast);
-    gl.uniform1f(p.loc("uSaturation"), a.saturation);
-    gl.uniformMatrix3fv(p.loc("uHue"), false, hueMatrix(a.hue));
   }
 
   /** The effects' catalogue from the engine: the GLSL of every effect's passes. */
@@ -334,7 +307,7 @@ export class Compositor {
   }
 
   /**
-   * A layer with effects: its pixels after colour settings and effects, premultiplied, on its
+   * A layer with effects: its pixels after its effects, premultiplied, on its
    * raster's pixel grid. Made again only when something it is made from changes, so an idle
    * frame costs nothing. Null for a layer without active effects.
    */
@@ -417,25 +390,6 @@ export class Compositor {
     gl.uniform1f(p.loc("uOpacity"), layer.opacity);
     gl.uniform1i(p.loc("uBlend"), BLEND_INDEX[layer.blend] ?? 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-  }
-
-  /** A layer's curves as a 257 x 2 float texture: row 0 the r, g, b, a curves, row 1 the All curve. */
-  private curvesFor(id: string, curves: ColorAdjust["curves"]): WebGLTexture {
-    const key = JSON.stringify(curves);
-    const old = this.curveTex.get(id);
-    if (old?.key === key) return old.tex;
-    if (old) this.gl.deleteTexture(old.tex);
-    const n = CURVE_LUT_SIZE;
-    const data = new Float32Array(n * 2 * 4);
-    (["r", "g", "b", "a"] as const).forEach((ch, c) => {
-      const lut = curveLut(curves[ch]?.points, CURVE_LUT_SIZE, curves[ch]?.levels);
-      for (let k = 0; k < n; k++) data[k * 4 + c] = lut[k];
-    });
-    const all = curveLut(curves.all?.points, CURVE_LUT_SIZE, curves.all?.levels);
-    for (let k = 0; k < n; k++) data[(n + k) * 4] = all[k];
-    const tex = this.texture(n, 2, this.gl.RGBA16F, this.gl.RGBA, this.gl.FLOAT, data);
-    this.curveTex.set(id, { key, tex });
-    return tex;
   }
 
   /** Composite the visible layers for `view`; returns the target holding the straight-alpha result. */

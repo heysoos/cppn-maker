@@ -67,7 +67,7 @@ export function Thumb({ layer, view = "list", painting, onPick }: { layer: Layer
     };
   }, [key, busy, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // the layer's colour settings and effects are added here, as the canvas adds them: an edit shows at once
+  // the layer's effects are added here, as the canvas adds them: an edit shows at once
   useEffect(() => drawOwnLook(ref.current, raw.current, layer), [got, look, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <canvas ref={ref} className="layer-thumb" width={width} height={height} data-painting={painting || undefined} onClick={onPick} />;

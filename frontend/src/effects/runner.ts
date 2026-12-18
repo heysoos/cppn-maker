@@ -4,7 +4,7 @@
 // the engine's raster (the region's y0): vPx is (column, row) + 0.5, as in the engine's tensors.
 import type { Affine, Effect, EffectSpec, Layer, Region, Transform } from "../protocol";
 import { invert } from "../gl/affine";
-import { resolveParams, type Uniforms } from "./space";
+import { resolveParams, type Lut, type Uniforms } from "./space";
 
 export type PassStep = { kind: string; pass: number };
 export type Target = { fbo: WebGLFramebuffer; tex: WebGLTexture; width: number; height: number };
@@ -27,11 +27,11 @@ export function transformOf(toLocal: Affine): Transform {
 }
 
 /**
- * What a layer's effect output is made from: its raster, colour settings and effects, and the
- * strokes painted on its pixels (null when none). Opacity, blend, mask and the rest come later.
+ * What a layer's effect output is made from: its raster, its effects, and the strokes painted on
+ * its pixels (null when none). Opacity, blend, mask and the rest come later.
  */
 export function effectKey(layer: Layer, rasterSerial: number, strokes: unknown): string {
-  return JSON.stringify([rasterSerial, layer.adjust, layer.effects, layer.effects_on, strokes]);
+  return JSON.stringify([rasterSerial, layer.effects, layer.effects_on, strokes]);
 }
 
 /** A pass's shader did not compile or link: that effect is left out from now on. */
@@ -49,6 +49,10 @@ void main() { gl_Position = vec4(aPos, 0.0, 1.0); vPx = (aPos * 0.5 + 0.5) * uSi
 
 /** Free targets kept for reuse, of any size; more than this and the oldest are deleted. */
 const KEEP_FREE = 4;
+/** Lookup tables (curves) kept, by their key; more than this and the oldest are deleted. */
+const KEEP_LUTS = 8;
+/** Lookup tables are bound from this texture unit up: 0 and 1 are uIn and uOrig. */
+const LUT_UNIT = 2;
 
 type Pass = { program: WebGLProgram; uniforms: Map<string, { loc: WebGLUniformLocation; type: number }> };
 
@@ -59,6 +63,7 @@ export class EffectRunner {
   private readonly leased = new Map<WebGLTexture, Target>();
   private readonly float: boolean;
   private readonly broken = new Set<string>();
+  private readonly luts = new Map<string, WebGLTexture>();
   /** Kinds whose shader failed to compile or link, left out of every run. */
   get failed(): ReadonlySet<string> {
     return this.broken;
@@ -152,11 +157,41 @@ export class EffectRunner {
     return pass;
   }
 
+  /** A lookup table's texture: RGBA16F, linear, made once per key. */
+  private lut(table: Lut): WebGLTexture {
+    const known = this.luts.get(table.key);
+    if (known) {
+      this.luts.delete(table.key); // most recently used goes last
+      this.luts.set(table.key, known);
+      return known;
+    }
+    const gl = this.gl;
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, table.width, table.height, 0, gl.RGBA, gl.FLOAT, table.data);
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
+    this.luts.set(table.key, tex);
+    while (this.luts.size > KEEP_LUTS) {
+      const [oldest, old] = this.luts.entries().next().value as [string, WebGLTexture];
+      this.luts.delete(oldest);
+      gl.deleteTexture(old);
+    }
+    return tex;
+  }
+
   private setUniforms(pass: Pass, values: Uniforms): void {
     const gl = this.gl;
+    let unit = LUT_UNIT;
     for (const [name, value] of Object.entries(values)) {
       const u = pass.uniforms.get(name);
       if (!u) continue; // the compiler dropped an unused uniform
+      if (!Array.isArray(value) && typeof value === "object") {
+        const tex = this.lut(value);
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.uniform1i(u.loc, unit++);
+        continue;
+      }
       const v = Array.isArray(value) ? value : [value];
       const ints = [gl.SAMPLER_2D, gl.INT, gl.BOOL, gl.INT_VEC2, gl.BOOL_VEC2, gl.INT_VEC3, gl.BOOL_VEC3, gl.INT_VEC4, gl.BOOL_VEC4].includes(u.type as never);
       const fns = ints ? [gl.uniform1iv, gl.uniform2iv, gl.uniform3iv, gl.uniform4iv] : [gl.uniform1fv, gl.uniform2fv, gl.uniform3fv, gl.uniform4fv];
@@ -168,8 +203,8 @@ export class EffectRunner {
    * Run the enabled effects of `stack` over `input` (premultiplied RGBA of `region`'s pixels,
    * rendered with the placement `toLocal`, on a canvas whose short side is `short`; a texture from `target`). Returns a premultiplied
    * texture of the same size, owned by the runner, `input` itself if no pass ran: hand it back
-   * with `release` when done with it. Changes the bound
-   * framebuffer, program, viewport and texture units 0 and 1.
+   * with `release` when done with it. Changes the bound framebuffer, program, viewport and
+   * texture units 0 and 1 (and 2 up for an effect with a lookup table); unit 0 is left active.
    */
   run(input: WebGLTexture, width: number, height: number, stack: Effect[], region: Region, toLocal: Affine, short: number): WebGLTexture {
     const gl = this.gl;
@@ -207,6 +242,7 @@ export class EffectRunner {
       }
       if (orig && orig !== current) this.release(orig.tex);
     }
+    gl.activeTexture(gl.TEXTURE0);
     if (!current) return input; // nothing ran
     return current.tex;
   }

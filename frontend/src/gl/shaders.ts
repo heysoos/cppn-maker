@@ -1,5 +1,5 @@
-// GLSL for the live canvas. The blend modes, colour adjustments and compositing formula mirror
-// composite/blend.py, composite/adjust.py and composite/compositor.py in the engine. Keep them in step.
+// GLSL for the live canvas. The blend modes and compositing formula mirror composite/blend.py and
+// composite/compositor.py in the engine. Keep them in step. Colour is an effect (effects/<kind>/effect.glsl).
 
 export const BLEND_INDEX: Record<string, number> = {
   normal: 0,
@@ -91,7 +91,7 @@ void main() {
 }`;
 
 // A layer's pixels before its mask and opacity: the raster with the strokes the engine has not
-// drawn yet (layerSource), and its colour adjustments (adjust, adjustAlpha). Needs BLEND_LIB.
+// drawn yet (layerSource). Needs BLEND_LIB.
 const SOURCE_LIB = `
 uniform vec2 uCenter;      // the view: document point at the middle of the screen
 uniform vec2 uHalf;        // and half its size in document units
@@ -106,17 +106,6 @@ uniform sampler2D uPendOver; // strokes sent to the engine and not in its pictur
 uniform sampler2D uPendCut;  // how much of the layer's pixels those strokes erased
 uniform int uPendMode;       // 0 none, 1 on the mask, 2 on the pixels
 uniform vec4 uPendView;      // centre and half extent of the view those strokes were drawn in
-uniform bool uInvert;
-uniform float uExposure;   // already 2^stops
-uniform float uContrast;
-uniform float uSaturation;
-uniform mat3 uHue;
-uniform bool uAdjust;
-uniform sampler2D uCurves;  // 257 x 2: row 0 the r, g, b and a curves, row 1 the All curve (in red)
-uniform bool uCurveAll;     // the All curve has levels or points
-uniform bvec4 uCurveOn;     // the r, g, b and a curves have levels or points
-uniform vec4 uChanExposure; // each channel's own exposure, already 2^stops
-uniform vec4 uChanContrast;
 bool inside(vec2 uv) { return uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0; }
 vec2 toScreen(vec2 doc) { return 0.5 + 0.5 * vec2(doc.x - uCenter.x, uCenter.y - doc.y) / uHalf; }
 // The stroke in progress: its coverage at a screen point (none off the screen).
@@ -152,31 +141,9 @@ vec4 layerSource(vec2 uv) {
   if (uStrokeMode == 3) src.a *= 1.0 - sc;
   return src;
 }
-vec4 curveRow(float v, float row) { return texture(uCurves, vec2((clamp(v, 0.0, 1.0) * 256.0 + 0.5) / 257.0, row)); }
-vec3 adjust(vec3 c) {
-  if (!uAdjust) return c;
-  if (uInvert) c = 1.0 - c;
-  c *= uExposure;
-  c = (c - 0.5) * (1.0 + uContrast) + 0.5;
-  if (uCurveAll) c = vec3(curveRow(c.r, 0.75).r, curveRow(c.g, 0.75).r, curveRow(c.b, 0.75).r);
-  c = (c * uChanExposure.rgb - 0.5) * (1.0 + uChanContrast.rgb) + 0.5;
-  if (uCurveOn.r) c.r = curveRow(c.r, 0.25).r;
-  if (uCurveOn.g) c.g = curveRow(c.g, 0.25).g;
-  if (uCurveOn.b) c.b = curveRow(c.b, 0.25).b;
-  float g = lum(c);
-  c = g + (c - g) * (1.0 + uSaturation);
-  c = uHue * c;
-  return clamp(c, 0.0, 1.0);
-}
-float adjustAlpha(float a) {
-  if (!uAdjust) return a;
-  a = (a * uChanExposure.a - 0.5) * (1.0 + uChanContrast.a) + 0.5;
-  if (uCurveOn.a) a = curveRow(a, 0.25).a;
-  return clamp(a, 0.0, 1.0);
-}
 `;
 
-// A layer's source, colour-adjusted and premultiplied, over its raster's pixel grid (with
+// A layer's source, premultiplied, over its raster's pixel grid (with
 // GRID_VERTEX): what its effects run on.
 export const SOURCE_FRAGMENT = `#version 300 es
 precision highp float;
@@ -186,8 +153,7 @@ ${BLEND_LIB}
 ${SOURCE_LIB}
 void main() {
   vec4 src = layerSource(vUv);
-  float a = adjustAlpha(src.a);
-  outColor = vec4(adjust(src.rgb) * a, a);
+  outColor = vec4(src.rgb * src.a, src.a);
 }`;
 
 // One layer over the backdrop accumulated so far.
@@ -205,7 +171,7 @@ uniform sampler2D uClip;   // the layer this one is clipped to, drawn alone, in 
 uniform bool uHasClip;
 uniform bool uMaskOnly;    // draw the layer's mask itself, in grey
 uniform bool uMaskOverlay; // draw the layer unmasked, tinted red where its mask hides it
-uniform bool uFromEffects; // uLayer is the layer after its effects: premultiplied, adjusted, strokes in
+uniform bool uFromEffects; // uLayer is the layer after its effects: premultiplied, strokes in
 uniform float uOpacity;
 uniform int uBlend;
 out vec4 outColor;
@@ -225,8 +191,8 @@ void main() {
     as = fx.a * uOpacity;
   } else {
     vec4 src = layerSource(uv);
-    cs = adjust(src.rgb);
-    as = adjustAlpha(src.a) * uOpacity;
+    cs = src.rgb;
+    as = src.a * uOpacity;
   }
   float shown = 1.0; // the layer's own mask
   if (uHasMask) {
@@ -281,15 +247,3 @@ void main() {
   }
   outColor = vec4(c.rgb * c.a + under * (1.0 - c.a), 1.0);
 }`;
-
-/** Rodrigues rotation about the grey axis, as in adjust.py; column-major for GLSL. */
-export function hueMatrix(degrees: number): Float32Array {
-  const t = (degrees * Math.PI) / 180;
-  const c = Math.cos(t);
-  const s = Math.sin(t);
-  const a = c + (1 - c) / 3;
-  const b = (1 - c) / 3 - s / Math.sqrt(3);
-  const d = (1 - c) / 3 + s / Math.sqrt(3);
-  // rows of the matrix are [a b d], [d a b], [b d a]
-  return new Float32Array([a, d, b, b, a, d, d, b, a]);
-}

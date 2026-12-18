@@ -108,7 +108,7 @@ function buffersFor(off: Offscreen, width: number, height: number): Buffers {
 }
 
 /**
- * `pixels` (RGBA8, straight alpha, colour settings already in) with `stack` run over them, as
+ * `pixels` (RGBA8, straight alpha, as the engine drew them) with `stack` run over them, as
  * straight-alpha RGBA8 rows in the same order. `region` is the pixels' part of the canvas and
  * `toLocal` the layer placement they were rendered under, `short` the canvas's short side: effect
  * sizes are resolved against them, so a blur looks the same, relative to the picture, at any

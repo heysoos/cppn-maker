@@ -15,12 +15,11 @@ function mapLayer(doc: Doc, id: string, fn: (layer: Layer) => Layer): Doc {
 export function applyLocal(doc: Doc, cmd: Command): Doc {
   switch (cmd.op) {
     case "set_layer": {
-      const { transform, adjust, ...rest } = cmd.props;
+      const { transform, ...rest } = cmd.props;
       return mapLayer(doc, cmd.id, (layer) => ({
         ...layer,
         ...rest,
         transform: transform ? { ...layer.transform, ...transform } : layer.transform,
-        adjust: adjust ? { ...layer.adjust, ...adjust } : layer.adjust,
       }));
     }
     case "set_train":

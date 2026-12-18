@@ -1,10 +1,9 @@
-// A layer's own look: the engine sends a layer's pixels before its colour settings and effects,
+// A layer's own look: the engine sends a layer's pixels before its effects (colour ones included),
 // and the canvas adds them when it puts the layers together. Every small picture of a layer (the
-// layer list, the Layer and Effects tabs, variation and preset tiles, the effect picker) adds them
-// here, in the canvas's order (colour settings, then effects), so none shows the layer differently
-// from the canvas, and an edit redraws them at once without asking the engine again.
+// layer list, the Effects tab, variation and preset tiles, the effect picker) adds them here, in
+// the canvas's order, so none shows the layer differently from the canvas, and an edit redraws them
+// at once without asking the engine again.
 import { localAffine } from "../gl/affine";
-import { adjustActive, adjustPixels } from "../gl/curves";
 import { runEffects } from "../effects/offscreen";
 import { shortSide } from "../effects/space";
 import type { Affine, Effect, Frame, Layer, Region } from "../protocol";
@@ -23,7 +22,7 @@ export interface RawPicture {
 }
 
 /** What a picture of a layer is drawn with, besides its pixels. */
-export type Look = Pick<Layer, "adjust" | "effects" | "effects_on" | "transform">;
+export type Look = Pick<Layer, "effects" | "effects_on" | "transform">;
 
 export function rawPicture(frame: Frame): RawPicture {
   const { width, height, region, toLocal } = frame.header;
@@ -47,12 +46,11 @@ function wholeCanvas(raw: RawPicture): Region {
   return { ...rect, width: raw.width, height: raw.height };
 }
 
-/** The pixels with the layer's colour settings and (the first `upTo` of) its effects, as the canvas shows them. */
+/** The pixels with (the first `upTo` of) the layer's effects, as the canvas shows them. */
 export function ownLook(raw: RawPicture, look: Look, upTo?: number): Uint8ClampedArray<ArrayBuffer> {
-  const adjusted = adjustActive(look.adjust) ? adjustPixels(raw.pixels, look.adjust) : raw.pixels;
   const stack = stackFor(look, upTo);
-  if (!stack.length) return adjusted;
-  return runEffects(adjusted, raw.width, raw.height, stack, raw.region ?? wholeCanvas(raw), raw.toLocal ?? localAffine(look.transform), short(raw)) ?? adjusted;
+  if (!stack.length) return raw.pixels;
+  return runEffects(raw.pixels, raw.width, raw.height, stack, raw.region ?? wholeCanvas(raw), raw.toLocal ?? localAffine(look.transform), short(raw)) ?? raw.pixels;
 }
 
 // Pictures waiting for the next animation frame, the latest request for each: a slider drag asks
@@ -86,10 +84,10 @@ export function drawOwnLook(canvas: HTMLCanvasElement | null | undefined, raw: R
 
 /**
  * Everything a picture of the layer through its first `upTo` switched-on steps is drawn with:
- * when it changes, the picture is drawn again. The colour settings and those steps only, so an
- * edit to a later step leaves it alone; the placement only when the picture does not carry its
+ * when it changes, the picture is drawn again. Those steps only, so an edit to a later step
+ * leaves it alone; the placement only when the picture does not carry its
  * own (`placed`: the engine sent its `toLocal`), as ownLook then uses that one.
  */
 export function lookKey(look: Look, upTo = Infinity, placed = false): string {
-  return JSON.stringify([look.adjust, stackFor(look, upTo), placed ? null : look.transform]);
+  return JSON.stringify([stackFor(look, upTo), placed ? null : look.transform]);
 }

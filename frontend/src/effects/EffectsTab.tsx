@@ -1,11 +1,15 @@
 // The Effects tab: the layer's effects as a chain of numbered steps, read like text, then the
 // selected step's settings. Follows out/ui-mockups/effects/chain.html.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CurveEditor, LevelsRow } from "../components/CurveEditor";
+import { HueWheel } from "../components/HueWheel";
+import { histogram } from "../gl/curves";
 import { Block, helpAttrs, NumberField, Setting } from "../kit";
 import { useWidth } from "../kit/useWidth";
 import { onFrame, send as sendMessage } from "../net/socket";
-import { DEFAULT_TRAIN, type Command, type Effect, type EffectParam, type EffectSpec, type Layer, type PlaceExampleMessage } from "../protocol";
-import { drawOwnLook, lookKey, rawPicture, stackFor, type Look, type RawPicture } from "../render/ownLook";
+import { DEFAULT_TRAIN, type Command, type CurveChannel, type CurvePoint, type Curves, type Effect, type EffectParam, type EffectSpec, type Layer, type Levels, type PlaceExampleMessage } from "../protocol";
+import { drawOwnLook, lookKey, ownLook, rawPicture, stackFor, type Look, type RawPicture } from "../render/ownLook";
+import { LAYER, type Channel } from "../settings/layer";
 import { canvasRect } from "../render/scheduler";
 import { thumbAsk } from "../render/thumbs";
 import type { AmountSpec, ChoiceSpec, FlagSpec } from "../settings/spec";
@@ -168,7 +172,7 @@ export function EffectsTab({ layer }: { layer: Layer }) {
   );
 }
 
-/** Bake the colour settings and the switched-on steps into pixels; the picture stays the same. */
+/** Bake the switched-on steps into pixels; the picture stays the same. */
 function ApplyButton({ layer }: { layer: Layer }) {
   const sendCmd = useApp((s) => s.sendCmd);
   const active = layer.effects_on && layer.effects.some((e) => e.enabled);
@@ -178,7 +182,7 @@ function ApplyButton({ layer }: { layer: Layer }) {
       className="button fx-apply"
       disabled={!active}
       onClick={() => sendCmd({ op: "apply_effects", id: layer.id })}
-      {...helpAttrs("Apply", active ? "Bakes the colour settings and the effects into the layer's pixels, like Rasterize. It looks the same, but the effects are gone and the layer becomes an image you can paint." : "There are no switched-on effects to apply.")}
+      {...helpAttrs("Apply", active ? "Bakes the effects into the layer's pixels, like Rasterize. It looks the same, but the effects are gone and the layer becomes an image you can paint." : "There are no switched-on effects to apply.")}
     >
       <Icon name="apply" />
       Apply
@@ -504,6 +508,16 @@ function EffectSettings({ layer, raw, effect, index, spec }: { layer: Layer; raw
   const value = (p: EffectParam) => effect.params[p.name] ?? p.default;
   const n = index + 1;
   const paramControl = (p: EffectParam): ReactNode => {
+    if (spec.kind === "hue_saturation" && (p.name === "hue" || p.name === "saturation")) {
+      // the Layer tab's old hue and saturation controls: coloured strips, tied to the wheel above
+      const layerSpec = p.name === "hue" ? LAYER.hue : LAYER.saturation;
+      return (
+        <Held>
+          <Setting spec={layerSpec} link={p.name === "hue" ? "col:h" : "col:s"} value={value(p) as number} onChange={(v, g) => setParam(p.name, v, g)} />
+        </Held>
+      );
+    }
+    if (p.kind === "curves") return <CurvesParam raw={raw} layer={layer} upTo={upToStep(layer, index - 1)} curves={value(p) as Curves} onChange={(v, g) => setParam(p.name, v, g)} />;
     const setting = settingFor(p);
     if (setting?.kind === "amount")
       return (
@@ -542,6 +556,17 @@ function EffectSettings({ layer, raw, effect, index, spec }: { layer: Layer; raw
           <small>out of step {n}</small>
         </div>
       </div>
+      {spec.kind === "hue_saturation" && (
+        <div className="kit-wheelrow">
+          <Held>
+            <HueWheel
+              hue={Number(effect.params.hue ?? 0)}
+              saturation={Number(effect.params.saturation ?? 0)}
+              onChange={(p, g) => sendCmd({ op: "set_effect", id: layer.id, effect: effect.id, props: { params: p } }, g)}
+            />
+          </Held>
+        </div>
+      )}
       {spec.params.map((p) => {
         const control = paramControl(p);
         return (
@@ -553,6 +578,43 @@ function EffectSettings({ layer, raw, effect, index, spec }: { layer: Layer; raw
           )
         );
       })}
+    </div>
+  );
+}
+
+const SUFFIX: Record<Channel, string> = { all: "", r: " · R", g: " · G", b: " · B", a: " · A" };
+
+/**
+ * A curves setting (Tone curve): a channel, its curve drawn over the histogram of the picture going
+ * into this step, its levels, and its exposure and contrast. The whole curves object goes with
+ * every change: the engine replaces it as one value.
+ */
+function CurvesParam({ raw, layer, upTo, curves, onChange }: { raw: RawPicture | null; layer: Layer; upTo: number; curves: Curves; onChange: (v: Curves, gesture?: string) => void }) {
+  const [channel, setChannel] = useState<Channel>("all");
+  const catalogue = useApp((s) => s.effectCatalogue);
+  const into = lookKey(layer, upTo, !!raw?.toLocal);
+  const pixels = useMemo(() => (raw ? ownLook(raw, layer, upTo) : null), [raw, into, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hist = useMemo(() => (pixels ? histogram(pixels, channel) : undefined), [pixels, channel]);
+  const own = curves[channel];
+  const setCurve = (ch: CurveChannel, patch: { exposure?: number; contrast?: number; points?: CurvePoint[] | null; levels?: Levels | null }, gesture?: string) => {
+    const next = { ...curves };
+    const merged: Record<string, unknown> = { ...next[ch], ...patch };
+    for (const k of ["points", "levels", "exposure", "contrast"]) if (!merged[k]) delete merged[k];
+    if (Object.keys(merged).length) next[ch] = merged;
+    else delete next[ch];
+    onChange(next, gesture);
+  };
+  return (
+    <div className="fx-curves">
+      <Setting spec={LAYER.channel} value={channel} onChange={setChannel} />
+      <Held>
+        <CurveEditor curves={curves} channel={channel} onPoints={(points, g) => setCurve(channel, { points }, g)} onTone={(patch, g) => setCurve(channel, patch, g)} histogram={hist} />
+        <LevelsRow levels={own?.levels} onChange={(levels, g) => setCurve(channel, { levels }, g)} />
+        <div className="kit-stack">
+          <Setting spec={LAYER.exposure} label={LAYER.exposure.label + SUFFIX[channel]} link="col:e" value={own?.exposure ?? 0} onChange={(v, g) => setCurve(channel, { exposure: v }, g)} />
+          <Setting spec={LAYER.contrast} label={LAYER.contrast.label + SUFFIX[channel]} link="col:c" value={own?.contrast ?? 0} onChange={(v, g) => setCurve(channel, { contrast: v }, g)} />
+        </div>
+      </Held>
     </div>
   );
 }

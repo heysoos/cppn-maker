@@ -9,11 +9,12 @@ export type Transform = { tx: number; ty: number; rotation: number; scale: numbe
 /** [x, y, l, r, ml, mr]: a point, its handle lengths (fractions of the gap to each neighbour) and the slopes either side. */
 export type CurvePoint = [number, number, number, number, number, number];
 export type CurveChannel = "all" | "r" | "g" | "b" | "a";
-/** One channel's curve; "all" takes the adjustment's own exposure and contrast and has points only. */
 /** [in black, grey, in white, out black, out white]; grey is a gamma, 1 leaves mid grey. */
 export type Levels = [number, number, number, number, number];
+/** One channel's curve: exposure (stops) and contrast, then levels, then points. */
 export type ChannelCurve = { exposure?: number; contrast?: number; levels?: Levels; points?: CurvePoint[] };
-export type ColorAdjust = { exposure: number; contrast: number; saturation: number; hue: number; invert: boolean; curves: Partial<Record<CurveChannel, ChannelCurve>> };
+/** The Tone curve effect's `curves`: a curve by channel, All first, then R, G, B; A bends transparency. */
+export type Curves = Partial<Record<CurveChannel, ChannelCurve>>;
 /** `fill` is the mask past the edge of its image: 0 hides (imported masks), 1 shows (painted ones). */
 export type MaskChannel = "alpha" | "luma" | "r" | "g" | "b";
 // `layer`: a layer's id (its own included) whose picture makes the mask, live; empty or missing: the image `asset`
@@ -66,7 +67,6 @@ type LayerBase = {
   blend: string;
   transform: Transform;
   mask: Mask | null;
-  adjust: ColorAdjust;
   /** Part of the training target, not of the picture. */
   target: boolean;
   /** Clipped to the layer below: it shows only where that layer does (a clipping mask). */
@@ -79,10 +79,10 @@ type LayerBase = {
 /** One setting of an effect, as the engine describes it. */
 export type EffectParam = {
   name: string;
-  kind: "amount" | "choice" | "flag" | "colour" | "point";
+  kind: "amount" | "choice" | "flag" | "colour" | "point" | "curves";
   label: string;
   help: string;
-  default: number | string | boolean | number[];
+  default: number | string | boolean | number[] | Curves;
   min: number | null;
   max: number | null;
   choices: string[];
@@ -94,7 +94,7 @@ export type EffectParam = {
 export type EffectSpec = {
   kind: string;
   label: string;
-  group: "Blur" | "Edges" | "Tone" | "Alpha" | "Distort" | "Stylise";
+  group: "Colour" | "Blur" | "Edges" | "Tone" | "Alpha" | "Distort" | "Stylise";
   help: string;
   training: "exact" | "soft" | "skip";
   training_note: string;
@@ -110,7 +110,7 @@ export type EffectSpec = {
   example: boolean;
 };
 export type EffectReach = 0 | "inf" | { param: string; factor: number; plus?: string };
-export type Effect = { id: string; kind: string; enabled: boolean; params: Record<string, number | string | boolean | number[]> };
+export type Effect = { id: string; kind: string; enabled: boolean; params: Record<string, number | string | boolean | number[] | Curves> };
 export type Objective = {
   id: string;
   /** "anchor" holds the weights near the layer's original ones. */
@@ -311,7 +311,7 @@ export type Region = { x0: number; y0: number; x1: number; y1: number; width: nu
 export type Affine = [number, number, number, number, number, number];
 
 export type Command =
-  | { op: "set_layer"; id: string; props: Partial<Omit<LayerBase, "id" | "mask" | "transform" | "adjust">> & { transform?: Partial<Transform>; adjust?: Partial<ColorAdjust> } }
+  | { op: "set_layer"; id: string; props: Partial<Omit<LayerBase, "id" | "mask" | "transform">> & { transform?: Partial<Transform> } }
   | { op: "set_net"; id: string; props: Partial<Omit<NetworkSpec, "seed">> }
   | { op: "set_train"; id: string; props: Partial<TrainSpec> }
   | { op: "reseed"; id: string; seed: number }

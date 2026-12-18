@@ -1,9 +1,29 @@
 // An effect's settings turned into shader uniforms: the twin of the engine's effects/base.py `resolve`.
-// Sizes become pixels, angles pixel-grid orientations, points (col, row) of the region's pixels.
-import type { Effect, EffectParam, EffectReach, EffectSpec, Layer, Region, Transform } from "../protocol";
+// Sizes become pixels, angles pixel-grid orientations, points (col, row) of the region's pixels,
+// curves a lookup table and each channel's tone.
+import { curveOn, curvesTable, CURVE_LUT_SIZE } from "../gl/curves";
+import type { Curves, Effect, EffectParam, EffectReach, EffectSpec, Layer, Region, Transform } from "../protocol";
 
-export type Uniforms = Record<string, number | number[]>;
-type Value = number | string | boolean | number[];
+/** A lookup table for a sampler uniform: RGBA floats, `width` x `height`; the same `key`, the same table. */
+export type Lut = { data: Float32Array; width: number; height: number; key: string };
+export type Uniforms = Record<string, number | number[] | Lut>;
+type Value = Effect["params"][string];
+
+/** A curves setting as tone_curve/effect.glsl reads it: `p_<name>` the table, then All's 2^exposure
+ *  and contrast and whether it has a curve, then the same for r, g, b, a. */
+function curvesUniforms(name: string, value: unknown): Uniforms {
+  const curves: Curves = value && typeof value === "object" && !Array.isArray(value) ? (value as Curves) : {};
+  const rgba = (["r", "g", "b", "a"] as const).map((ch) => curves[ch]);
+  const all = curves.all;
+  return {
+    [`p_${name}`]: { data: curvesTable(curves), width: CURVE_LUT_SIZE, height: 2, key: JSON.stringify(curves) },
+    [`p_${name}_all`]: [2 ** (all?.exposure ?? 0), all?.contrast ?? 0],
+    [`p_${name}_all_on`]: curveOn(all) ? 1 : 0,
+    [`p_${name}_exposure`]: rgba.map((c) => 2 ** (c?.exposure ?? 0)),
+    [`p_${name}_contrast`]: rgba.map((c) => c?.contrast ?? 0),
+    [`p_${name}_on`]: rgba.map((c) => (curveOn(c) ? 1 : 0)),
+  };
+}
 
 function clampAmount(p: EffectParam, v: number): number {
   if (p.step && p.min !== null) v = p.min + Math.round((v - p.min) / p.step) * p.step;
@@ -36,9 +56,12 @@ export function resolveParams(
   const s = Math.sin(transform.rotation);
   const out: Uniforms = {};
   for (const p of spec.params) {
-    const v: Value = params[p.name] ?? p.default;
+    const v = (params[p.name] ?? p.default) as Value;
     let r: number | number[];
-    if (p.kind === "amount") {
+    if (p.kind === "curves") {
+      Object.assign(out, curvesUniforms(p.name, v));
+      continue;
+    } else if (p.kind === "amount") {
       r = clampAmount(p, Number(v));
       if (p.unit === "size") r = (r * short * transform.scale) / dx;
       else if (p.unit === "angle") r = r + transform.rotation;

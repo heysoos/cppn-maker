@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import cases from "../../../tests/fixtures/effect_space.json";
 import type { EffectParam, EffectSpec } from "../protocol";
-import { resolveParams, shortSide } from "./space";
+import { CURVE_LUT_SIZE } from "../gl/curves";
+import { resolveParams, shortSide, type Lut } from "./space";
 
 const param = (p: Partial<EffectParam> & Pick<EffectParam, "name" | "kind">): EffectParam => ({
   label: "", help: "", default: 0, min: null, max: null, choices: [], unit: null, ...p,
@@ -56,5 +57,41 @@ describe("resolveParams matches the engine's Space", () => {
     expect(out.p_on).toBe(1);
     expect(out.p_col as number[]).toEqual([1, 128 / 255, 0]);
     expect(resolveParams(s, { mode: "zzz" }, c.region, c.transform, 2).p_mode).toBe(0);
+  });
+});
+
+describe("a curves setting", () => {
+  const T = 1 / 3;
+  const lift = [[0, 0, T, T, 1, 1], [0.5, 0.75, T, T, 0, 0], [1, 1, T, T, 1, 1]];
+  const s = spec([param({ name: "curves", kind: "curves", default: {} as never })]);
+  const region = { x0: -1, y0: -1, x1: 1, y1: 1, width: 4, height: 4 };
+  const plain = { tx: 0, ty: 0, rotation: 0, scale: 1 };
+
+  it("becomes a lookup table and each channel's tone, as tone_curve/effect.glsl reads them", () => {
+    const curves = { all: { exposure: 1, contrast: 0.3, points: lift }, r: { exposure: -1 }, g: { contrast: 0.5, levels: [0, 1, 0.5, 0, 1] }, a: { points: lift } };
+    const out = resolveParams(s, { curves: curves as never }, region, plain, 2);
+    const lut = out.p_curves as Lut;
+    expect([lut.width, lut.height]).toEqual([CURVE_LUT_SIZE, 2]);
+    expect(lut.data.length).toBe(CURVE_LUT_SIZE * 2 * 4);
+    const mid = (CURVE_LUT_SIZE - 1) / 2;
+    expect(lut.data[(CURVE_LUT_SIZE + mid) * 4]).toBeCloseTo(0.75, 3); // row 1: the All curve, in red
+    expect(lut.data[mid * 4 + 3]).toBeCloseTo(0.75, 3); // row 0: alpha's curve in alpha
+    expect(lut.data[mid * 4 + 1]).toBeCloseTo(1, 3); // green's levels: 0.5 is already white
+    expect(lut.data[mid * 4 + 2]).toBeCloseTo(0.5, 3); // blue has no curve: straight
+    expect(out.p_curves_all).toEqual([2, 0.3]);
+    expect(out.p_curves_all_on).toBe(1);
+    expect(out.p_curves_exposure).toEqual([0.5, 1, 1, 1]);
+    expect(out.p_curves_contrast).toEqual([0, 0.5, 0, 0]);
+    expect(out.p_curves_on).toEqual([0, 1, 0, 1]);
+  });
+
+  it("is the same table for the same curves, and none is a straight line", () => {
+    const a = resolveParams(s, { curves: { r: { points: lift } } as never }, region, plain, 2).p_curves as Lut;
+    const b = resolveParams(s, { curves: { r: { points: lift } } as never }, region, plain, 2).p_curves as Lut;
+    expect(a.key).toBe(b.key);
+    const none = resolveParams(s, {}, region, plain, 2);
+    expect(none.p_curves_all).toEqual([1, 0]);
+    expect(none.p_curves_all_on).toBe(0);
+    expect(none.p_curves_on).toEqual([0, 0, 0, 0]);
   });
 });

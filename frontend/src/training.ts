@@ -10,14 +10,14 @@ export function trainingMark(run: Run, layerId: string): "running" | "paused" | 
 }
 
 /** Changes when what the other layers put on the canvas would: their pictures and masks, and
- * everything applied when they are put together (colour settings, opacity, blend, shown or not,
+ * everything applied when they are put together (effects, colour ones included, opacity, blend, shown or not,
  * target or not, clipping, order). The pictures of what a layer trains toward are drawn again on
  * it. The layer's own look is left out: it changes with every training step. */
 export function othersKey(doc: Doc, renderKeys: Record<string, string | undefined>, maskKeys: Record<string, string | null | undefined>, layerId: string): string {
   const others = doc.layers.filter((l) => l.id !== layerId);
   return JSON.stringify([
     doc.layers.findIndex((l) => l.id === layerId),
-    others.map((l) => [l.id, renderKeys[l.id] ?? null, maskKeys[l.id] ?? null, l.visible, l.opacity, l.blend, l.target, l.clip, l.adjust, l.mask?.invert ?? null]),
+    others.map((l) => [l.id, renderKeys[l.id] ?? null, maskKeys[l.id] ?? null, l.visible, l.opacity, l.blend, l.target, l.clip, l.effects_on ? l.effects.filter((e) => e.enabled) : [], l.mask?.invert ?? null]),
   ]);
 }
 

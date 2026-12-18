@@ -63,7 +63,7 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
     };
   }, [layer.id, own, payload]);
 
-  // the layer's colour settings or effects changed: the tiles follow, as the canvas does
+  // the layer's effects changed: the tiles follow, as the canvas does
   useEffect(() => raws.current.forEach((raw, name) => drawOwnLook(canvases.current.get(name), raw, layer)), [look, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = () => {
