@@ -6,7 +6,7 @@ import { ask, useUi } from "../actions";
 import { Choice } from "../kit/Choice";
 import { paletteCss } from "../palette/palette";
 import { PaletteBar, PaletteWindow, WrapMix, paletteOf } from "../palette/PaletteWindow";
-import { outputChannels } from "../palette/window";
+import { outputChannels, outputRestarts } from "../palette/window";
 import { chooseImage } from "../net/socket";
 import type { PresetRecipe } from "../presets";
 import type { Command, CPPNLayer, ImageInput, NetworkSpec } from "../protocol";
@@ -34,7 +34,9 @@ import { sectionFor } from "../kit/netEdit";
 
 type NetProps = Extract<Command, { op: "set_net" }>["props"];
 
-const RGB_PICTURE = "radial-gradient(circle at 35% 40%, var(--c-chan-r) 0 27%, transparent 29%), radial-gradient(circle at 65% 40%, var(--c-chan-g) 0 27%, transparent 29%), radial-gradient(circle at 50% 70%, var(--c-chan-b) 0 27%, transparent 29%)";
+// Three discs sized to the tile's height, so all three show however wide the tile is.
+const DISC = (colour: string, x: string, y: string) => `radial-gradient(circle at calc(50% ${x} * var(--tile-pic)) ${y}, ${colour} 0 calc(.28 * var(--tile-pic)), transparent calc(.28 * var(--tile-pic) + 1px))`;
+const RGB_PICTURE = [DISC("var(--c-chan-r)", "- .22", "38%"), DISC("var(--c-chan-g)", "+ .22", "38%"), DISC("var(--c-chan-b)", "+ 0", "66%")].join(", ");
 
 const newSeed = () => Math.floor(Math.random() * 1_000_000);
 const ACTIVATION_ICON: Record<string, string> = { tanh: "tanh", sine: "sin", mfn: "gabor" };
@@ -57,6 +59,12 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
   /** A preset is the whole recipe (already merged with what is locked), its latent and its weights: one undo step. */
   const applyPreset = async (recipe: PresetRecipe) => {
     if (await mayRestart()) sendCmd({ op: "apply_preset", id, name: recipe.name, props: recipe.props, z: recipe.z });
+  };
+  /** No prompt for the colour model, which is tried out a lot: undo brings the training back. */
+  const setOutput = (output: NetworkSpec["output"]) => {
+    if (output === net.output) return;
+    set({ output });
+    if (layer.trained_steps > 0 && outputRestarts(net.output, output)) useApp.getState().notify("Network started again · Undo to get it back");
   };
   const reseed = async (seed: number) => {
     if (await mayRestart()) sendCmd({ op: "reseed", id, seed });
@@ -220,7 +228,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
 
       <Section title="Output" actions={<LockButton lockKey={`${id}/output`} what="Colour output" />}>
         <div data-link="out">
-          <Setting spec={NETWORK.output} bare value={net.output} columns={4} options={NETWORK.output.options.map((o) => ({ ...o, picture: outputPictures[o.value], link: "out" }))} onChange={(output) => void restart({ output })} />
+          <Setting spec={NETWORK.output} bare value={net.output} columns={4} options={NETWORK.output.options.map((o) => ({ ...o, picture: outputPictures[o.value], link: "out" }))} onChange={setOutput} />
         </div>
         <div className="kit-block">
           <div className="kit-label">Alpha</div>

@@ -317,3 +317,18 @@ def test_oklab_lightness_output_reads_like_an_rgb_grey():
         raw = torch.tensor([[v, 0.0, 0.0]])
         rgb = to_rgba(raw, _layer("oklab").net)[0, :3]
         assert torch.allclose(rgb, torch.full((3,), v), atol=2e-3), (v, rgb)
+
+
+def test_palette_edits_are_labelled_palette_and_one_visit_is_one_step(tmp_path, device):
+    s = Session(device, tmp_path / "w", tmp_path / "h", seed=1)
+    lid = s.doc.layers[0].id
+    s.apply({"op": "set_net", "id": lid, "props": {"output": "mono"}})
+    assert s.state()["undo"]["undoLabel"] == "Edit network"
+    g = "palette-visit"
+    s.apply({"op": "set_net", "id": lid, "props": {"gradient": [[0, "#000000"], [1, "#ff0000"]]}}, g)
+    s.apply({"op": "set_net", "id": lid, "props": {"gradient_loop": True, "gradient_space": "oklab"}}, g)
+    assert s.state()["undo"]["undoLabel"] == "Palette"
+    s.apply({"op": "set_net", "id": lid, "props": {"gradient_space": "rgb"}})
+    assert s.state()["undo"]["undoLabel"] == "Palette"
+    s.apply({"op": "set_net", "id": lid, "props": {"gradient_loop": False, "widths": [8, 3]}})
+    assert s.state()["undo"]["undoLabel"] == "Edit network"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Doc } from "../protocol";
-import { imageSources, outputChannels, wheelHue } from "./window";
+import { imageSources, outputChannels, outputRestarts, wheelHue } from "./window";
 
 describe("palette window helpers", () => {
   it("names each output of the network, alpha last", () => {
@@ -36,5 +36,15 @@ describe("palette window helpers", () => {
       { asset: "p1", label: "Photo" },
       { asset: "t1", label: "Same" },
     ]);
+  });
+});
+
+describe("output mode", () => {
+  it("only a change to or from Palette rebuilds the network", () => {
+    expect(outputRestarts("rgb", "hsv")).toBe(false);
+    expect(outputRestarts("oklab", "rgb")).toBe(false);
+    expect(outputRestarts("rgb", "mono")).toBe(true);
+    expect(outputRestarts("mono", "oklab")).toBe(true);
+    expect(outputRestarts("mono", "mono")).toBe(false);
   });
 });
