@@ -1,11 +1,11 @@
 // Training a CPPN layer: what to aim for, how fast to learn, and a live view of the losses.
 // Settings are ordinary document edits; the engine re-reads them every few milliseconds, so
 // everything here can be changed while a run is going.
-import type { PointerEvent as RPointerEvent, ReactNode, RefObject } from "react";
+import type { CSSProperties, PointerEvent as RPointerEvent, ReactNode, RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainEvent, type TrainSpec } from "../protocol";
-import { EVENT_KINDS, eventMarks, markHelp, type EventMark } from "../kit/events";
+import { EVENT_KINDS, eventMarks, markHelp, rateSteps, type EventMark } from "../kit/events";
 import { CHART_FULL, lossAxis, panView, pinnedHeight, shownSteps, wheelZooms, zoomView, type ChartView } from "../kit/chartView";
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
@@ -53,7 +53,7 @@ function Original({ layerId, help }: { layerId: string; help: string }) {
         <div className="original-thumb original-empty">The original is taken when training starts</div>
       )}
       <div className="original-text">
-        <Button onClick={() => send({ type: "train", action: "anchor", layer: layerId })} title="Replace the original with the picture as it is right now. Pausing, resuming, undoing and reopening the project all keep the original; only this button, a new seed or a preset change it.">
+        <Button onClick={() => send({ type: "train", action: "anchor", layer: layerId })} title="Make the current picture the original. Only this, a new seed or a preset replace it.">
           Use current
         </Button>
       </div>
@@ -148,7 +148,7 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
     g.lineWidth = 1;
     if (history.length < 2) {
       g.textAlign = "center";
-      g.fillText("The losses will be drawn here as training runs.", w / 2, h / 2);
+      g.fillText("Loss", w / 2, h / 2);
       setReadout(null);
       return;
     }
@@ -235,6 +235,19 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
     g.lineTo(crisp(left), crisp(bottom));
     g.lineTo(right, crisp(bottom));
     g.stroke();
+
+    // where the layer's learning rates (per column, neuron or weight) were changed: a tick on the step axis
+    g.strokeStyle = accent;
+    g.lineWidth = 2;
+    for (const step of rateSteps(events)) {
+      if (step < x0 || step > x1) continue;
+      const x = crisp(X(step));
+      g.beginPath();
+      g.moveTo(x, bottom - 6);
+      g.lineTo(x, bottom);
+      g.stroke();
+    }
+    g.lineWidth = 1;
 
     // where the learning rate changed: every jump, and a smooth schedule (warmup, cosine) only
     // where it has moved a quarter since the last mark; labels only where they fit
@@ -335,7 +348,7 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
       }
       setReadout(best);
     } else setReadout(null);
-  }, [history, objectives, theme, hover, pointed, x0, x1, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [history, objectives, events, theme, hover, pointed, x0, x1, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomed = view !== null && drawn;
   return (
@@ -370,7 +383,7 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
           e.preventDefault();
           setView(null);
         }}
-        {...helpAttrs("Losses", "The loss of each goal over the run: lower is closer. Dashed lines mark learning-rate changes.", "Point to read a step · Ctrl+wheel zooms · drag moves along the run · right-click shows it all")}
+        {...helpAttrs("Losses", "Loss of each goal per step; lower is closer. Dashed lines: learning rate. Ticks: layer rates.", "Point to read a step · Ctrl+wheel zooms · drag moves along the run · right-click shows it all")}
       />
       <div ref={stripRef} className="kit-events" {...helpAttrs("Changes", "Where settings were changed during the run. Point at a mark to read what changed.")}>
         {marks.map((m) => {
@@ -687,11 +700,11 @@ function GoalTiles({ objectives, layerId, chosen, onChoose, onRemove, onAdd, dis
             }}
             {...helpAttrs(title(o), `${CATEGORIES[look.category].label}. ${look.help}`, `Bar: its ${look.anchor ? "strength" : "weight"} · click shows its settings · right-click removes it`)}
           >
-            <GoalThumb o={o} layerId={layerId} />
-            <span className="kit-goal-name">
+            <span className="kit-goal-pic">
+              <GoalThumb o={o} layerId={layerId} />
               {look.anchor && <AnchorIcon />}
-              {title(o)}
             </span>
+            <span className="kit-goal-name">{title(o)}</span>
             <span className="kit-goal-bar">
               <i style={{ width: `${weightBar(o.weight) * 100}%`, background: look.colour }} />
             </span>
@@ -829,7 +842,7 @@ function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange,
               )}
             </>
           )}
-          {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="caption">This layer has no transparency to train. Set its output to RGBA in the Network tab; that starts its network again.</p>}
+          {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="caption">No transparency to train: set the output to RGBA in the Network tab (restarts the network).</p>}
           {o.kind === "image" && (
             <div className="kit-with-pic">
               <Setting spec={OBJECTIVE.detail} value={o.detail} onChange={(detail, g) => onChange({ detail }, g)} />
@@ -877,7 +890,7 @@ function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange,
               <Setting spec={OBJECTIVE.spectrum_colour} value={o.spectrum_colour} onChange={(spectrum_colour) => onChange({ spectrum_colour })} />
             </>
           )}
-          {o.kind === "style" && <p className="caption">Matches texture and colour, not layout: what features occur together, as an image network sees them.</p>}
+          {o.kind === "style" && <p className="caption">Matches texture and colour, not layout: which features occur together.</p>}
           {o.kind === "style" && <Setting spec={OBJECTIVE.style_scale} value={o.style_scale} onChange={(style_scale, g) => onChange({ style_scale }, g)} />}
           {o.kind === "style" && <Setting spec={OBJECTIVE.style_colour} value={o.style_colour} onChange={(style_colour, g) => onChange({ style_colour }, g)} />}
           {o.kind === "style" && (
@@ -937,15 +950,24 @@ function LrSchedule({ step, ...input }: LrInput & { step: number }) {
         0
       </text>
       <text x={width} y={H - 2} textAnchor="end">
-        {p.stop ? `stop at ${steps(p.stop)} steps` : `${steps(p.span)} steps, then on until you stop it`}
+        {p.stop ? `stop at ${steps(p.stop)} steps` : `${steps(p.span)} steps, then on`}
       </text>
     </svg>
   );
 }
 
+/** Where the schedule pops up: beside the side panel, over the canvas, level with the settings, so it covers none of them. */
+function popPlace(group: HTMLElement | null): CSSProperties {
+  const side = group?.closest(".side")?.getBoundingClientRect();
+  if (!group || !side) return {};
+  const top = group.getBoundingClientRect().top;
+  return { top: Math.max(8, Math.min(top, window.innerHeight - 140)), right: window.innerWidth - side.left + 8 };
+}
+
 /** The settings the schedule explains, with the schedule over them while one is under the mouse or
  * being dragged (docs/ui-style.md: a picture of several settings together shows when it helps). */
 function LrGroup({ children, chart }: { children: ReactNode; chart: ReactNode }) {
+  const groupRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState(false);
   const [drag, setDrag] = useState(false);
   useEffect(() => {
@@ -955,10 +977,10 @@ function LrGroup({ children, chart }: { children: ReactNode; chart: ReactNode })
     return () => window.removeEventListener("pointerup", up);
   }, [drag]);
   return (
-    <div className="kit-lr-group" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onPointerDown={() => setDrag(true)}>
+    <div ref={groupRef} className="kit-lr-group" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onPointerDown={() => setDrag(true)}>
       {(hover || drag) && (
-        <div className="kit-lr-pop">
-          <div className="kit-lr-title">Learning rate over the run</div>
+        <div className="kit-lr-pop" style={popPlace(groupRef.current)}>
+          <div className="kit-lr-title">LR schedule</div>
           {chart}
         </div>
       )}
@@ -1061,13 +1083,13 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             kind="primary"
             disabled={!ready}
             onClick={() => run("start")}
-            title={!ready ? "Add an objective first" : leftOff ? "Carry on from where this layer's training stopped: same optimiser state, same place in the learning-rate schedule" : "Train this layer toward its objectives"}
+            title={!ready ? "Add a goal first" : leftOff ? "Resume: same optimiser state, same point in the LR schedule" : "Train this layer toward its goals"}
           >
             {leftOff ? "Continue training" : "Start training"}
           </Button>
         )}
         {state !== "running" && state !== "paused" && leftOff > 0 && (
-          <Button onClick={() => send({ type: "train", action: "reset", layer: layer.id })} title="Forget where training left off: the next run starts at the full learning rate with a new optimiser and an empty chart. The picture is not changed, but a fresh start on a trained layer shakes it up.">
+          <Button onClick={() => send({ type: "train", action: "reset", layer: layer.id })} title="New optimiser, full learning rate, empty chart. The picture stays, but may shake up.">
             Start fresh
           </Button>
         )}
@@ -1100,7 +1122,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
                 set({ resolution: status.fitsResolution! });
                 run("start");
               }}
-              title="Lower this layer's training resolution to one that fits in video memory, and carry on training"
+              title="Lower the training resolution to fit video memory and continue"
             >
               Train at {status.fitsResolution}
             </Button>

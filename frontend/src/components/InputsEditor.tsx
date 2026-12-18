@@ -181,10 +181,10 @@ export function InputsEditor({ layer, setNet, mayRestart, onAddImage, children }
           {inputs.length} of {MAX_INPUTS}
         </span>
         <Toggle label="Normalise" checked={layer.net.normalize_inputs} onChange={(normalize_inputs) => setNet({ normalize_inputs })} resetTo={false} />
-        <Button onClick={() => setNet({ inputs: rollInputs(inputs, isLocked, layer.net.normalize_inputs) })} title="New formulas for every input that is not locked">
+        <Button onClick={() => setNet({ inputs: rollInputs(inputs, isLocked, layer.net.normalize_inputs) })} title="New formulas for unlocked inputs">
           <DiceIcon /> Randomise
         </Button>
-        <Button onClick={() => void reset()} disabled={isDefault} title="Back to the default inputs: x, y and r, not normalised">
+        <Button onClick={() => void reset()} disabled={isDefault} title="Default inputs: x, y, r, not normalised">
           Reset
         </Button>
       </div>

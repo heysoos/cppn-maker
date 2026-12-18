@@ -78,13 +78,17 @@ type SweepKind = "visible" | "solo" | "target";
 let sweep: { kind: SweepKind; value: boolean; gesture: string } | null = null;
 if (typeof window !== "undefined") window.addEventListener("pointerup", () => (sweep = null));
 
-function SweepButton({ kind, on, apply, title, className = "icon-button", children }: { kind: SweepKind; on: boolean; apply: (value: boolean, gesture: string) => void; title: string; className?: string; children: React.ReactNode }) {
+const SWEEP_KEYS = "Click switches · press and drag across rows to set several";
+
+/** `title` is the short name on the button; `help` is what the help bar adds. */
+function SweepButton({ kind, on, apply, title, help, keys = SWEEP_KEYS, className = "icon-button", children }: { kind: SweepKind; on: boolean; apply: (value: boolean, gesture: string) => void; title: string; help: string; keys?: string; className?: string; children: React.ReactNode }) {
   return (
     <button
       type="button"
       className={className}
       title={title}
       aria-label={title}
+      {...helpAttrs(title, help, keys)}
       aria-pressed={kind === "visible" ? undefined : on}
       data-active={(kind !== "visible" && on) || undefined}
       onPointerDown={(e) => {
@@ -172,6 +176,11 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
 function Row({ layer, index }: { layer: Layer; index: number }) {
   const selected = useApp((s) => s.selectedIds.includes(layer.id));
   const main = useApp((s) => s.selectedId === layer.id);
+  // the selected layer is kept in sight: a new one ("+"), or one picked from elsewhere
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (main) rowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [main]);
   const sendCmd = useApp((s) => s.sendCmd);
   const select = useApp((s) => s.select);
   const setTool = useApp((s) => s.setTool);
@@ -204,7 +213,8 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
       data-solo={soloed || undefined}
       data-muted={(soloing && !soloed) || undefined}
       data-clip={layer.clip || undefined}
-      title={layer.clip ? "Clipped to the layer below: it shows only where that layer does. Alt-click to release it." : "Right-click for masks, paint layers and Rasterize. Alt-click clips this layer to the one below, so it shows only where that layer does."}
+      ref={rowRef}
+      {...helpAttrs(layer.name, layer.clip ? "Clipped to the layer below: shows only where it does." : `${KIND_LABEL[kind]} layer.`, layer.clip ? "Alt-click releases the clip · right-click: masks, paint, Rasterize" : "Alt-click clips to the layer below · right-click: masks, paint, Rasterize")}
       onClick={(e) => {
         // Alt-click: clip this layer to the one below (a clipping mask), or release it
         if (e.altKey && (index > 0 || layer.clip)) sendCmd({ op: "set_layer", id: layer.id, props: { clip: !layer.clip } });
@@ -237,7 +247,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
         if (id && id !== layer.id) sendCmd({ op: "move_layer", id, index });
       }}
     >
-      <SweepButton kind="visible" on={layer.visible} apply={setProp("visible")} title={layer.visible ? "Hide layer" : "Show layer"}>
+      <SweepButton kind="visible" on={layer.visible} apply={setProp("visible")} title={layer.visible ? "Hide" : "Show"} help="Shows or hides the layer.">
         <EyeIcon off={!layer.visible} />
       </SweepButton>
       <SweepButton
@@ -248,7 +258,9 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
           const { solo, setSolo } = useApp.getState();
           if (solo.includes(layer.id) !== value) setSolo(toggleSolo(solo, layer.id));
         }}
-        title={soloed ? "Solo: on. Esc ends every solo" : "Solo: show only the soloed layers"}
+        title="Solo"
+        help={soloed ? "Soloed: only soloed layers show." : "Shows only the soloed layers."}
+        keys={`${SWEEP_KEYS} · Esc ends every solo`}
       >
         <span className="dot" />
       </SweepButton>
@@ -256,7 +268,8 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
         kind="target"
         on={layer.target}
         apply={setProp("target")}
-        title={layer.target ? "Part of the training target, not of the picture. Click to make it part of the picture again; drag to change several." : "Use as a target: other layers can be trained toward it, and it leaves the picture. Drag to mark several."}
+        title="Target"
+        help={layer.target ? "A training target: not in the picture; other layers train toward it." : "Makes this a training target: it leaves the picture; other layers train toward it."}
       >
         <TargetIcon />
       </SweepButton>
@@ -286,7 +299,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
             }}
           />
         ) : (
-          <span className="layer-name" onDoubleClick={() => setRenaming(true)} title="Double-click to rename">
+          <span className="layer-name" onDoubleClick={() => setRenaming(true)} {...helpAttrs("Name", "The layer's name.", "Double-click renames")}>
             {layer.name}
           </span>
         )}
@@ -295,7 +308,7 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
             {KIND_LABEL[kind]}
           </span>
           {training && (
-            <span className="layer-training" data-state={training} title={training === "running" ? "This layer is training" : "This layer's training is paused"}>
+            <span className="layer-training" data-state={training}>
               {training === "running" ? "Training" : "Paused"}
             </span>
           )}
@@ -321,7 +334,8 @@ function Row({ layer, index }: { layer: Layer; index: number }) {
           className="icon-button mask-button"
           data-active={maskShown || undefined}
           data-painting={paintingOn === "mask" || undefined}
-          title="This layer has a mask. Click to paint on it; Alt-click to look at the mask itself."
+          title="Mask"
+          {...helpAttrs("Mask", "The layer's mask.", "Click paints on it · Alt-click shows the mask itself")}
           aria-label="Layer mask"
           onClick={(e) => {
             e.stopPropagation();
@@ -343,7 +357,7 @@ function GoToTraining() {
   const name = useApp((s) => s.doc?.layers.find((l) => l.id === s.training?.layer)?.name ?? "the training layer");
   const showTraining = useApp((s) => s.showTraining);
   return (
-    <IconButton title={`Go to ${name}`} help={`Selects ${name}, the layer that is training, and opens its Train tab.`} onClick={showTraining}>
+    <IconButton title={`Go to ${name}`} help={`Selects ${name}, the training layer, and opens its Train tab.`} onClick={showTraining}>
       <GoToIcon />
     </IconButton>
   );
@@ -374,14 +388,14 @@ export function LayersPanel() {
         <div className="panel-actions">
           {training && <GoToTraining />}
           {training && (
-            <button type="button" className="button stop-training" onClick={() => send({ type: "train", action: "stop" })} title="Stop all training. The layer keeps what it has learned and can carry on later.">
+            <button type="button" className="button stop-training" onClick={() => send({ type: "train", action: "stop" })} {...helpAttrs("Stop training", "Stops every run. Layers keep what they learned and can carry on later.")}>
               <StopIcon /> Stop training
             </button>
           )}
           <IconButton title="+ CPPN layer" onClick={() => sendCmd({ op: "add_cppn" })}>
             <PlusIcon />
           </IconButton>
-          <IconButton title="+ Image (or drop files on the window)" onClick={() => void addImages()}>
+          <IconButton title="+ Image" help="Adds image layers; files dropped on the window too." onClick={() => void addImages()}>
             <ImageIcon />
           </IconButton>
           <IconButton
@@ -404,7 +418,7 @@ export function LayersPanel() {
       </header>
 
       {doc.layers.some((l) => l.target) && (
-        <div className="target-view" title="Artwork is every layer that is not a target: the CPPN, image and paint layers that make the exported image. Targets are what CPPN layers are trained toward; they are never exported.">
+        <div className="target-view" {...helpAttrs("Show", "Artwork: the exported layers. Targets: what CPPN layers train toward; never exported.")}>
           <Segmented
             label="Show"
             value={targetView}

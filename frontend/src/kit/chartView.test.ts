@@ -74,7 +74,7 @@ describe("the loss chart's y axis as it shrinks", () => {
         const ys = a.decades.map((e) => (e - l0) * per);
         if (a.halves) for (let e = l0; e < l1; e++) for (const m of [2, 5]) ys.push((e - l0 + Math.log10(m)) * per);
         ys.sort((p, q) => p - q);
-        for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThanOrEqual(a.font);
+        for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThanOrEqual(a.font * 1.4); // a line of text, with its leading
         expect(a.decades.length).toBeGreaterThanOrEqual(1);
       }
     }

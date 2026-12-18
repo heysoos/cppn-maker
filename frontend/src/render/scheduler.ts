@@ -103,6 +103,15 @@ function contains(outer: Rect, inner: Rect): boolean {
   return outer.x0 <= inner.x0 + eps && outer.y0 <= inner.y0 + eps && outer.x1 >= inner.x1 - eps && outer.y1 >= inner.y1 - eps;
 }
 
+/**
+ * Whether the kept picture of the whole canvas is drawn where the close-up on show does not
+ * reach (after a pan, a zoom out or a wider view), as a stand-in until the new close-up arrives:
+ * only while the layer is unchanged since, and only where the close-up holds less than it.
+ */
+export function fillsGaps(shown: Cached, whole: Cached | undefined): boolean {
+  return !!whole && whole.key === shown.key && !contains(shown.region, whole.region);
+}
+
 /** A close-up that holds less than this share of what is on screen gives way to the whole picture. */
 export const STAND_IN_BELOW = 0.5;
 

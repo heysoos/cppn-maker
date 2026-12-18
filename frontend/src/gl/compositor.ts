@@ -2,7 +2,7 @@
 // masks, order, effects and in-flight transforms are all resolved from what is cached.
 import { layerGroups } from "../targetView";
 import type { Affine, Doc, EffectSpec, Frame, Layer, Region } from "../protocol";
-import { keepWhole, showWhole, type Cached, type View } from "../render/scheduler";
+import { fillsGaps, keepWhole, showWhole, type Cached, type View } from "../render/scheduler";
 import { invert, layerLookup, maskLookup, toMat3 } from "./affine";
 import { EffectFailed, EffectRunner, effectKey, planPasses } from "../effects/runner";
 import { shortSide } from "../effects/space";
@@ -387,6 +387,21 @@ export class Compositor {
       gl.uniformMatrix3fv(p.loc("uMaskUv"), false, toMat3(look.uv));
       gl.uniform1i(p.loc("uMaskInvert"), look.invert ? 1 : 0); // mask rasters arrive un-inverted
     }
+    // where the raster (and mask) on show do not reach, the kept whole pictures stand in
+    const whole = this.wholeLayers.get(layer.id);
+    const wholeOn = !fx && !!whole && fillsGaps(raster, whole);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, wholeOn ? whole!.tex : this.white);
+    gl.uniform1i(p.loc("uWhole"), 7);
+    gl.uniform1i(p.loc("uHasWhole"), wholeOn ? 1 : 0);
+    if (wholeOn) gl.uniformMatrix3fv(p.loc("uWholeUv"), false, toMat3(layerLookup(layer, whole!)));
+    const wholeMask = layer.mask ? this.wholeMasks.get(layer.id) : undefined;
+    const wholeMaskOn = !!mask && !!wholeMask && fillsGaps(mask, wholeMask);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_2D, wholeMaskOn ? wholeMask!.tex : this.white);
+    gl.uniform1i(p.loc("uWholeMask"), 8);
+    gl.uniform1i(p.loc("uHasWholeMask"), wholeMaskOn ? 1 : 0);
+    if (wholeMaskOn) gl.uniformMatrix3fv(p.loc("uWholeMaskUv"), false, toMat3(maskLookup(layer, wholeMask!).uv));
     gl.uniform1f(p.loc("uOpacity"), layer.opacity);
     gl.uniform1i(p.loc("uBlend"), BLEND_INDEX[layer.blend] ?? 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

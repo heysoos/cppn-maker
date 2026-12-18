@@ -38,3 +38,9 @@ export function markHelp(mark: EventMark): { title: string; text: string } {
     text: mark.events.map((e) => `${e.text}.`).join(" "),
   };
 }
+
+/** The steps where the layer's learning rates (train.rates) were changed during the run, for the
+ * ticks on the loss chart's step axis. */
+export function rateSteps(events: TrainEvent[]): number[] {
+  return [...new Set(events.filter((e) => e.key === "train.rates").map((e) => e.step))].sort((a, b) => a - b);
+}

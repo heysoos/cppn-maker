@@ -63,9 +63,10 @@ export function lossAxis(l0: number, l1: number, plotH: number) {
   const font = Math.round(9 + 2 * t);
   const dot = 1.5 + t;
   const per = plotH / Math.max(1, l1 - l0); // pixels per decade
-  const stride = Math.max(1, Math.ceil(font / Math.max(per, 1e-6)));
+  const line = font * 1.4; // a line of text, with its leading
+  const stride = Math.max(1, Math.ceil(line / Math.max(per, 1e-6)));
   const decades: number[] = [];
   for (let e = l0; e <= l1; e += stride) decades.push(e);
-  const halves = stride === 1 && l1 - l0 <= 2 && per * Math.log10(2) >= font;
+  const halves = stride === 1 && l1 - l0 <= 2 && per * Math.log10(2) >= line;
   return { font, dot, decades, halves, ticks: per >= 40 };
 }

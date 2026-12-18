@@ -2033,7 +2033,7 @@ input[type="range"]::-moz-range-thumb {
 /* Each pane opens with the same bar, so it is plain where one ends and the next begins. */
 .side {
   position: relative;
-  grid-template-rows: var(--layers-height, 34%) 7px minmax(0, 1fr);
+  grid-template-rows: var(--layers-height, clamp(250px, 44%, 420px)) 7px minmax(0, 1fr);
 }
 
 .panel-head,
@@ -2063,6 +2063,16 @@ input[type="range"]::-moz-range-thumb {
 
 .layers {
   border-bottom: 0;
+}
+
+/* The layers list sits in a HoverScope (help bar); it fills the grid row. */
+.layers-scope {
+  display: flex;
+  flex-direction: column;
+}
+
+.layers-scope > .layers {
+  flex: 1;
 }
 
 .splitter {
