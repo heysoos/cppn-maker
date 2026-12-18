@@ -18,8 +18,9 @@ Projects from 0.1 open and look the same.
 
 - **Starting weights**: seven ways to draw them (Classic, Normal, Orthogonal, Student-t, Sparse,
   Xavier, Kaiming), each shown as a picture, with a spread pad and a live preview.
-- **Weights drawer** under the canvas: every weight, how far each has moved, and its gradients.
-  Drag a neuron to scale it, click it to edit weights by hand.
+- **Weights drawer** under the canvas: every weight, how far each has moved, and its gradients,
+  with traces over the run, in colourblind-safe colours. Drag a neuron to scale it, click it to
+  edit weights by hand.
 - **Restore points**: back to the seed, the preset, or where training stopped.
 - **Learning rates per column, neuron or weight**, and freezing, set by dragging in the drawer.
 

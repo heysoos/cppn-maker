@@ -79,9 +79,11 @@ bar, the tools, dialogs) the same text shows as a tooltip.
   sets the weight and bias spread (σw, σb); the preview follows it as you drag.
 - The chip in the section's header says where the weights stand (Seed, Preset, Trained, Edited,
   Training); the icons beside it put them back to the seed, the preset or where training stopped.
-- **Show weights** opens a drawer under the canvas with the whole network: **Weights** (orange above
-  zero, blue below), **Δ Change** (how far each has moved) and **∇ Gradients** (how hard training
-  pushes each). Drag a neuron to scale its weights (below zero flips them); click it to edit its
+- **Show weights** opens a drawer under the canvas with the whole network: **Weights** (red above
+  zero, blue below), **Δ Change** (how far each has moved; green and purple) and **∇ Gradients**
+  (how hard training pushes each; ochre and teal). The colours are colourblind-safe and fade out
+  near zero. Under the histogram and the gradient share, a trace plots the change or the push
+  against the training step, for whatever you point at, or the whole network. Drag a neuron to scale its weights (below zero flips them); click it to edit its
   weights and bias one by one; right-click restores. Editing weights stops a running training.
 - **Learning rates**: in ∇ Gradients, drag up or down (or scroll) on a column, a neuron, or one of
   a picked neuron's links to set its rate relative to the layer's. Alt-click freezes it,
@@ -89,7 +91,7 @@ bar, the tools, dialogs) the same text shows as a tooltip.
   Learning section has **Learning rates** (opens this view), **Reset rates** and an **N custom**
   chip. Freezing the Out column keeps the colour layer fixed. Changes apply to a running training
   at once.
-- While the drawer is open, training records gradients (a few percent slower).
+- While the drawer is open, training records gradients and traces (a few percent slower).
 
 ## Train
 
