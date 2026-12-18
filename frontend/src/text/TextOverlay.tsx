@@ -464,11 +464,11 @@ function ShapeMarks({ layer, lay, screen, faint, scaling, onGrab, onFit }: { lay
       </g>
       {pts.map(([x, y], i) => {
         const big = over && i === 2;
-        const size = big ? HANDLE_PX + 4 : HANDLE_PX;
+        const size = big ? HANDLE_PX + 6 : HANDLE_PX;
         return (
           <g key={i}>
             <rect className="text-handle" data-over={big || undefined} x={x - size / 2} y={y - size / 2} width={size} height={size} />
-            {big && <path className="text-over" d={`M${x - 3} ${y}H${x + 3}M${x} ${y - 3}V${y + 3}`} />}
+            {big && <path className="text-over" d={`M${x - 4} ${y}H${x + 4}M${x} ${y - 4}V${y + 4}`} />}
             <rect className="text-hit" x={x - hit / 2} y={y - hit / 2} width={hit} height={hit} style={{ cursor: cursor(x, y) }} onPointerDown={(e) => onGrab(e, i)} onDoubleClick={onFit} {...help} />
           </g>
         );
