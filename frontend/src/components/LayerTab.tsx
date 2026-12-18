@@ -42,7 +42,7 @@ export function LayerTab({ layer }: { layer: Layer }) {
 
   return (
     <>
-      <div className="layer-name-field-wrap" {...helpAttrs("Name", "The layer's name. Press Enter to keep it.")}>
+      <div className="layer-name-field-wrap">
         <input
           key={`${layer.id}:${layer.name}`}
           className="text layer-name-field"

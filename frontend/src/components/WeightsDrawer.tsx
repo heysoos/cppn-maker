@@ -546,7 +546,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
       }),
     );
     if (mode === "g") {
-      // rates set by hand: a column's tinted strip, a neuron's ring (filled when frozen), a weight's diamond
+      // rates set by hand: a column's tinted strip, a neuron's ring (dashed, with a snowflake, when frozen), a weight's diamond
       for (const e of rates) {
         const kind = rateKind(e)!;
         const colour = css(RATE_COLOUR[kind]);
@@ -557,7 +557,9 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
           g.globalAlpha = 0.16;
           g.fillStyle = colour;
           g.beginPath();
-          g.roundRect(x - 13, col[0][1] - 13, 26, col[col.length - 1][1] - col[0][1] + 26, 13);
+          // the first and last columns carry their names beside them: the strip stays clear of them
+          const [left, right] = e.column === 0 ? [6, 13] : e.column === geom.pos.length - 1 ? [13, 6] : [13, 13];
+          g.roundRect(x - left, col[0][1] - 13, left + right, col[col.length - 1][1] - col[0][1] + 26, Math.min(left, right));
           g.fill();
           g.globalAlpha = 1;
           g.strokeStyle = colour;
@@ -571,14 +573,26 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
           const rr = radius(sizes[e.column]);
           g.strokeStyle = colour;
           g.lineWidth = 2;
+          g.setLineDash(kind === "frozen" ? [2.5, 2.5] : []);
           g.beginPath();
           g.arc(p[0], p[1], rr + 3.5, 0, 7);
           g.stroke();
+          g.setLineDash([]);
           if (kind === "frozen") {
-            g.fillStyle = colour;
+            // frozen: a dark disc with a snowflake, unlike a focused neuron's bright disc and solid ring
+            g.fillStyle = css("--c-well");
             g.beginPath();
-            g.arc(p[0], p[1], rr, 0, 7);
+            g.arc(p[0], p[1], rr + 1, 0, 7);
             g.fill();
+            g.lineWidth = 1.2;
+            g.beginPath();
+            for (let k = 0; k < 3; k++) {
+              const t = (k * Math.PI) / 3 + Math.PI / 2;
+              const r = Math.max(2.5, rr * 0.9);
+              g.moveTo(p[0] - Math.cos(t) * r, p[1] - Math.sin(t) * r);
+              g.lineTo(p[0] + Math.cos(t) * r, p[1] + Math.sin(t) * r);
+            }
+            g.stroke();
           }
         } else {
           const a = geom.pos[e.column - 1] ? posOf(e.column - 1, e.input) : undefined;
