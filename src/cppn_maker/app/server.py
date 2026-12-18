@@ -261,6 +261,9 @@ class Engine:
             self.export_cancel.set()
         elif kind == "pick":
             self._pick(conn, msg)
+        elif kind == "watch_grads":  # the weights view wants (or no longer wants) the run's gradients
+            on = bool(msg.get("on"))
+            self.worker.submit(lambda: s.set_watch_grads(on), priority=FAST)
         else:
             conn.send({"type": "error", "message": f"unknown message type {kind!r}"})
 
@@ -764,12 +767,19 @@ def create_app(session: Session, static_dir: Path | None, picker=None, mads_per_
         return JSONResponse(await asyncio.wrap_future(worker.submit(lambda: session.train_history(layer_id), priority=FAST)), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/layers/{layer_id}/weights")
-    async def layer_weights(layer_id: str):
-        """The layer's weights as a chain of matrices, for the weights view."""
+    async def layer_weights(layer_id: str, ref: int = 0):
+        """The layer's weights as a chain of matrices, for the weights view; with ?ref=1, also the
+        weights to show the change from."""
         try:
-            got = await asyncio.wrap_future(worker.submit(lambda: session.weights(layer_id), priority=FAST))
+            got = await asyncio.wrap_future(worker.submit(lambda: session.weights(layer_id, ref=bool(ref)), priority=FAST))
         except CommandError as e:
             return JSONResponse({"message": str(e)}, status_code=404)
+        return JSONResponse(got, headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/layers/{layer_id}/grads")
+    async def layer_grads(layer_id: str):
+        """Which way the run pulls the layer's weights, while its gradients are watched; else null."""
+        got = await asyncio.wrap_future(worker.submit(lambda: session.grads(layer_id), priority=FAST))
         return JSONResponse(got, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/recent/{index}/thumb")

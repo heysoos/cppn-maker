@@ -65,7 +65,7 @@ from ..render.layer import MAX_MASK_DEPTH, RenderContext, build_inputs, render_l
 UNDO_DEPTH = 200
 _NET_FIELDS = {f.name for f in dataclasses.fields(NetworkSpec)} - {"seed"}
 _TRAIN_FIELDS = {f.name for f in dataclasses.fields(TrainSpec)}
-_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "set_weights", "reset_weights", "remove_layer", "rasterize_layer", "apply_effects", "apply_mask"}
+_RESTARTS_WEIGHTS = {"set_net", "apply_preset", "reseed", "set_weights", "scale_weights", "reset_weights", "remove_layer", "rasterize_layer", "apply_effects", "apply_mask"}
 _LAYER_LABELS = {
     "name": "Rename layer",
     "visible": "Show or hide layer",
@@ -149,6 +149,23 @@ class _Entry:
     after_marks: dict = field(default_factory=dict)
 
 
+def _b64(t: torch.Tensor) -> str:
+    return base64.b64encode(t.detach().float().cpu().contiguous().numpy().tobytes()).decode()
+
+
+def _chain_json(net: CPPNNet) -> list[dict]:
+    """A network's chain of matrices (net/weights.py) as the weights view reads it."""
+    layers = []
+    for parts, bias in wview.chain(net):
+        w = wview.matrix(parts)
+        layers.append({"rows": w.shape[0], "cols": w.shape[1], "w": _b64(w), "b": None if bias is None else _b64(bias)})
+    return layers
+
+
+def _same_state(have: dict, other: dict) -> bool:
+    return have.keys() == other.keys() and all(have[k].shape == other[k].shape and torch.allclose(have[k], other[k].to(have[k].device), atol=1e-6) for k in have)
+
+
 def _find(doc: Document, layer_id) -> Layer:
     for layer in doc.layers:
         if layer.id == layer_id:
@@ -215,6 +232,8 @@ class Session:
         self._weights_version: dict[str, int] = {}
         self._recovery = self._read_recovery_meta()
         self.trainer: Trainer | None = None
+        self.watch_grads = False  # whether runs record their gradients for the weights view (see Trainer.watch_grads)
+        self._applying_gesture: str | None = None  # the gesture of the command being applied
         self._segment: dict | None = None  # weights and step count when the current run segment began
         # layer id -> what was changed while it trained: [{step, kind, key, label, from?, to?, text, gesture}]
         self.train_events: dict[str, list[dict]] = {}
@@ -305,6 +324,7 @@ class Session:
         new_doc = doc_from_json(before)
         self._originals, self._trainings, self._edits = {}, {}, {}
         self._copied_marks, self._preset_ids = {}, set()
+        self._applying_gesture = gesture
         try:
             label, created, copy_from = handler(new_doc, cmd)
             validate(new_doc)
@@ -536,6 +556,7 @@ class Session:
             # schedule carries on from the steps it has had, rather than from the top
             resume = {"step": layer.trained_steps, "optimizer": None, "trainable": None, "opt": None, "history": [], "keep_every": 1}
         self.trainer = Trainer(layer_id, self.ctx, resume=resume)  # carries on where it left off
+        self.trainer.watch_grads = self.watch_grads
         if self.trainer.step == 0 and self.train_events.pop(layer_id, None):  # a fresh start: the marks of earlier runs are not this run's
             self.events_version += 1
         self._open_segment()
@@ -789,6 +810,21 @@ class Session:
             self.trainer.release()
         release(self.device)
 
+    def set_watch_grads(self, on: bool) -> None:
+        """Have the run (and the runs started later) record its gradients, or stop doing so."""
+        self.watch_grads = bool(on)
+        if self.trainer is not None:
+            self.trainer.watch_grads = self.watch_grads
+
+    def grads(self, layer_id: str) -> dict | None:
+        """Which way training pulls the layer's weights, and how the gradient is shared between its
+        layers, while it trains with its gradients watched (see Trainer.grads). None otherwise."""
+        trainer = self.trainer
+        layer = self._layer_by_id(layer_id)
+        if trainer is None or trainer.layer_id != layer_id or trainer.status == "stopped" or not isinstance(layer, CPPNLayer):
+            return None
+        return trainer.grads(self.ctx.nets.get(layer))
+
     def train_info(self) -> dict | None:
         return self.trainer.info() if self.trainer is not None else None
 
@@ -927,26 +963,63 @@ class Session:
 
     # ---------------------------------------------------------------- weights
 
-    def weights(self, layer_id: str) -> dict:
+    def weights(self, layer_id: str, ref: bool = False) -> dict:
         """The layer's weights as a chain of matrices (see net/weights.py), each row a neuron's
-        incoming weights, as base64 float32 row-major; and what the first layer reads and the last writes."""
+        incoming weights, as base64 float32 row-major; and what the first layer reads and the last writes.
+        `status` says where they stand: "training", "trained", "preset", "seed" or "edited". With `ref`,
+        also the weights to show the change from: {"name", "layers"} or None (see _reference)."""
         layer = self._layer_by_id(layer_id)
         if not isinstance(layer, CPPNLayer):
             raise CommandError("only CPPN layers have weights")
         net = self.ctx.nets.get(layer)
-        b64 = lambda t: base64.b64encode(t.detach().float().cpu().contiguous().numpy().tobytes()).decode()
-        layers = []
-        for parts, bias in wview.chain(net):
-            w = wview.matrix(parts)
-            layers.append({"rows": w.shape[0], "cols": w.shape[1], "w": b64(w), "b": None if bias is None else b64(bias)})
+        status = self._weights_status(layer, net)
+        extra = {}
+        if ref:
+            name, state = self._reference(layer, status)
+            if state is None:
+                extra["ref"] = None
+            else:
+                with torch.inference_mode(False):
+                    other = CPPNNet(layer.net)
+                    other.load_state_dict(state)
+                extra["ref"] = {"name": name, "layers": _chain_json(other)}
         return {
-            "layers": layers,
+            "layers": _chain_json(net),
+            "status": status,
+            **extra,
             "inputs": wview.input_labels(layer.net),
             "outputs": wview.output_labels(layer.net),
             "version": self._weights_version.get(layer_id, 0),
             "original": self.ctx.nets.anchor(layer) is not None,
             "restore": ["seed"] + [k for k in ("preset", "trained") if self.ctx.nets.mark(layer, k) is not None],
         }
+
+    def _weights_status(self, layer: CPPNLayer, net: CPPNNet) -> str:
+        trainer = self.trainer
+        if trainer is not None and trainer.layer_id == layer.id and trainer.status == "running":
+            return "training"
+        have = {k: v.detach().cpu() for k, v in net.state_dict().items()}
+        for kind in ("trained", "preset"):
+            mark = self.ctx.nets.mark(layer, kind)
+            if mark is not None and _same_state(have, mark):
+                return kind
+        if _same_state(have, build_network(layer.net, "cpu").state_dict()):
+            return "seed"
+        return "edited"
+
+    def _reference(self, layer: CPPNLayer, status: str) -> tuple[str | None, dict | None]:
+        """What a change view compares with: the original (from before training) while training or
+        just trained; for hand edits the newest restore point (trained, preset, else the seed)."""
+        if status in ("training", "trained"):
+            anchor = self.ctx.nets.anchor(layer)
+            return ("original", anchor) if anchor is not None else (None, None)
+        if status != "edited":
+            return None, None
+        for kind in ("trained", "preset"):
+            mark = self.ctx.nets.mark(layer, kind)
+            if mark is not None:
+                return kind, mark
+        return "seed", build_network(layer.net, "cpu").state_dict()
 
     def _editable(self, doc, cmd) -> tuple[CPPNLayer, CPPNNet]:
         """The layer and a copy of its network to edit; the edit is kept for _commit."""
@@ -1010,6 +1083,45 @@ class Session:
                 bias[j] = float(cmd["bias"])
         self._edits[layer.id] = {key: v.detach().cpu().clone() for key, v in net.state_dict().items()}
         return "Edit weights", None, {}
+
+    def _op_scale_weights(self, doc, cmd):
+        """A gain `factor` (any finite number: 0 silences, negative flips) on a `column` of neurons
+        (0 the inputs, then each layer's outputs, the last the network's outputs) or one `neuron` in
+        it: the weights (and biases) into it and the weights out of it. Within one gesture (a drag)
+        the factor is from the weights the gesture began with, not on top of the last one."""
+        layer, net = self._editable(doc, cmd)
+        last = self._undo[-1] if self._undo else None
+        gesture = self._applying_gesture
+        if gesture is not None and last is not None and last.gesture == gesture and layer.id in last.before_weights:
+            net.load_state_dict(last.before_weights[layer.id])  # where the drag began
+        chain = wview.chain(net)
+        if "column" not in cmd or "factor" not in cmd:
+            raise CommandError("give the column to scale and the factor")
+        column, factor = int(cmd["column"]), float(cmd["factor"])
+        if not math.isfinite(factor):
+            raise CommandError("the factor must be a finite number")
+        if not 0 <= column <= len(chain):
+            raise CommandError(f"the network has columns 0 (the inputs) to {len(chain)} (the outputs)")
+        size = sum(p.shape[1] for p in chain[0][0]) if column == 0 else chain[column - 1][0][0].shape[0]
+        j = cmd.get("neuron")
+        if j is not None and not 0 <= int(j) < size:
+            raise CommandError(f"that column has {size} neurons")
+        rows = slice(None) if j is None else int(j)
+        with torch.no_grad():
+            if column > 0:  # what flows in
+                parts, bias = chain[column - 1]
+                w = wview.matrix(parts).clone()
+                w[rows] *= factor
+                wview.write(parts, w)
+                if bias is not None:
+                    bias[rows] *= factor
+            if column < len(chain):  # and out
+                parts, _ = chain[column]
+                w = wview.matrix(parts).clone()
+                w[:, rows] *= factor
+                wview.write(parts, w)
+        self._edits[layer.id] = {key: v.detach().cpu().clone() for key, v in net.state_dict().items()}
+        return "Scale weights", None, {}
 
     def _op_reset_weights(self, doc, cmd):
         """Put back the weights `to` "seed" (as seeded; "start" too), "preset" (as a preset loaded them),

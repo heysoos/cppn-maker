@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import copy
 import dataclasses
 import hashlib
@@ -10,6 +11,7 @@ import math
 import random
 import sys
 import time
+from collections import deque
 
 import torch
 import torch.nn.functional as F
@@ -21,6 +23,7 @@ from ..effects.base import Space, sample_at, short_side
 from ..effects.registry import active_effects, effects as effect_modules, split_warps, stack_reach, warp_points
 from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import CPPNNet, fourier_window
+from ..net import weights as wview
 from ..render.layer import RenderContext, build_inputs, render_mask, to_rgba
 from . import losses as L
 from . import sampling as S
@@ -35,6 +38,8 @@ SPOTS = 2000  # scattered points kept from the last step, to show where it looke
 CHUNK_BYTES = 1 << 30  # about how much a chunked step holds on the graphics card at once
 MARGIN = 1.3  # what a step really holds over the estimate: targets, inputs, the optimiser (measured)
 GB = float(1 << 30)
+GRAD_DECAY = 0.93  # the watched gradient's average: each step moves it 7% of the way
+GRAD_WINDOW = 300  # steps of gradient shares and clipping kept while watched
 
 
 def _on_cpu(value):
@@ -207,10 +212,77 @@ class Trainer:
         # shows that average, the raw weights the steps carry on from. Lists in parameter order.
         self._average: list[torch.Tensor] | None = None
         self._raw: list[torch.Tensor] | None = None
+        # Watched gradients (watch_grads), for the weights view: in wview.chain order, per weight
+        # tensor and bias, an average of minus the gradient ("push"); per step, each chain layer's
+        # share of the RMS gradient and whether the step was clipped. All kept on the device.
+        self._watch = False
+        self._push: list[torch.Tensor] | None = None
+        self._push_key: tuple | None = None
+        self._shares: deque = deque(maxlen=GRAD_WINDOW)
+        self._clips: deque = deque(maxlen=GRAD_WINDOW)
         if resume is not None:
             self.step = self.start_step = int(resume["step"])
             self.history = [list(row) for row in resume["history"]]
             self._keep_every = int(resume["keep_every"])
+
+    @property
+    def watch_grads(self) -> bool:
+        return self._watch
+
+    @watch_grads.setter
+    def watch_grads(self, on: bool) -> None:
+        if on and not self._watch:  # watching starts afresh
+            self._push = self._push_key = None
+            self._shares.clear()
+            self._clips.clear()
+        self._watch = bool(on)
+
+    @torch.no_grad()
+    def _watch_step(self, net) -> None:
+        """Fold this step's raw gradient into the watched average and shares (no syncing with the card)."""
+        chain = wview.chain(net)
+        tensors, layer_of = [], []
+        for n, (parts, bias) in enumerate(chain):
+            tensors += parts + ([bias] if bias is not None else [])
+            layer_of += [n] * len(parts) + ([None] if bias is not None else [])
+        grads = [t.grad if t.grad is not None else torch.zeros_like(t) for t in tensors]
+        key = tuple((t.shape, t.device) for t in tensors)
+        if self._push_key != key:  # a new network (or the first step): start again
+            self._push = [torch.zeros_like(t) for t in tensors]
+            self._push_key = key
+            self._shares.clear()
+            self._clips.clear()
+            device = tensors[0].device
+            weight_of = [n for n in layer_of if n is not None]
+            self._push_index = torch.tensor(weight_of, device=device)
+            sizes = torch.zeros(len(chain), device=device)
+            sizes.index_add_(0, self._push_index, torch.tensor([float(t.numel()) for t, n in zip(tensors, layer_of) if n is not None], device=device))
+            self._push_sizes = sizes
+        torch._foreach_mul_(self._push, GRAD_DECAY)
+        torch._foreach_add_(self._push, grads, alpha=-(1 - GRAD_DECAY))
+        squares = torch.stack(torch._foreach_norm([g for g, n in zip(grads, layer_of) if n is not None])).float() ** 2
+        rms = (torch.zeros_like(self._push_sizes).index_add_(0, self._push_index, squares) / self._push_sizes).sqrt()
+        self._shares.append(rms / rms.sum().clamp_min(1e-30))
+
+    def grads(self, net) -> dict | None:
+        """What the watched gradients say (see _watch_step), or None when nothing is recorded:
+        {"layers": [{"rows", "cols", "w", "b"}] laid out like the weights view, base64 float32,
+        "shares": [[a share per chain layer], ...] oldest first, "clipped", "of", "step"}."""
+        if self._push is None or not self._shares:
+            return None
+        b64 = lambda t: base64.b64encode(t.detach().float().cpu().contiguous().numpy().tobytes()).decode()
+        layers, at = [], 0
+        for parts, bias in wview.chain(net):
+            push = self._push[at : at + len(parts)]
+            at += len(parts)
+            w = torch.cat(push, dim=1)
+            b = None
+            if bias is not None:
+                b = b64(self._push[at])
+                at += 1
+            layers.append({"rows": w.shape[0], "cols": w.shape[1], "w": b64(w), "b": b})
+        clipped = int(torch.stack(list(self._clips)).sum().item()) if self._clips else 0
+        return {"layers": layers, "shares": torch.stack(list(self._shares)).tolist(), "clipped": clipped, "of": len(self._clips), "step": self.step}
 
     def state(self) -> dict | None:
         """Everything the next run needs to carry on from here, or None when nothing was trained."""
@@ -871,12 +943,18 @@ class Trainer:
                     if gave_way:  # something more urgent turned up: the step is dropped, the network untouched
                         opt.zero_grad(set_to_none=True)
                         break
+                if self._watch:
+                    self._watch_step(net)
                 if spec.grad_norm:  # every tensor's gradient to unit size
                     for p in net.parameters():
                         if p.grad is not None:
                             p.grad /= p.grad.norm() + 1e-8
                 if spec.clip_norm > 0:  # the whole gradient no longer than clip_norm
-                    torch.nn.utils.clip_grad_norm_([p for p in net.parameters() if p.grad is not None], spec.clip_norm)
+                    norm = torch.nn.utils.clip_grad_norm_([p for p in net.parameters() if p.grad is not None], spec.clip_norm)
+                    if self._watch:
+                        self._clips.append(norm > spec.clip_norm)
+                elif self._watch:
+                    self._clips.append(torch.zeros((), dtype=torch.bool, device=ctx.device))
                 self._set_lr(spec)
                 opt.step()
                 self._smooth(net, spec)
