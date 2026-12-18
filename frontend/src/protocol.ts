@@ -332,7 +332,32 @@ export type TrainStatus = {
 export type CPPNLayer = LayerBase & { kind: "cppn"; net: NetworkSpec; z: number[]; train: TrainSpec | null; trained_steps: number };
 export type ImageLayer = LayerBase & { kind: "image"; asset: string; /** Made in the app to draw on. */ paint?: boolean };
 /** One colour or a gradient; colours are "#rrggbb" or "#rrggbbaa". A gradient is placed by the layer's transform. */
-export type Layer = CPPNLayer | ImageLayer;
+/** Type. Sizes in points at the canvas dpi, the stroke in canvas pixels, tracking in 1/1000 em.
+ *  Point text (`box` null) starts on its first baseline at the layer's origin; paragraph text wraps
+ *  inside `box` ([width, height], canvas pixels) whose top-left corner is the origin. */
+export type TextProps = {
+  text: string;
+  font: string;
+  style: string;
+  size: number;
+  leading: number | null;
+  tracking: number;
+  kerning: boolean;
+  align: TextAlign;
+  color: string;
+  stroke_color: string;
+  stroke_width: number;
+  stroke_position: StrokePosition;
+  hscale: number;
+  vscale: number;
+  baseline: number;
+  caps: boolean;
+  box: [number, number] | null;
+};
+export type TextAlign = "left" | "center" | "right" | "justify";
+export type StrokePosition = "outside" | "center" | "inside";
+export type TextLayer = LayerBase & TextProps & { kind: "text"; /** Renamed by hand: the name no longer follows the text. */ named: boolean };
+export type Layer = CPPNLayer | ImageLayer | TextLayer;
 
 export type Canvas = { width_px: number; height_px: number; dpi: number; background: string | null };
 export type Doc = { canvas: Canvas; layers: Layer[] };
@@ -353,6 +378,8 @@ export type Command =
   | { op: "reset_rates"; id: string; column?: number; neuron?: number; input?: number }
   | { op: "set_z"; id: string; z: number[] }
   | { op: "add_paint"; above?: string; id?: string }
+  | { op: "add_text"; props: Partial<TextProps>; transform?: Partial<Transform>; above?: string; id?: string }
+  | { op: "set_text"; id: string; props: Partial<TextProps> }
   // with `tip`, dabs of that tip (`flow` per dab, `seed` for its random parts); without, the original line brush (`feather`)
   | { op: "paint"; id: string; on: "mask" | "layer"; points: [number, number][]; size: number; feather?: number; opacity: number; erase: boolean; colour?: string; tip?: Tip; flow?: number; seed?: number; selection?: Selection }
   // fill all of a layer, or a selection, with a colour or a gradient; clear empties a selection
