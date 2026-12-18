@@ -68,5 +68,3 @@ export function hexToRgb(hex: string): RGB {
 export function rgbToHex(rgb: RGB): string {
   return "#" + rgb.map((v) => Math.round(clamp01(v) * 255).toString(16).padStart(2, "0")).join("");
 }
-
-export const lightness = (hex: string) => rgbToLab(hexToRgb(hex))[0];

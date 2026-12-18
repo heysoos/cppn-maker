@@ -27,6 +27,9 @@ export function outputChannels(output: NetworkSpec["output"], alpha: boolean): C
   return alpha ? [...COLOUR[output], { letter: "α", fill: "var(--checker)" }] : COLOUR[output];
 }
 
+/** Changing the colour model rebuilds the network only when its number of outputs changes: to or from Palette. */
+export const outputRestarts = (from: NetworkSpec["output"], to: NetworkSpec["output"]) => (from === "mono") !== (to === "mono");
+
 /** The hue under a point on the wheel, in degrees: 0 to the right of the centre, going clockwise on screen. */
 export function wheelHue(x: number, y: number, cx: number, cy: number): number {
   const a = (Math.atan2(y - cy, x - cx) * 180) / Math.PI;

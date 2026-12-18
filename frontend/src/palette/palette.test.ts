@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hexToRgb, labToRgb, lchToRgb, rgbToHex, rgbToLab, rgbToLch } from "./colour";
-import { COSINES, cosineFrom, COSINE_DEFAULT, harmonyHues, harmonyStops, HARMONY_DEFAULT, layout, paletteCss, pickedStops, RAMPS, sample } from "./palette";
+import { appendStops, COSINES, cosineFrom, COSINE_DEFAULT, HARMONIES, harmonyHues, harmonyShown, harmonyStops, HARMONY_DEFAULT, layout, paletteCss, RAMPS, sample, usesSpread } from "./palette";
 
 const close = (a: number[], b: number[], tol = 1e-3) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], -Math.log10(tol)));
 
@@ -85,8 +85,37 @@ describe("ways of making stops", () => {
     expect(l).toHaveLength(2);
     expect(l[1][0]).toBe(0.5);
   });
-  it("picked colours go dark to light", () => {
-    expect(pickedStops(["#ffffff", "#000000", "#808080"]).map((s) => s[1])).toEqual(["#000000", "#808080", "#ffffff"]);
-    expect(pickedStops(["#123456"])).toEqual([[0, "#123456"], [1, "#123456"]]);
+});
+
+describe("from image", () => {
+  const five: [number, string][] = [[0, "#000000"], [0.25, "#222222"], [0.5, "#444444"], [0.75, "#666666"], [1, "#888888"]];
+  it("the first pick keeps the palette and adds one stop at the end", () => {
+    const s = appendStops(five, ["#ff0000"]);
+    expect(s).toHaveLength(6);
+    expect(s.map((x) => x[1])).toEqual([...five.map((x) => x[1]), "#ff0000"]);
+    expect(s.map((x) => x[0])).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1].map((v) => expect.closeTo(v, 9)));
+  });
+  it("each later pick adds one more, keeping the order picked", () => {
+    const s = appendStops(five, ["#ff0000", "#00ff00"]);
+    expect(s.map((x) => x[1]).slice(-2)).toEqual(["#ff0000", "#00ff00"]);
+    expect(s[s.length - 1][0]).toBe(1);
+    expect(s[0][0]).toBe(0);
+  });
+  it("keeps uneven stops in proportion", () => {
+    const s = appendStops([[0, "#000000"], [0.3, "#111111"], [1, "#222222"]], ["#ffffff"]);
+    expect(s.map((x) => x[0])).toEqual([0, 0.3 * (2 / 3), 2 / 3, 1].map((v) => expect.closeTo(v, 9)));
+  });
+  it("no picks is the palette as it was", () => expect(appendStops(five, [])).toEqual(five));
+});
+
+describe("harmony", () => {
+  it("only Neighbours and Split use Spread", () => {
+    expect(HARMONIES.filter((m) => usesSpread(m.key)).map((m) => m.key)).toEqual(["neighbours", "split"]);
+  });
+  it("a harmony is shown chosen only when the palette is the one it makes", () => {
+    const stops = harmonyStops(HARMONY_DEFAULT, false);
+    expect(harmonyShown(HARMONY_DEFAULT, false, stops)).toBe(true);
+    expect(harmonyShown(HARMONY_DEFAULT, false, RAMPS[0].stops)).toBe(false);
+    expect(harmonyShown(HARMONY_DEFAULT, true, stops)).toBe(false);
   });
 });
