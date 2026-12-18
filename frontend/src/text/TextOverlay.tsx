@@ -2,11 +2,12 @@
 // edit it; the caret, the selection and the box's handles while typing. Keys go to a hidden text
 // field, so the app's shortcuts stay out of the way.
 import { useEffect, useRef, useState } from "react";
-import type { Affine, TextLayer } from "../protocol";
-import { apply, invert } from "../gl/affine";
+import type { Affine, TextLayer, TextProps } from "../protocol";
+import { apply } from "../gl/affine";
 import { layerBox, type Box } from "../transformBox";
 import { redo, undo } from "../actions";
-import { newGestureId, useApp } from "../state/store";
+import { newGestureId, selectedLayer, useApp } from "../state/store";
+import { helpAttrs } from "../kit/help";
 import { describe as describeTarget, isTextEntry } from "../input/keys";
 import { caret, caretPoint, highlights, hit, lineAt, ordered, replace, selected, wordAt, type Selection } from "./editing";
 import { fontState, loadFontList, metricsOf, readyFace, resolveFace, useFonts } from "./fonts";
@@ -14,10 +15,12 @@ import { boxFromDrag, docToText, textExtent, textToScreen, unitOf } from "./geom
 import { textKey } from "./keys";
 import { layoutText, type Layout } from "./layout";
 import { isText } from "./model";
-import { commitText, editingLayer, editText, setText, startText, typeText, useTextEdit } from "./session";
+import { commitText, editingLayer, editText, startText, typeText, useTextEdit } from "./session";
+import { noteTextChange } from "./preview";
+import { handlePoints, movedTo, reshapeBox, scaled, scaleFactor } from "./shape";
 
 /** A text layer's layout, once its face's measurements are here (null until then). */
-function layoutOf(layer: TextLayer, dpi: number): Layout | null {
+export function layoutOf(layer: TextLayer, dpi: number): Layout | null {
   const list = fontState().list;
   if (!list) {
     void loadFontList();
@@ -77,7 +80,13 @@ const CLICK_PX = 4;
 type Drag =
   | { kind: "new"; from: [number, number]; to: [number, number]; sx: number; sy: number }
   | { kind: "select"; anchor: number; lay: Layout; word: boolean }
-  | { kind: "box"; handle: number; start: [number, number]; box: [number, number]; transform: TextLayer["transform"]; gesture: string };
+  | { kind: "handle"; id: string; handle: number; start: [number, number]; from: TextLayer; ext: Ext; gesture: string };
+type Ext = [number, number, number, number];
+
+/** The handles' frame in text pixels: the paragraph box, or the point text's extent. */
+const extentOf = (layer: TextLayer, lay: Layout): Ext => (layer.box ? [0, 0, layer.box[0], layer.box[1]] : lay.bounds);
+/** A point text layer's handles scale it; a paragraph box's reshape it, or scale it with Ctrl. */
+const scalesBy = (layer: TextLayer, ctrl: boolean) => !layer.box || ctrl;
 
 export function TextOverlay() {
   const tool = useApp((s) => s.tool);
@@ -95,6 +104,12 @@ export function TextOverlay() {
   const space = useRef(false);
   const composing = useRef(false);
   const active = tool === "text" || !!editing;
+  // with the Move tool a paragraph layer shows its box, faintly, with handles to reshape it
+  const transforming = useApp((s) => s.transforming);
+  const picked = useApp((s) => (s.selectedIds.length === 1 ? selectedLayer(s) : null));
+  const boxed = !editing && tool === "move" && !transforming && isText(picked) && picked.visible && picked.box ? picked : null;
+  const boxedLay = useTextLayout(boxed);
+  const [ctrl, setCtrl] = useState(false);
 
   // the layer being edited may go away (undo, delete): the edit ends with it
   useEffect(() => {
@@ -134,13 +149,27 @@ export function TextOverlay() {
     };
   });
 
+  // Ctrl turns reshaping handles into scaling ones: their cursor says so
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => setCtrl(e.ctrlKey);
+    const onBlur = () => setCtrl(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
+
   // double-click text with the move tool (or the Type tool) to edit it
   useEffect(() => {
     const wrap = root.current?.parentElement;
     if (!wrap) return;
     const onDouble = (e: MouseEvent) => {
       const state = useApp.getState();
-      if (state.tool !== "move" || useTextEdit.getState().editing) return;
+      if (state.tool !== "move" || useTextEdit.getState().editing || (e.target as Element | null)?.closest?.(".text-hit")) return;
       const [x, y] = toDoc(e);
       const found = textAt(x, y, 6 / state.viewport.zoom);
       if (found) editText(found.layer, caret(found.place));
@@ -156,14 +185,6 @@ export function TextOverlay() {
   };
   const unit = doc ? unitOf(doc.canvas) : 1;
   const screen: Affine | null = layer ? textToScreen(layer.transform, unit, viewport, viewSize) : null;
-
-  /** The paragraph box's handles on screen: corners, then edge middles (top, right, bottom, left). */
-  const boxHandles = (): [number, number][] => {
-    if (!layer?.box || !screen) return [];
-    const [w, h] = layer.box;
-    const pts: [number, number][] = [[0, 0], [w, 0], [w, h], [0, h], [w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]];
-    return pts.map(([x, y]) => apply(screen, x, y));
-  };
 
   function onKeyDown(e: KeyboardEvent | React.KeyboardEvent) {
     const ed = useTextEdit.getState().editing;
@@ -202,13 +223,6 @@ export function TextOverlay() {
     root.current!.setPointerCapture(e.pointerId);
     const ed = useTextEdit.getState().editing;
     if (ed && layer && lay) {
-      // a handle of the paragraph box resizes it
-      const rect = root.current!.getBoundingClientRect();
-      const grabbed = boxHandles().findIndex(([hx, hy]) => Math.hypot(e.clientX - rect.left - hx, e.clientY - rect.top - hy) <= HANDLE_PX + 3);
-      if (grabbed >= 0 && layer.box) {
-        drag.current = { kind: "box", handle: grabbed, start: [x, y], box: layer.box, transform: layer.transform, gesture: newGestureId() };
-        return;
-      }
       const [tx, ty] = apply(docToText(layer.transform, unit), x, y);
       const s = (slack * unit) / layer.transform.scale;
       const [x0, y0, x1, y1] = lay.bounds;
@@ -254,29 +268,28 @@ export function TextOverlay() {
         const b = wordAt(current.text, place);
         useTextEdit.getState().setSel(place >= d.anchor ? { anchor: Math.min(a.anchor, b.anchor), focus: Math.max(a.focus, b.focus) } : { anchor: Math.max(a.focus, b.focus), focus: Math.min(a.anchor, b.anchor) });
       } else useTextEdit.getState().setSel({ anchor: d.anchor, focus: place });
-    } else if (d.kind === "box" && layer) {
-      // the box's corner or edge follows the pointer, in the layer's own frame
-      const toText = docToText(d.transform, unit);
+    } else if (d.kind === "handle") {
+      // in the layer's frame as it was when grabbed: every move starts again from there
+      const from = d.from;
+      const toText = docToText(from.transform, unit);
       const [sx, sy] = apply(toText, ...d.start);
       const [cx, cy] = apply(toText, x, y);
       const [dx, dy] = [cx - sx, cy - sy];
-      const h = d.handle;
-      const left = h === 0 || h === 3 || h === 7;
-      const right = h === 1 || h === 2 || h === 5;
-      const top = h === 0 || h === 1 || h === 4;
-      const bottom = h === 2 || h === 3 || h === 6;
-      const min = 4;
-      const w = Math.max(min, d.box[0] + (right ? dx : left ? -dx : 0));
-      const hgt = Math.max(min, d.box[1] + (bottom ? dy : top ? -dy : 0));
-      const shiftX = left ? d.box[0] - w : 0;
-      const shiftY = top ? d.box[1] - hgt : 0;
-      const ed = useTextEdit.getState().editing!;
-      setText(layer.id, { box: [w, hgt] });
-      if (shiftX || shiftY) {
-        const fromText = invert(toText);
-        const [nx, ny] = apply(fromText, shiftX, shiftY);
-        useApp.getState().sendCmd({ op: "set_layer", id: layer.id, props: { transform: { tx: nx, ty: ny } } }, ed.gesture);
+      const kept: Partial<TextProps> = { size: from.size, leading: from.leading, box: from.box, stroke_width: from.stroke_width, baseline: from.baseline };
+      let props: Partial<TextProps>;
+      let transform: TextLayer["transform"];
+      if (scalesBy(from, e.ctrlKey)) {
+        const { s, anchor } = scaleFactor(d.handle, d.ext, dx, dy, e.altKey);
+        const out = scaled(from, s, anchor, unit);
+        [props, transform] = [{ ...kept, ...out.props }, out.transform];
+      } else {
+        const r = reshapeBox(d.handle, from.box!, dx, dy, { shift: e.shiftKey, alt: e.altKey });
+        [props, transform] = [{ ...kept, box: r.box }, movedTo(from.transform, unit, ...r.at)];
       }
+      const app = useApp.getState();
+      app.sendCmd({ op: "set_text", id: d.id, props }, d.gesture);
+      noteTextChange(d.id, useApp.getState().lastSeq);
+      app.sendCmd({ op: "set_layer", id: d.id, props: { transform } }, d.gesture);
     }
   };
 
@@ -284,6 +297,7 @@ export function TextOverlay() {
     const d = drag.current;
     drag.current = null;
     if (root.current?.hasPointerCapture(e.pointerId)) root.current.releasePointerCapture(e.pointerId);
+    if (d?.kind === "handle") useApp.getState().endGesture();
     if (!d || d.kind !== "new") return;
     setDraft(null);
     const state = useApp.getState();
@@ -297,9 +311,41 @@ export function TextOverlay() {
     requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   };
 
+  /** A press on a handle of `target`: reshape or scale it (one undo step, or the edit's). */
+  const grab = (e: React.PointerEvent, target: TextLayer, tlay: Layout, handle: number) => {
+    if (e.button !== 0 || space.current) return;
+    e.stopPropagation();
+    e.preventDefault();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const ed = useTextEdit.getState().editing;
+    drag.current = { kind: "handle", id: target.id, handle, start: toDoc(e), from: target, ext: extentOf(target, tlay), gesture: ed?.id === target.id ? ed.gesture : newGestureId() };
+    useApp.getState().beginGesture();
+  };
+  /** Double-click a box's handle: the box grows or shrinks to show every line. */
+  const fit = (target: TextLayer, tlay: Layout) => {
+    if (!target.box || Math.abs(target.box[1] - tlay.fit) < 1e-6) return;
+    const ed = useTextEdit.getState().editing;
+    useApp.getState().sendCmd({ op: "set_text", id: target.id, props: { box: [target.box[0], tlay.fit] } }, ed?.id === target.id ? ed.gesture : undefined);
+    noteTextChange(target.id, useApp.getState().lastSeq);
+  };
+
   if (!doc) return null;
   const toScreen = (x: number, y: number) => [(x - viewport.cx) * viewport.zoom + viewSize.width / 2, (y - viewport.cy) * viewport.zoom + viewSize.height / 2];
-  const marks = editing && layer && lay && screen ? <EditMarks layer={layer} lay={lay} sel={editing.sel} screen={screen} handles={boxHandles()} /> : null;
+  const marks = editing && layer && lay && screen ? <EditMarks layer={layer} lay={lay} sel={editing.sel} screen={screen} /> : null;
+  const shapeLayer = editing ? layer : boxed;
+  const shapeLay = editing ? lay : boxedLay;
+  const shapeMarks =
+    shapeLayer && shapeLay && (shapeLayer.box || shapeLay.lines.some((l) => l.width > 0)) ? (
+      <ShapeMarks
+        layer={shapeLayer}
+        lay={shapeLay}
+        screen={textToScreen(shapeLayer.transform, unit, viewport, viewSize)}
+        faint={!editing}
+        scaling={scalesBy(shapeLayer, ctrl)}
+        onGrab={(e, h) => grab(e, shapeLayer, shapeLay, h)}
+        onFit={() => fit(shapeLayer, shapeLay)}
+      />
+    ) : null;
   const caretAt = editing && lay && screen ? apply(screen, caretPoint(lay, editing.sel.focus).x, caretPoint(lay, editing.sel.focus).y) : null;
 
   return (
@@ -323,6 +369,7 @@ export function TextOverlay() {
           );
         })()}
       {marks}
+      {shapeMarks}
       {editing && (
         <textarea
           ref={input}
@@ -371,8 +418,8 @@ export function TextOverlay() {
   );
 }
 
-/** The caret (blinking), the selection, and the paragraph box with its handles. */
-function EditMarks({ layer, lay, sel, screen, handles }: { layer: TextLayer; lay: Layout; sel: Selection; screen: Affine; handles: [number, number][] }) {
+/** The caret (blinking) and the selection. */
+function EditMarks({ layer, lay, sel, screen }: { layer: TextLayer; lay: Layout; sel: Selection; screen: Affine }) {
   const matrix = `matrix(${screen.join(",")})`;
   const at = caretPoint(lay, sel.focus);
   const [a, b] = ordered(sel);
@@ -381,15 +428,51 @@ function EditMarks({ layer, lay, sel, screen, handles }: { layer: TextLayer; lay
   return (
     <svg className="text-marks">
       <g transform={matrix}>
-        {layer.box && <rect className="text-box" x={0} y={0} width={layer.box[0]} height={layer.box[1]} vectorEffect="non-scaling-stroke" />}
         {highlights(lay, sel).map(([x0, x1, y], i) => (
           <rect key={i} className="text-selection" x={Math.min(x0, x1)} y={y - lay.ascent} width={Math.max(Math.abs(x1 - x0), 0.5)} height={lay.ascent + lay.descent} />
         ))}
         {a === b && <line key={blink} className="text-caret" x1={at.x} y1={at.y - lay.ascent} x2={at.x} y2={at.y + lay.descent} vectorEffect="non-scaling-stroke" />}
       </g>
-      {handles.map(([x, y], i) => (
-        <rect key={i} className="text-handle" x={x - HANDLE_PX / 2} y={y - HANDLE_PX / 2} width={HANDLE_PX} height={HANDLE_PX} />
-      ))}
+    </svg>
+  );
+}
+
+const RESIZE = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"];
+const BOX_HELP = "Resize the box: the text reflows, its size stays. A + on the corner: some lines are hidden below the box.";
+const BOX_KEYS = "Drag reshapes · Shift keeps proportions · Alt from the centre · Ctrl+drag scales everything · double-click fits the height";
+const POINT_HELP = "Scale the type: glyphs and stroke together.";
+const POINT_KEYS = "Drag scales · Alt from the centre";
+
+/** A text layer's frame and its handles: the paragraph box (faint unless typing), or a light
+ * outline round point text. A box too short for its text shows a + on its bottom-right handle. */
+function ShapeMarks({ layer, lay, screen, faint, scaling, onGrab, onFit }: { layer: TextLayer; lay: Layout; screen: Affine; faint: boolean; scaling: boolean; onGrab: (e: React.PointerEvent, handle: number) => void; onFit: () => void }) {
+  const ext = extentOf(layer, lay);
+  const pts = handlePoints(ext).map(([x, y]) => apply(screen, x, y));
+  const centre = apply(screen, (ext[0] + ext[2]) / 2, (ext[1] + ext[3]) / 2);
+  const over = !!layer.box && lay.overflow;
+  const cursor = (x: number, y: number) => {
+    if (scaling) return "zoom-in";
+    const angle = Math.atan2(y - centre[1], x - centre[0]);
+    return RESIZE[((Math.round(angle / (Math.PI / 4)) % 4) + 4) % 4];
+  };
+  const help = layer.box ? helpAttrs("Text box", BOX_HELP, BOX_KEYS) : helpAttrs("Point text", POINT_HELP, POINT_KEYS);
+  const hit = HANDLE_PX + 6;
+  return (
+    <svg className="text-marks" data-faint={faint || undefined}>
+      <g transform={`matrix(${screen.join(",")})`}>
+        <rect className={layer.box ? "text-box" : "text-extent"} x={ext[0]} y={ext[1]} width={ext[2] - ext[0]} height={ext[3] - ext[1]} vectorEffect="non-scaling-stroke" />
+      </g>
+      {pts.map(([x, y], i) => {
+        const big = over && i === 2;
+        const size = big ? HANDLE_PX + 4 : HANDLE_PX;
+        return (
+          <g key={i}>
+            <rect className="text-handle" data-over={big || undefined} x={x - size / 2} y={y - size / 2} width={size} height={size} />
+            {big && <path className="text-over" d={`M${x - 3} ${y}H${x + 3}M${x} ${y - 3}V${y + 3}`} />}
+            <rect className="text-hit" x={x - hit / 2} y={y - hit / 2} width={hit} height={hit} style={{ cursor: cursor(x, y) }} onPointerDown={(e) => onGrab(e, i)} onDoubleClick={onFit} {...help} />
+          </g>
+        );
+      })}
     </svg>
   );
 }

@@ -55,6 +55,43 @@
   pointer-events: none;
 }
 
+/* point text's light outline while typing */
+.text-extent {
+  fill: none;
+  stroke: var(--c-accent);
+  stroke-opacity: 0.5;
+  stroke-width: 1px;
+  stroke-dasharray: 2 3;
+}
+
+/* a selected paragraph layer's box under the Move tool */
+.text-marks[data-faint] .text-box {
+  stroke-opacity: 0.45;
+}
+
+.text-marks[data-faint] .text-handle {
+  stroke-opacity: 0.6;
+}
+
+/* a box too short for its text: a + on its bottom-right handle */
+.text-handle[data-over],
+.text-marks[data-faint] .text-handle[data-over] {
+  stroke: var(--c-danger);
+  stroke-opacity: 1;
+}
+
+.text-over {
+  stroke: var(--c-danger);
+  stroke-width: 1.5px;
+  pointer-events: none;
+}
+
+/* where a handle is caught, a little larger than it looks */
+.text-hit {
+  fill: none;
+  pointer-events: all;
+}
+
 /* the hidden field the keys go to, kept at the caret so input methods open there */
 .text-input {
   position: absolute;

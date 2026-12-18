@@ -10,6 +10,7 @@ import { setText, useTextEdit } from "./session";
 import { TypeIcon } from "../components/icons";
 import { editText } from "./session";
 import { helpAttrs } from "../kit/help";
+import { convertHelp, convertLabel, convertText } from "./convert";
 
 export function CharacterBar() {
   const tool = useApp((s) => s.tool);
@@ -35,6 +36,11 @@ export function TextSettings({ layer }: { layer: TextLayer }) {
   return (
     <Section title="Type" help="The text's font and settings. Type on the canvas with the Type tool (T), or double-click the text.">
       <CharControls values={charValues(layer)} onChange={(props, gesture) => setText(layer.id, props, gesture)} />
+      <div className="row">
+        <button type="button" className="button" onClick={() => convertText(layer)} {...helpAttrs(convertLabel(layer), convertHelp(layer), "Also on the layer's right-click menu")}>
+          {convertLabel(layer)}
+        </button>
+      </div>
     </Section>
   );
 }

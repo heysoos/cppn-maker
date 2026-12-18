@@ -72,7 +72,7 @@ function scaleProps(l: Pick<TextProps, "size" | "leading" | "box" | "stroke_widt
 }
 
 /** The transform with its origin moved to text point (x, y). */
-function movedTo(t: Transform, unit: number, x: number, y: number): Transform {
+export function movedTo(t: Transform, unit: number, x: number, y: number): Transform {
   const [tx, ty] = apply(textToDoc(t, unit), x, y);
   return { ...t, tx, ty };
 }

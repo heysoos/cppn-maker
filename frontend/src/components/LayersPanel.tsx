@@ -1,5 +1,7 @@
 // The layer stack, top layer first. Everything here except adding a layer is instant: it only
 // changes how cached rasters are composited.
+import { isText } from "../text/model";
+import { convertLabel, convertText } from "../text/convert";
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes } from "react";
 import { chooseImages, onFrame, send } from "../net/socket";
 import { placeMenu } from "../place";
@@ -169,6 +171,7 @@ function RowMenu({ layer, index, at, onClose }: { layer: Layer; index: number; a
       {item("Delete layer", () => sendCmd({ op: "remove_layer", id: layer.id }))}
       {item(layer.clip ? "Release" : "Clip", () => sendCmd({ op: "set_layer", id: layer.id, props: { clip: !layer.clip } }), index === 0 && !layer.clip)}
       {!hasPixels(layer) && item("Rasterize", () => rasterize(layer.id))}
+      {isText(layer) && item(convertLabel(layer), () => convertText(layer))}
     </ul>
   );
 }
