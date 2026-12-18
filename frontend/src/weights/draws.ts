@@ -33,8 +33,8 @@ export function paramTotal(net: Net & { activation?: string }): number {
   return shapes.reduce((n, s, i) => n + s.rows * s.cols + (!tanh || (i > 0 && i < shapes.length - 1) ? s.rows : 0), 0);
 }
 
-/** A count of weights and biases, short: "11.1k weights + biases". */
-export const paramShort = (n: number) => `${n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n} weights + biases`;
+/** A count of weights and biases, short: "11.1k params". */
+export const paramShort = (n: number) => `${n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n} params`;
 
 /** mulberry32: small, fast, seeded. */
 function generator(seed: number) {

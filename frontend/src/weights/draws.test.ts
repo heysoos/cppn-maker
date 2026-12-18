@@ -22,8 +22,8 @@ describe("weight draws", () => {
   });
 
   it("says a count short, as the network diagram shows it", () => {
-    expect(paramShort(400)).toBe("400 weights + biases");
-    expect(paramShort(11_136)).toBe("11.1k weights + biases");
+    expect(paramShort(400)).toBe("400 params");
+    expect(paramShort(11_136)).toBe("11.1k params");
   });
 
   it("lays out the chain as the engine does: inputs and latent, the hidden layers, the readout", () => {
