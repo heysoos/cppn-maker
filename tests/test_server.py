@@ -707,3 +707,11 @@ def test_meta_carries_the_effect_catalogue(served):
         meta = recv_json(ws, "meta")
     blur = next(e for e in meta["effects"] if e["kind"] == "blur")
     assert len(blur["passes"]) == 2 and blur["icon"].lstrip().startswith("<svg")
+
+
+def test_a_layers_weights_can_be_fetched(served):
+    client, session, _ = served
+    layer = session.doc.layers[0]
+    got = client.get(f"/api/layers/{layer.id}/weights").json()
+    assert got["layers"][0]["cols"] == len(got["inputs"]) and got["outputs"] == ["r", "g", "b"]
+    assert client.get("/api/layers/nope/weights").status_code == 404

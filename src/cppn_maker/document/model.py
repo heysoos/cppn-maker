@@ -103,6 +103,15 @@ class NetworkSpec:
     z_scale: float = 1.0
     output: str = "rgb"  # "rgb" | "mono" | "hsv" | "rgba"
     gradient: list[tuple[float, str]] = field(default_factory=lambda: [(0.0, "#000000"), (1.0, "#ffffff")])
+    # tanh networks only: how the starting weights are drawn from the seed (net/cppn.py). "classic"
+    # is the original draw; the rest spread each weight by init_weight / sqrt(fan-in) and each bias
+    # by init_bias, as "normal" | "orthogonal" | "student_t" (init_nu degrees of freedom) | "sparse"
+    # (init_k non-zero inputs per neuron).
+    init: str = "classic"
+    init_weight: float = 2.0
+    init_bias: float = 0.5
+    init_nu: float = 3.0
+    init_k: int = 3
     seed: int = 0
 
 

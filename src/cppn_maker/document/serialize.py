@@ -34,6 +34,7 @@ SCHEMA_VERSION = 4
 
 ACTIVATIONS = ("tanh", "sine", "mfn")
 FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")  # as in net/cppn.py
+INITS = ("classic", "normal", "orthogonal", "student_t", "sparse")  # as in net/cppn.py
 LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid", "gauss", "gabor", "finer")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
 MASK_CHANNELS = ("alpha", "luma", "r", "g", "b")
@@ -251,6 +252,12 @@ def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
         fail("fourier_scale must be a number greater than 0")
     if spec.fourier_mode not in FOURIER_MODES:
         fail(f"fourier_mode must be one of {FOURIER_MODES}, got {spec.fourier_mode!r}")
+    if spec.init not in INITS:
+        fail(f"init must be one of {INITS}, got {spec.init!r}")
+    if not _finite(spec.init_weight, spec.init_bias, spec.init_nu) or spec.init_weight <= 0 or spec.init_bias < 0 or spec.init_nu <= 0:
+        fail("init_weight and init_nu must be numbers greater than 0, init_bias at least 0")
+    if not isinstance(spec.init_k, int) or isinstance(spec.init_k, bool) or spec.init_k < 1:
+        fail("init_k must be a whole number of at least 1")
     if spec.activation in ("sine", "mfn") and (
         not _finite(spec.first_omega0, spec.hidden_omega0) or spec.first_omega0 <= 0 or spec.hidden_omega0 <= 0
     ):
