@@ -23,7 +23,9 @@ Every value is a one-line meter.
 | Alt-click | lock: Randomise and presets leave it alone |
 
 Point at a setting in the side panel to read what it does in the help bar along the bottom of the
-canvas, above the status line; its last line says how to use it. Elsewhere (the layer list, the top
+canvas, above the status line; its last line says how to use it. Windows (the palette, All
+effects, dialogs) move by their title bar, reopen where you left them, and a double-click on the
+bar centres them again. Elsewhere (the layer list, the top
 bar, the tools, dialogs) the same text shows as a tooltip.
 
 ## Layers
@@ -63,7 +65,7 @@ bar, the tools, dialogs) the same text shows as a tooltip.
   (First ω₀ starts at 15 in new layers) or **Filters (MFN)**, which multiplies a sine wave of the
   inputs into every layer: crisp interference that grows finer with depth (**Frequency** sets how
   fast). Fourier features show example waves. **Waves** picks how they are drawn: **Classic** (the original: mostly broad, a few very fine), or one set of waves with cos and sin of each, as in Tancik et al.: **Gauss** (every direction, around the scale), **Even** (spread evenly up to it), **Grid** (along each input: plaids) or **Octaves** (every direction, as many at each octave: natural texture). Outside Classic, **Feature scale** counts cycles across the canvas, and **First layer rate** (Train) sets how fast the waves themselves learn.
-- **Output** is the colour model, as tiles (RGB, HSV, OKLab, **Palette**), plus an **Alpha** switch that adds transparency to any of them. HSV's hue wraps all the way round the wheel. OKLab gives even-looking, vivid colours; what falls outside what a screen shows is brought in without turning its hue. **Palette** reads one output through a strip of colours; click the strip for the palette window: presets, a harmony wheel, cosine waves, colours picked from a picture, and the stops themselves. **Loop** wraps the value so the last colour blends back to the first; **Mix** blends in RGB or OKLab. The window edits live and is one undo step; Close puts it back. Projects with an RGBA output open as RGB with Alpha on, and look the same.
+- **Outputs** is the colour model, as tiles (RGB, HSV, OKLab, **Palette**), plus an **Alpha** switch that adds transparency to any of them. HSV's hue wraps all the way round the wheel. OKLab gives even-looking, vivid colours; what falls outside what a screen shows is brought in without turning its hue. **Palette** reads one output through a strip of colours; click the strip for the palette window: presets, a harmony wheel, cosine waves, colours picked from a picture, and the stops themselves. **Loop** wraps the value so the last colour blends back to the first; **Mix** blends in RGB or OKLab. The window edits live and is one undo step; Close puts it back. Projects with an RGBA output open as RGB with Alpha on, and look the same.
 - **Latent**: a circle with one spoke per value (below 0 inside the
   dashed ring): drag across the spokes to set the values the stroke crosses; right-click a dot resets
   it. After a layer trains, the values it trained with show faintly, and the hooked arrow snaps back

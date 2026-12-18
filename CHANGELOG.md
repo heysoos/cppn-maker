@@ -52,6 +52,7 @@ Projects from 0.1 open and look the same.
 ### App
 
 - Help bar under the canvas, Open recent, double-click a `.cppn` to open it.
+- Windows move by their title bar and reopen where you left them.
 
 ### For Claude (MCP)
 
