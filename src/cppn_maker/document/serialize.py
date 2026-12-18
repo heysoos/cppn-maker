@@ -330,6 +330,42 @@ def _validate_drawn(shapes, bad) -> None:
             bad("a drawn patch must cover some of the canvas")
 
 
+RATE_KEYS = ("column", "neuron", "input", "scale", "frozen")
+MAX_RATE = 10.0
+
+
+def _validate_rates(rates, net: NetworkSpec, fail) -> None:
+    """TrainSpec.rates: each entry names a column (1 on), maybe a neuron in it and an input of that
+    neuron, all inside the network's chain (net/weights.py), with a scale from 0 to MAX_RATE."""
+    from ..net.weights import chain_sizes
+
+    def bad(message: str) -> None:
+        fail(f"training: {message}")
+
+    if not isinstance(rates, list):
+        bad("rates must be a list")
+    sizes = chain_sizes(net)
+    seen: set[tuple] = set()
+    for r in rates:
+        if not isinstance(r, dict) or set(r) != set(RATE_KEYS):
+            bad(f"a rate needs exactly {', '.join(RATE_KEYS)}")
+        column, neuron, inp = r["column"], r["neuron"], r["input"]
+        if not _whole(column, 1) or column >= len(sizes):
+            bad(f"a rate's column must be 1 to {len(sizes) - 1}")
+        if neuron is not None and (not _whole(neuron, 0) or neuron >= sizes[column]):
+            bad(f"column {column} has {sizes[column]} neurons")
+        if inp is not None and (neuron is None or not _whole(inp, 0) or inp >= sizes[column - 1]):
+            bad(f"a rate's input needs a neuron, and the neurons of column {column} have {sizes[column - 1]} inputs")
+        if not _finite(r["scale"]) or isinstance(r["scale"], bool) or not 0 <= r["scale"] <= MAX_RATE:
+            bad(f"a rate's scale must be from 0 to {MAX_RATE:g}")
+        if not isinstance(r["frozen"], bool):
+            bad("a rate's frozen must be true or false")
+        key = (column, neuron, inp)
+        if key in seen:
+            bad("two rates for the same part of the network")
+        seen.add(key)
+
+
 def _validate_train(spec: TrainSpec, fail) -> None:
     def bad(message: str) -> None:
         fail(f"training: {message}")
@@ -536,6 +572,7 @@ def validate(doc: Document) -> None:
             _validate_net(layer.net, layer.z, fail)
             if layer.train is not None:
                 _validate_train(layer.train, fail)
+                _validate_rates(layer.train.rates, layer.net, fail)
                 if not isinstance(layer.train.through_effects, bool):
                     fail("training: through_effects must be true or false")
             if not _whole(layer.trained_steps, 0):

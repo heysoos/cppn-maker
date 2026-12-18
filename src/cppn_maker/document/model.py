@@ -216,6 +216,11 @@ class TrainSpec:
     preview_every: int = 20
     snapshot_every: int = 250
     through_effects: bool = True  # the loss sees the layer after its effects
+    # Learning rates of parts of the network, times the rate: {"column" (1 the first layer of neurons,
+    # as in the weights view; its incoming weights and biases), "neuron" (None: the whole column; its
+    # row and bias), "input" (None, or one weight of that neuron), "scale" (0 to 10), "frozen"}. A
+    # parameter's update is multiplied by every entry that covers it (0 where one is frozen).
+    rates: list = field(default_factory=list)
 
 
 @dataclass(kw_only=True)

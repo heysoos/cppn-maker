@@ -208,6 +208,11 @@ class Trainer:
         self._told_grid = False  # whether this run has said that effects made it train on the grid
         self.fits: int | None = None  # when it stopped for want of video memory: a resolution that fits
         self._resume = resume
+        # Learning rates of parts of the network (spec.rates): (the chain's tensors that have one, a
+        # mask of the same shape multiplying each update), built once per network and rates. None
+        # without rates.
+        self._rate_masks: tuple[list[torch.Tensor], list[torch.Tensor]] | None = None
+        self._rate_key: tuple | None = None
         # Smoothing (spec.ema): the average of the weights, and, between slices while the network
         # shows that average, the raw weights the steps carry on from. Lists in parameter order.
         self._average: list[torch.Tensor] | None = None
@@ -357,6 +362,51 @@ class Trainer:
                         pass  # it no longer fits this network: start the optimiser afresh
         self._set_lr(spec)
         return self._opt
+
+    def _rates(self, net, spec) -> tuple[list[torch.Tensor], list[torch.Tensor]] | None:
+        """The masks of spec.rates for this network (see TrainSpec.rates), made again only when the
+        network or the rates change. A column's entry covers the weights and biases into it (chain
+        layer column - 1), a neuron's its row and bias, a weight's that one weight; they multiply."""
+        if not spec.rates:
+            self._rate_masks = self._rate_key = None
+            return None
+        chain = wview.chain(net)
+        key = (id(net), tuple(id(p) for parts, b in chain for p in [*parts, b]), json.dumps(spec.rates, sort_keys=True))
+        if key == self._rate_key:
+            return self._rate_masks
+        tensors, masks = [], []
+        for l, (parts, bias) in enumerate(chain):
+            mine = [r for r in spec.rates if r["column"] == l + 1]
+            if not mine:
+                continue
+            rows, cols = parts[0].shape[0], sum(p.shape[1] for p in parts)
+            w = torch.ones(rows, cols)
+            b = torch.ones(rows)
+            for r in mine:
+                f = 0.0 if r["frozen"] else float(r["scale"])
+                n, i = r["neuron"], r["input"]
+                if n is not None and not 0 <= n < rows or i is not None and not 0 <= i < cols:
+                    continue  # not this network's: left for the session to drop
+                if n is None:
+                    w *= f
+                    b *= f
+                elif i is None:
+                    w[n] *= f
+                    b[n] *= f
+                else:
+                    w[n, i] *= f
+            at = 0
+            for p in parts:
+                m = w[:, at : at + p.shape[1]]
+                at += p.shape[1]
+                if not torch.all(m == 1):
+                    tensors.append(p)
+                    masks.append(m.to(p.device, p.dtype).contiguous())
+            if bias is not None and not torch.all(b == 1):
+                tensors.append(bias)
+                masks.append(b.to(bias.device, bias.dtype))
+        self._rate_key, self._rate_masks = key, ((tensors, masks) if tensors else None)
+        return self._rate_masks
 
     def _anneal(self, net, spec) -> None:
         """Open the Fourier window as far as this step has come: the picture shown is the one trained."""
@@ -956,7 +1006,13 @@ class Trainer:
                 elif self._watch:
                     self._clips.append(torch.zeros((), dtype=torch.bool, device=ctx.device))
                 self._set_lr(spec)
+                rated = self._rates(net, spec)
+                kept = [t.detach().clone() for t in rated[0]] if rated is not None else None
                 opt.step()
+                if rated is not None:  # each update times its part's rate: p = old + (p - old) * mask
+                    with torch.no_grad():
+                        for t, old, mask in zip(rated[0], kept, rated[1]):
+                            t.sub_(old).mul_(mask).add_(old)
                 self._smooth(net, spec)
 
                 self.step += 1

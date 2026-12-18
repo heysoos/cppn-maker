@@ -33,6 +33,7 @@ TRAIN_LABELS = {
     "max_steps": "Stop after",
     "preview_every": "Preview every",
     "snapshot_every": "Snapshot every",
+    "rates": "Layer rates",
 }
 
 NET_LABELS = {

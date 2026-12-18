@@ -166,6 +166,22 @@ def _same_state(have: dict, other: dict) -> bool:
     return have.keys() == other.keys() and all(have[k].shape == other[k].shape and torch.allclose(have[k], other[k].to(have[k].device), atol=1e-6) for k in have)
 
 
+def _fit_rates(doc: Document) -> None:
+    """Drop the learning rates (TrainSpec.rates) a changed network no longer has a place for."""
+    for layer in doc.layers:
+        if not isinstance(layer, CPPNLayer) or layer.train is None or not layer.train.rates:
+            continue
+        sizes = wview.chain_sizes(layer.net)
+
+        def fits(r) -> bool:
+            if not isinstance(r, dict) or not isinstance(r.get("column"), int) or not 1 <= r["column"] < len(sizes):
+                return isinstance(r, dict) and not isinstance(r.get("column"), int)  # a malformed entry is left for validate
+            n, i = r.get("neuron"), r.get("input")
+            return (not isinstance(n, int) or n < sizes[r["column"]]) and (not isinstance(i, int) or i < sizes[r["column"] - 1])
+
+        layer.train.rates = [r for r in layer.train.rates if fits(r)]
+
+
 def _find(doc: Document, layer_id) -> Layer:
     for layer in doc.layers:
         if layer.id == layer_id:
@@ -329,6 +345,7 @@ class Session:
         self._applying_gesture = gesture
         try:
             label, created, copy_from = handler(new_doc, cmd)
+            _fit_rates(new_doc)
             validate(new_doc)
             missing = referenced_assets(new_doc) - set(self.ctx.assets.ids())
             if missing:
@@ -962,6 +979,71 @@ class Session:
             setattr(spec, key, [Objective(**o) for o in value] if key == "objectives" else value)
         layer.train = spec
         return "Training settings", None, {}
+
+    def _rated(self, doc, cmd) -> tuple[CPPNLayer, tuple]:
+        """The layer and the (column, neuron, input) a rate command names, checked against its network."""
+        layer = _find(doc, cmd["id"])
+        if not isinstance(layer, CPPNLayer):
+            raise CommandError("only CPPN layers have learning rates")
+        sizes = wview.chain_sizes(layer.net)
+        column, neuron, inp = cmd.get("column"), cmd.get("neuron"), cmd.get("input")
+        if column is None and (neuron is not None or inp is not None) or neuron is None and inp is not None:
+            raise CommandError("name a column for a neuron, and a neuron for an input")
+        if column is not None and (isinstance(column, bool) or not 1 <= int(column) < len(sizes)):
+            raise CommandError(f"the network's columns of neurons are 1 to {len(sizes) - 1}")
+        if neuron is not None and not 0 <= int(neuron) < sizes[int(column)]:
+            raise CommandError(f"that column has {sizes[int(column)]} neurons")
+        if inp is not None and not 0 <= int(inp) < sizes[int(column) - 1]:
+            raise CommandError(f"that neuron has {sizes[int(column) - 1]} inputs")
+        return layer, tuple(None if v is None else int(v) for v in (column, neuron, inp))
+
+    def _op_set_rate(self, doc, cmd):
+        """The learning rate of a `column` of neurons (1 the first, as in the weights view), one `neuron`
+        in it or one `input` weight of that neuron: a `scale` of the rate (0 to 10) and/or `frozen`.
+        What the command leaves out keeps its value (1 and not frozen at first); an entry back at 1
+        and not frozen is removed."""
+        layer, (column, neuron, inp) = self._rated(doc, cmd)
+        if column is None:
+            raise CommandError("name the column whose learning rate to set")
+        spec = layer.train if layer.train is not None else TrainSpec()
+        rates = [dict(r) for r in spec.rates]
+        old = next((r for r in rates if (r["column"], r["neuron"], r["input"]) == (column, neuron, inp)), None)
+        entry = {"column": column, "neuron": neuron, "input": inp, "scale": 1.0, "frozen": False, **(old or {})}
+        if "scale" in cmd:
+            scale = cmd["scale"]
+            if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or not 0 <= scale <= 10:
+                raise CommandError("a learning rate's scale must be from 0 to 10")
+            entry["scale"] = float(scale)
+        if "frozen" in cmd:
+            if not isinstance(cmd["frozen"], bool):
+                raise CommandError("frozen must be true or false")
+            entry["frozen"] = cmd["frozen"]
+        plain = entry["scale"] == 1.0 and not entry["frozen"]
+        if old is None:
+            rates += [] if plain else [entry]
+        else:  # in its place in the list
+            rates = [entry if r is old else r for r in rates if not (r is old and plain)]
+        spec.rates = rates
+        layer.train = spec
+        if "scale" in cmd or "frozen" not in cmd:
+            return "Learning rate", None, {}
+        return ("Freeze" if cmd["frozen"] else "Unfreeze"), None, {}
+
+    def _op_reset_rates(self, doc, cmd):
+        """Clear learning rates: every one, or a `column`'s (its neurons' and weights' too), a `neuron`'s
+        (its weights' too) or one `input` weight's."""
+        layer, (column, neuron, inp) = self._rated(doc, cmd)
+        if layer.train is not None:
+
+            def gone(r) -> bool:
+                return (
+                    (column is None or r["column"] == column)
+                    and (neuron is None or r["neuron"] == neuron)
+                    and (inp is None or r["input"] == inp)
+                )
+
+            layer.train.rates = [r for r in layer.train.rates if not gone(r)]
+        return "Reset learning rates", None, {}
 
     # ---------------------------------------------------------------- weights
 

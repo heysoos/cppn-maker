@@ -10,7 +10,7 @@ from __future__ import annotations
 import torch
 
 from ..document.model import NetworkSpec
-from .cppn import IMAGE_CHANNELS, CPPNNet
+from .cppn import IMAGE_CHANNELS, CPPNNet, n_inputs, out_channels
 
 _OUTPUT_LABELS = {"rgb": ["r", "g", "b"], "hsv": ["h", "s", "v"], "oklab": ["L", "a", "b"], "mono": ["v"]}
 
@@ -24,6 +24,14 @@ def chain(net: CPPNNet) -> list[tuple[list[torch.Tensor], torch.Tensor | None]]:
         f = net.filters[0]
         return [([f.weight], f.bias), *hidden, ([net.readout.weight], net.readout.bias)]
     return [([net.inp.weight, net.zin.weight], None), *hidden, ([net.readout.weight], None)]
+
+
+def chain_sizes(spec: NetworkSpec) -> list[int]:
+    """How many neurons each column of the chain has, from the spec alone: column 0 the inputs (what
+    the first matrix reads), then each layer's outputs, the last the network's outputs."""
+    tanh = spec.activation not in ("sine", "mfn")
+    first = 2 * spec.fourier_dim if tanh and spec.fourier else n_inputs(spec)
+    return [first + spec.z_dim, *spec.widths, out_channels(spec)]
 
 
 def matrix(parts: list[torch.Tensor]) -> torch.Tensor:
