@@ -6,9 +6,19 @@ Projects from 0.2.1 open and look the same.
 
 ### Text
 
-- **Text layers**: the T tool types on the canvas, with a caret, selection and a box you can
-  resize; the Character bar sets the font, size, spacing and colour, and the Layer tab has a Type
-  section. Text renders crisp at any export size.
+- **Text layers**: click for point text or drag a box for paragraph text, then type on the
+  canvas. Font, size, leading, tracking, kerning, alignment, stroke, scale, baseline and caps sit
+  in the Character bar and the Type section.
+- **Paragraph boxes** wrap and never lose text: a + on the corner marks hidden lines, and
+  double-clicking a handle fits the box to the text.
+- **Reshape vs scale**: box handles reshape the box and the text reflows (Shift keeps
+  proportions, Alt resizes from the centre); Ctrl+drag, the Scale tool or the transform box scale
+  the whole layer, and the real size shows in pt.
+- **Convert** between point and paragraph text from the Type section or the layer's right-click
+  menu; nothing moves.
+- Text renders sharp at any export size, the engine and the canvas lay it out the same way, and
+  Size and Leading scrub gently (finer with Shift).
+- New dependency fontTools; project schema 7 (schema 6 saves still load); MCP tool `list_fonts`.
 
 ### Tools
 
