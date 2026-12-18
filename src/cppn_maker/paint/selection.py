@@ -1,7 +1,8 @@
 """Marquee selections and fills on rasters.
 
 A selection is a rectangle or an ellipse in document coordinates: {"shape": "rect" | "ellipse",
-"box": [x0, y0, x1, y1]}. Its coverage of a raster's pixels is antialiased by sampling each pixel
+"box": [x0, y0, x1, y1]}, optionally with "more": shapes each with "op": "add" | "subtract", taken
+in order, and "invert": true to select everything else. Its coverage of a raster's pixels is antialiased by sampling each pixel
 3 x 3 times. A fill is one colour, or a gradient of colour stops laid along a line from one
 document point to another (linear) or out from the first (radial).
 """
@@ -19,6 +20,8 @@ from ..document.model import Transform
 from ..net.coords import inverse, to_layer_space
 
 SHAPES = ("rect", "ellipse")
+OPS = ("add", "subtract")
+MAX_PARTS = 64
 GRADIENTS = ("linear", "radial")
 SUB = 3  # samples per pixel along each side
 
@@ -37,10 +40,7 @@ def _point(p, what: str) -> tuple[float, float]:
     return x, y
 
 
-def parse_selection(data) -> dict | None:
-    """A checked selection, or None for none. Raises SelectionError."""
-    if data is None:
-        return None
+def _shape(data) -> dict:
     if not isinstance(data, dict) or data.get("shape") not in SHAPES:
         raise SelectionError(f"a selection's shape must be one of {SHAPES}")
     box = data.get("box")
@@ -48,6 +48,35 @@ def parse_selection(data) -> dict | None:
         raise SelectionError("a selection's box must be [x0, y0, x1, y1]")
     (x0, y0), (x1, y1) = _point(box[:2], "a selection's corner"), _point(box[2:], "a selection's corner")
     return {"shape": data["shape"], "box": [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]}
+
+
+def parse_selection(data) -> dict | None:
+    """A checked selection, or None for none. Raises SelectionError."""
+    if data is None:
+        return None
+    out = _shape(data)
+    more = data.get("more")
+    if more is not None:
+        if not isinstance(more, (list, tuple)) or len(more) > MAX_PARTS:
+            raise SelectionError(f"a selection's 'more' is a list of up to {MAX_PARTS} shapes")
+        parts = []
+        for part in more:
+            if not isinstance(part, dict) or part.get("op") not in OPS:
+                raise SelectionError(f"each further shape needs an op, one of {OPS}")
+            parts.append({**_shape(part), "op": part["op"]})
+        if parts:
+            out["more"] = parts
+    if data.get("invert"):
+        out["invert"] = True
+    return out
+
+
+def _inside(part: dict, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+    x0, y0, x1, y1 = part["box"]
+    if part["shape"] == "rect":
+        return (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1)
+    cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, max((x1 - x0) / 2, 1e-9), max((y1 - y0) / 2, 1e-9)
+    return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0
 
 
 def parse_gradient(data) -> dict:
@@ -87,13 +116,12 @@ def coverage(selection: dict | None, width: int, height: int, aspect: float, tra
     if selection is None:
         return np.ones((height, width), np.float32)
     xy = doc_coords(width, height, aspect, transforms, SUB, device)
-    x0, y0, x1, y1 = selection["box"]
     x, y = xy[..., 0], xy[..., 1]
-    if selection["shape"] == "rect":
-        inside = (x >= x0) & (x <= x1) & (y >= y0) & (y <= y1)
-    else:
-        cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, max((x1 - x0) / 2, 1e-9), max((y1 - y0) / 2, 1e-9)
-        inside = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0
+    inside = _inside(selection, x, y)
+    for part in selection.get("more", ()):
+        inside = inside | _inside(part, x, y) if part["op"] == "add" else inside & ~_inside(part, x, y)
+    if selection.get("invert"):
+        inside = ~inside
     cov = inside.float().reshape(height, SUB, width, SUB).mean(dim=(1, 3))
     return cov.cpu().numpy()
 

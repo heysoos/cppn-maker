@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillCommand, selectionFromDrag } from "./selection";
+import { snapAngle, combineSelection, dragMode, marqueeResult, fillCommand, invertSelection, moveSelection, selectionFromDrag, selectionHas } from "./selection";
 
 describe("marquee", () => {
   it("spans the drag, any way round", () => {
@@ -13,6 +13,44 @@ describe("marquee", () => {
 
   it("a click with no drag selects nothing", () => {
     expect(selectionFromDrag([0.1, 0.1], [0.1, 0.1001], "rect", false, false)).toBeNull();
+  });
+});
+
+describe("selections built from several shapes", () => {
+  const left = { shape: "rect" as const, box: [-1, -1, 0, 1] as [number, number, number, number] };
+  const dot = { shape: "ellipse" as const, box: [-0.5, -0.5, 0.5, 0.5] as [number, number, number, number] };
+  it("a new shape replaces, add and subtract stack up in order", () => {
+    expect(combineSelection(left, dot, "new")).toEqual(dot);
+    expect(combineSelection(null, dot, "add")).toEqual(dot);
+    const both = combineSelection(combineSelection(left, dot, "add"), dot, "subtract");
+    expect(both).toEqual({ ...left, more: [{ ...dot, op: "add" }, { ...dot, op: "subtract" }] });
+    expect(combineSelection(null, dot, "subtract")).toBeNull();
+  });
+  it("knows what it holds, inverted or moved", () => {
+    const sel = combineSelection(left, dot, "subtract")!;
+    expect(selectionHas(sel, [-0.8, 0])).toBe(true);
+    expect(selectionHas(sel, [-0.2, 0])).toBe(false);
+    expect(selectionHas(sel, [0.6, 0])).toBe(false);
+    expect(selectionHas(invertSelection(sel), [0.6, 0])).toBe(true);
+    expect(invertSelection(invertSelection(sel))).toEqual(sel);
+    const moved = moveSelection(sel, 1, 0);
+    expect(moved.box).toEqual([0, -1, 1, 1]);
+    expect(moved.more![0].box).toEqual([0.5, -0.5, 1.5, 0.5]);
+  });
+  it("Shift adds, Alt subtracts, a plain drag inside moves; with nothing selected they shape the drag", () => {
+    expect(dragMode(left, [-0.5, 0], false, false, "new")).toBe("move");
+    expect(dragMode(left, [0.5, 0], false, false, "new")).toBe("new");
+    expect(dragMode(left, [-0.5, 0], true, false, "new")).toBe("add");
+    expect(dragMode(left, [0.5, 0], false, true, "new")).toBe("subtract");
+    expect(dragMode(left, [0.5, 0], false, false, "add")).toBe("add");
+    expect(dragMode(null, [0, 0], true, true, "new")).toBe("new");
+  });
+  it("a drag's result: moved, replaced, added to; a click keeps what an add started from and drops a new one", () => {
+    expect(marqueeResult("move", left, [-0.5, 0], [0, 0], "rect", false, false)!.box).toEqual([-0.5, -1, 0.5, 1]);
+    expect(marqueeResult("new", left, [0, 0], [0.5, 0.5], "rect", false, false)).toEqual({ shape: "rect", box: [0, 0, 0.5, 0.5] });
+    expect(marqueeResult("add", left, [0, 0], [0.5, 0.5], "rect", true, false)!.more).toEqual([{ shape: "rect", box: [0, 0, 0.5, 0.5], op: "add" }]);
+    expect(marqueeResult("add", left, [0, 0], [0, 0], "rect", false, false)).toEqual(left);
+    expect(marqueeResult("new", left, [0, 0], [0, 0], "rect", false, false)).toBeNull();
   });
 });
 
@@ -30,5 +68,15 @@ describe("fill", () => {
 
   it("in Colour mode a drag still fills with one colour", () => {
     expect(fillCommand("a", "layer", { mode: "colour", opacity: 1 }, "#ff0000", "#0000ff", [0, 0], [1, 0], null)).toMatchObject({ colour: "#ff0000" });
+  });
+});
+
+describe("snapAngle", () => {
+  it("snaps a gradient drag to 15 degree steps, keeping its length", () => {
+    const [x, y] = snapAngle([0, 0], [1, 0.1]);
+    expect(y).toBeCloseTo(0);
+    expect(x).toBeCloseTo(Math.hypot(1, 0.1));
+    const [a, b] = snapAngle([1, 1], [2, 1.9]);
+    expect(b - 1).toBeCloseTo(a - 1);
   });
 });

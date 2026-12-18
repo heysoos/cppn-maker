@@ -2,18 +2,44 @@
 import { brushTarget } from "../layers/kinds";
 import { helpAttrs } from "../kit/help";
 import { selectedLayer, useApp } from "../state/store";
-import { DEFAULT_FILL, type FillMode } from "../state/selection";
-import { Colours, LockedBar, PixelsOrMask } from "./BrushBar";
+import { DEFAULT_FILL, invertSelection, type FillMode } from "../state/selection";
+import { canvasRect } from "../render/scheduler";
+import { Colours, AboveTag, PixelsOrMask } from "./BrushBar";
 import { Segmented, Slider } from "./controls";
 
+/** In the fill bar: drop the selection, when there is one. */
 function Deselect() {
   const selection = useApp((s) => s.selection);
   const setSelection = useApp((s) => s.setSelection);
-  if (!selection) return <span className="brush-what">Nothing selected: tools work on all of the layer.</span>;
+  if (!selection) return null;
   return (
-    <button type="button" className="button" onClick={() => setSelection(null)} {...helpAttrs("Deselect", "Drops the selection: tools work on all of the layer again.", "Ctrl+D · Esc")}>
+    <button type="button" className="button" onClick={() => setSelection(null)} {...helpAttrs("Deselect", "Drops the selection: the fill covers all of the layer again.", "Ctrl+D · Esc")}>
       Deselect
     </button>
+  );
+}
+
+function SelectionButtons() {
+  const selection = useApp((s) => s.selection);
+  const setSelection = useApp((s) => s.setSelection);
+  const doc = useApp((s) => s.doc);
+  const all = () => {
+    if (!doc) return;
+    const r = canvasRect(doc);
+    setSelection({ shape: "rect", box: [r.x0, r.y0, r.x1, r.y1] });
+  };
+  return (
+    <>
+      <button type="button" className="button" onClick={all} {...helpAttrs("Select all", "Selects the whole canvas.", "Ctrl+A")}>
+        All
+      </button>
+      <button type="button" className="button" disabled={!selection} onClick={() => selection && setSelection(invertSelection(selection))} {...helpAttrs("Invert", "Selects everything that was not selected, and nothing that was.", "Ctrl+Shift+I")}>
+        Invert
+      </button>
+      <button type="button" className="button" disabled={!selection} onClick={() => setSelection(null)} {...helpAttrs("Deselect", "Drops the selection: tools work on all of the layer again.", "Ctrl+D · Esc · Ctrl+Shift+D brings it back")}>
+        Deselect
+      </button>
+    </>
   );
 }
 
@@ -21,6 +47,8 @@ export function MarqueeBar() {
   const tool = useApp((s) => s.tool);
   const shape = useApp((s) => s.marqueeShape);
   const setShape = useApp((s) => s.setMarqueeShape);
+  const op = useApp((s) => s.marqueeOp);
+  const setOp = useApp((s) => s.setMarqueeOp);
   if (tool !== "marquee") return null;
   return (
     <div className="brush-bar">
@@ -33,7 +61,17 @@ export function MarqueeBar() {
         onChange={setShape}
         help="The shape a drag selects. The brush, fill and Delete stay inside it."
       />
-      <Deselect />
+      <Segmented
+        value={op}
+        options={[
+          { value: "new", label: "New", help: "A drag makes a new selection; a drag inside the selection moves it. Arrows nudge it." },
+          { value: "add", label: "Add", help: "A drag adds to the selection. Hold Shift for one drag." },
+          { value: "subtract", label: "Subtract", help: "A drag takes away from the selection. Hold Alt for one drag." },
+        ]}
+        onChange={setOp}
+        resetTo="new"
+      />
+      <SelectionButtons />
     </div>
   );
 }
@@ -61,10 +99,10 @@ export function FillBar() {
   }
   const pick = <PixelsOrMask brush={brush} setBrush={setBrush} />;
   const target = brushTarget(layer, brush.on);
-  if (target === "locked") return <LockedBar layer={layer} pick={pick} />;
   return (
     <div className="brush-bar">
       {pick}
+      {target === "locked" && <AboveTag layer={layer} />}
       <Segmented
         value={fill.mode}
         options={[

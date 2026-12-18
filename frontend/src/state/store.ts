@@ -7,7 +7,7 @@ import type { Command, Doc, EffectSpec, HistoryRow, Layer, Preset, ProjectInfo, 
 import { applyLocal } from "./applyCmd";
 import { brushOnPick } from "../layers/kinds";
 import { DEFAULT_BRUSH, type Brush } from "./brush";
-import { DEFAULT_FILL, type FillSettings, type Selection, type SelectionShape } from "./selection";
+import { DEFAULT_FILL, type FillSettings, type Selection, type SelectionOp, type SelectionShape } from "./selection";
 
 /** The properties panel's tabs: all four for a CPPN layer, Layer and Effects for the others. */
 export type PanelTab = "network" | "train" | "layer" | "effects";
@@ -80,6 +80,8 @@ export type AppState = {
   exporting: ExportState;
 
   lastSeq: number;
+  /** A layer the engine made whose reply came behind newer edits: selected when they land. */
+  madeLate: string | null;
   /** The newest edit the engine has answered. */
   lastAck: number;
   gestures: number;
@@ -100,6 +102,14 @@ export type AppState = {
   setSelection: (selection: Selection | null) => void;
   marqueeShape: SelectionShape;
   setMarqueeShape: (shape: SelectionShape) => void;
+  /** What a marquee drag does to the selection there is; Shift and Alt pick add or subtract for one drag. */
+  marqueeOp: SelectionOp;
+  setMarqueeOp: (op: SelectionOp) => void;
+  /** The selection last dropped, for Reselect. */
+  lastSelection: Selection | null;
+  /** While set, a press on the canvas picks the colour under it, live as the pointer moves. */
+  eyedropper: Eyedropper | null;
+  setEyedropper: (eyedropper: Eyedropper | null) => void;
   fill: FillSettings;
   setFill: (patch: Partial<FillSettings>) => void;
   /** The layer whose mask is shown on the canvas in place of the picture, if any. */
@@ -135,15 +145,20 @@ export type AppState = {
   endGesture: () => void;
 };
 
+/** `pick` gets each colour as "#rrggbb", with `done` on release; `without` leaves out the effect being set, so it does not pick its own result. */
+export type Eyedropper = { pick: (hex: string, done: boolean) => void; without?: { layer: string; effect: string } };
+
 const EMPTY_UNDO: UndoInfo = { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null };
 
 function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
   // A reply to an older edit: newer local edits are still in flight, and applying it would snap them back.
-  if (msg.ack !== undefined && msg.ack < state.lastSeq) return {};
+  // What it made is still selected once the newer edits land (a stroke right after its new paint layer).
+  if (msg.ack !== undefined && msg.ack < state.lastSeq) return msg.created ? { madeLate: msg.created } : {};
   const ids = new Set(msg.doc.layers.map((l) => l.id));
+  const created = msg.created ?? (state.madeLate && ids.has(state.madeLate) ? state.madeLate : undefined);
   let selectedIds = state.selectedIds.filter((id) => ids.has(id));
   if (msg.select && ids.has(msg.select)) selectedIds = [msg.select];
-  else if (msg.created && ids.has(msg.created)) selectedIds = [msg.created];
+  else if (created && ids.has(created)) selectedIds = [created];
   else if (!selectedIds.length && msg.doc.layers.length) selectedIds = [msg.doc.layers[msg.doc.layers.length - 1].id];
   const selectedId = selectedIds.length ? selectedIds[selectedIds.length - 1] : null;
   const replaced = !state.doc || state.project.path !== msg.project.path || canvasChanged(state.doc, msg.doc);
@@ -160,7 +175,8 @@ function applyState(state: AppState, msg: StateMessage): Partial<AppState> {
     selectedId,
     selectedIds,
     // a deleted layer leaves the solo; a new one joins it, so what was just made can be seen
-    solo: soloAfter(state.solo, ids, msg.created),
+    solo: soloAfter(state.solo, ids, created),
+    madeLate: null,
     needsFit: state.needsFit || replaced,
     selectedEffect: effectAfter(state.selectedEffect, msg),
   };
@@ -237,6 +253,7 @@ export const useApp = create<AppState>()((set, get) => ({
   exporting: null,
 
   lastSeq: 0,
+  madeLate: null,
   lastAck: 0,
   gestures: 0,
   settleAt: 0,
@@ -318,9 +335,14 @@ export const useApp = create<AppState>()((set, get) => ({
   brush: { ...DEFAULT_BRUSH },
   setBrush: (patch) => set((state) => ({ brush: { ...state.brush, ...patch } })),
   selection: null,
-  setSelection: (selection) => set({ selection }),
+  setSelection: (selection) => set((s) => ({ selection, lastSelection: selection ? s.lastSelection : s.selection ?? s.lastSelection })),
   marqueeShape: "rect",
   setMarqueeShape: (marqueeShape) => set({ marqueeShape }),
+  marqueeOp: "new",
+  setMarqueeOp: (marqueeOp) => set({ marqueeOp }),
+  lastSelection: null,
+  eyedropper: null,
+  setEyedropper: (eyedropper) => set({ eyedropper }),
   fill: { ...DEFAULT_FILL },
   setFill: (patch) => set((state) => ({ fill: { ...state.fill, ...patch } })),
   maskView: null,

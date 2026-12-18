@@ -263,6 +263,17 @@ describe("store reconciliation", () => {
     expect(useApp.getState().doc!.layers[1].transform).toEqual(T0);
   });
 
+  it("selects a layer the engine made even when its reply arrives behind a newer edit", () => {
+    useApp.getState().select("a");
+    useApp.getState().sendCmd({ op: "add_paint", above: "a", id: "p1" } as any);
+    useApp.getState().sendCmd({ op: "paint", layer: "p1" } as any); // the stroke follows at once
+    const made = doc(cppn("a"), { ...cppn("p1"), kind: "paint" } as any, cppn("b"));
+    useApp.getState().receive({ ...stateMsg(made), ack: 1, created: "p1" } as any); // stale: seq 2 is out
+    expect(useApp.getState().selectedIds).toEqual(["a"]);
+    useApp.getState().receive({ ...stateMsg(made), ack: 2 } as any);
+    expect(useApp.getState().selectedIds).toEqual(["p1"]);
+  });
+
   it("jumps to the layer that trains: selects it alone and opens its Train tab", () => {
     useApp.getState().select("b");
     useApp.getState().setPanelTab("network");

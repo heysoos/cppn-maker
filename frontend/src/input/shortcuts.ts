@@ -2,6 +2,8 @@
 import { copySelected, deleteSelected, duplicateSelected, newProject, nudgeSelected, openProject, pasteLayers, redo, saveProject, saveProjectAs, undo, useUi } from "../actions";
 import { brushTarget } from "../layers/kinds";
 import { brushKey, type Brush } from "../state/brush";
+import { invertSelection, moveSelection } from "../state/selection";
+import { canvasRect } from "../render/scheduler";
 import { newGestureId, paints, selectedLayer, useApp, type AppState, type Tool } from "../state/store";
 import { describe, isTextEntry, keepsArrowKeys } from "./keys";
 
@@ -43,11 +45,17 @@ export function onShortcut(event: KeyboardEvent): void {
   else if (mod && key === "o") void openProject();
   else if (mod && key === "n") void newProject();
   else if (mod && key === "e") ui.open("export");
+  else if (mod && event.shiftKey && key === "d" && state.lastSelection) state.setSelection(state.lastSelection);
   else if (mod && key === "d" && state.selection) state.setSelection(null);
+  else if (mod && key === "a") {
+    const r = canvasRect(state.doc);
+    state.setSelection({ shape: "rect", box: [r.x0, r.y0, r.x1, r.y1] });
+  } else if (mod && event.shiftKey && key === "i" && state.selection) state.setSelection(invertSelection(state.selection));
   else if (mod && key === "d") duplicateSelected();
   else if (mod && key === "t") state.setTransforming(!state.transforming);
   else if (!mod && state.transforming && key === "Escape") state.cancelTransform();
   else if (!mod && state.transforming && key === "Enter") state.setTransforming(false);
+  else if (!mod && key === "Escape" && state.eyedropper) state.setEyedropper(null);
   else if (!mod && key === "Escape" && state.selection) state.setSelection(null);
   else if (!mod && key === "Escape" && state.solo.length) state.setSolo([]);
   else if (mod && key === "c") copySelected();
@@ -58,7 +66,11 @@ export function onShortcut(event: KeyboardEvent): void {
   else if (!mod && TOOLS[key]) state.setTool(TOOLS[key]);
   else if (!mod && state.tool === "fill" && key === "x") state.setBrush(onMask(state) ? { erase: !state.brush.erase } : { colour: state.brush.background, background: state.brush.colour });
   else if (!mod && paints(state.tool) && (change = brushKey(state.brush, key, event.shiftKey, onMask(state), state.tool))) state.setBrush(change);
-  else if (!mod && ARROWS[key] && !(focused && keepsArrowKeys(focused))) {
+  else if (!mod && ARROWS[key] && state.tool === "marquee") {
+    // with the marquee, the arrows move the selection, never the layer
+    const step = (event.shiftKey ? 10 : 1) / state.viewport.zoom;
+    if (state.selection) state.setSelection(moveSelection(state.selection, ARROWS[key][0] * step, ARROWS[key][1] * step));
+  } else if (!mod && ARROWS[key] && !(focused && keepsArrowKeys(focused))) {
     const now = Date.now();
     if (now - nudge.at > NUDGE_GROUP_MS) nudge.gesture = newGestureId();
     nudge.at = now;

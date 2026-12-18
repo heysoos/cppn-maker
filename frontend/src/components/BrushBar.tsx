@@ -7,7 +7,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { Layer } from "../protocol";
 import { rasterize } from "../actions";
 import { brushTarget } from "../layers/kinds";
-import { DEFAULT_BRUSH, pickTip, SIZE_RANGE, type Brush } from "../state/brush";
+import { DEFAULT_BRUSH, forMask, MASK_TIPS, pickTip, SIZE_RANGE, type Brush } from "../state/brush";
 import { paints, selectedLayer, useApp } from "../state/store";
 import { clickKeys, helpAttrs } from "../kit/help";
 import { useFold } from "../kit/fold";
@@ -23,7 +23,6 @@ const TIP_HELP: Record<TipName, string> = {
   chalk: "A grainy tip, like chalk on rough paper.",
   spatter: "Scattered droplets.",
 };
-const MASK_TIPS: TipName[] = ["hard", "soft", "airbrush", "chalk"];
 
 /** Read a theme colour as numbers, to draw the tips' pictures with. */
 function themeInk(name: string): [number, number, number] {
@@ -155,6 +154,15 @@ export function LockedBar({ layer, pick }: { layer: Layer; pick: ReactNode }) {
   );
 }
 
+/** On a live layer the brush and fill still work: their pixels go on a new layer above it. */
+export function AboveTag({ layer }: { layer: Layer }) {
+  return (
+    <span className="brush-what" {...helpAttrs("New layer above", `${layer.name} is live, so the first stroke or fill goes on a new paint layer above it, which stays selected.`)}>
+      → new layer
+    </span>
+  );
+}
+
 export function BrushBar() {
   const tool = useApp((s) => s.tool);
   const brush = useApp((s) => s.brush);
@@ -165,6 +173,13 @@ export function BrushBar() {
   const overlay = useApp((s) => s.maskOverlay);
   const setOverlay = useApp((s) => s.setMaskOverlay);
   const [more, toggleMore] = useFold("Brush tip", true);
+  const heightPx = useApp((s) => s.doc?.canvas.height_px ?? 1000);
+  // a mask offers only the mask tips: one left over from painting pixels gives way to the hard round
+  const onMaskNow = !!layer && paints(tool) && brushTarget(layer, brush.on) === "mask";
+  useEffect(() => {
+    const patch = onMaskNow ? forMask(brush) : null;
+    if (patch) setBrush(patch);
+  }, [onMaskNow, brush.tipName]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!paints(tool)) return null;
   if (!layer) {
     return (
@@ -174,10 +189,10 @@ export function BrushBar() {
     );
   }
   const target = brushTarget(layer, brush.on);
-  const on = target === "layer" ? "layer" : "mask";
+  const on = target === "mask" ? "mask" : "layer";
   const pick = <PixelsOrMask brush={brush} setBrush={setBrush} />;
-  if (target === "locked") return <LockedBar layer={layer} pick={pick} />;
-  const size = <Slider label="Size" value={brush.size} min={SIZE_RANGE[0]} max={SIZE_RANGE[1]} log displayScale={50} digits={1} suffix="%" resetTo={DEFAULT_BRUSH.size} help="The brush's width, as a share of the canvas height." onChange={(v) => setBrush({ size: v })} />;
+  if (target === "locked" && tool === "eraser") return <LockedBar layer={layer} pick={pick} />;
+  const size = <Slider label="Size" value={brush.size} min={SIZE_RANGE[0]} max={SIZE_RANGE[1]} log displayScale={heightPx / 2} digits={0} suffix=" px" resetTo={DEFAULT_BRUSH.size} help="The brush's width in canvas pixels; it keeps its share of the canvas if the canvas is resized." onChange={(v) => setBrush({ size: v })} />;
   const hardness = <Slider label="Hardness" value={brush.hardness} min={0} max={1} displayScale={100} digits={0} suffix="%" resetTo={TIP_PRESETS[brush.tipName].tip.hardness} help="How much of the tip is solid before it fades to its edge." onChange={(v) => setBrush({ hardness: v })} />;
   const opacity = <Slider label="Opacity" value={brush.opacity} min={0.01} max={1} displayScale={100} digits={0} suffix="%" resetTo={1} help="The most a stroke covers, however often it goes over a place." onChange={(v) => setBrush({ opacity: v })} />;
 
@@ -229,6 +244,7 @@ export function BrushBar() {
   return (
     <div className="brush-bar">
       {pick}
+      {target === "locked" && <AboveTag layer={layer} />}
       <TipTiles names={TIP_NAMES} brush={brush} setBrush={setBrush} />
       {tool === "brush" ? <Colours brush={brush} setBrush={setBrush} /> : <span className="brush-what">Eraser</span>}
       {size}

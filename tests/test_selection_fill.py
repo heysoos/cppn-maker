@@ -34,6 +34,21 @@ def test_a_rectangle_covers_its_pixels_and_an_ellipse_less():
     assert oval[10, 10] == 1.0 and oval[0, 0] == 0.0 and 0.6 < oval.mean() < 0.9
 
 
+def test_shapes_add_subtract_and_invert():
+    # the left half, plus the top right quarter, less a band through the middle
+    sel = parse_selection({**LEFT, "more": [
+        {"shape": "rect", "box": [0.0, -1.0, 1.0, 0.0], "op": "add"},
+        {"shape": "rect", "box": [-1.0, -0.2, 1.0, 0.2], "op": "subtract"},
+    ]})
+    cov = coverage(sel, 20, 20, 1.0, ())
+    assert cov[2, 2] == 1.0 and cov[2, 17] == 1.0 and cov[17, 17] == 0.0 and cov[10, 2] == 0.0
+    inv = coverage(parse_selection({**LEFT, "invert": True}), 20, 20, 1.0, ())
+    assert inv[:, :10].max() == 0.0 and inv[:, 10:].min() == 1.0
+    for bad in [{**LEFT, "more": [{"shape": "rect", "box": [0, 0, 1, 1], "op": "melt"}]}, {**LEFT, "more": "x"}]:
+        with pytest.raises(ValueError):
+            parse_selection(bad)
+
+
 def test_bad_selections_are_refused(session):
     layer = _paint_layer(session)
     for bad in [{"shape": "star", "box": [0, 0, 1, 1]}, {"shape": "rect", "box": [0, 0, 1]}, {"shape": "rect", "box": [0, 0, "x", 1]}]:

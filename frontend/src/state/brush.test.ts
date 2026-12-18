@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { TIP_PRESETS } from "../render/tips";
-import { DEFAULT_BRUSH, brushKey, pickTip, strokeCommand, tipOf, type Brush } from "./brush";
+import { DEFAULT_BRUSH, brushKey, forMask, pickTip, strokeCommand, tipOf, type Brush } from "./brush";
 import { useApp } from "./store";
 
 const brush: Brush = { ...DEFAULT_BRUSH, size: 0.3, opacity: 0.8, colour: "#ff0000", background: "#0000ff" };
@@ -12,6 +12,11 @@ describe("the brush's settings", () => {
     expect(next.flow).toBe(TIP_PRESETS.airbrush.flow);
     expect(next.tipName).toBe("airbrush");
     expect([next.size, next.opacity, next.colour, next.background]).toEqual([0.3, 0.8, "#ff0000", "#0000ff"]);
+  });
+
+  it("a mask takes only the mask tips: a pixel-only tip turns into the hard round", () => {
+    expect(forMask({ ...brush, ...pickTip("spatter") })).toEqual(pickTip("hard"));
+    expect(forMask({ ...brush, ...pickTip("chalk") })).toBeNull();
   });
 
   it("sizes with [ and ], hardness with Shift, opacity with the digits", () => {

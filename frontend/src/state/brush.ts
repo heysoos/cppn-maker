@@ -40,6 +40,14 @@ export function pickTip(name: TipName): Partial<Brush> {
   return { ...TIP_PRESETS[name].tip, flow: TIP_PRESETS[name].flow, tipName: name };
 }
 
+/** The tips a mask offers: a mask is soft-edged coverage, not texture. */
+export const MASK_TIPS: TipName[] = ["hard", "soft", "airbrush", "chalk"];
+
+/** What a brush needs to paint a mask: a mask tip in place of a pixel-only one, or null if it has one. */
+export function forMask(brush: Brush): Partial<Brush> | null {
+  return MASK_TIPS.includes(brush.tipName) ? null : pickTip("hard");
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /**
