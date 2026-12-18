@@ -129,8 +129,44 @@ function InputRow({ layer, index, aspect, onCommit, onRemove, onFocus }: { layer
 
 const DEFAULT_INPUTS = ["x", "y", "r"] as const;
 
-/** `children`: the image inputs' rows, listed after the formulas. */
-export function InputsEditor({ layer, setNet, mayRestart, onAddImage, children }: { layer: CPPNLayer; setNet: (props: { inputs?: string[]; normalize_inputs?: boolean }, gesture?: string) => void; mayRestart: () => Promise<boolean>; onAddImage: () => void; children?: ReactNode }) {
+/** The names and functions a formula can use, by kind; a click inserts one where you are typing. */
+export function ExprPalette({ onInsert }: { onInsert: (snippet: string) => void }) {
+  const chip = (name: string | undefined, group: keyof typeof GROUP_COLORS) => {
+    if (!name) return <span />;
+    const op = OPS.find((o) => o.name === name);
+    const help = op ? `${op.sig}: ${op.desc}` : VAR_HINTS.find(([v]) => v === name)?.[1];
+    return (
+      <button type="button" className="expr-chip" style={{ borderColor: GROUP_COLORS[group] }} {...helpAttrs(name, help)} onMouseDown={(e) => e.preventDefault()} onClick={() => onInsert(op ? `${name}()` : name)}>
+        {name}
+      </button>
+    );
+  };
+  return (
+    <div className="expr-palette" {...helpAttrs("Formulas", "Inserts a name or function where you are typing. Also + - * / ^, numbers, pi and e.")}>
+      <span className="expr-head">
+        <i style={{ background: GROUP_COLORS.spatial }} /> in
+      </span>
+      <span className="expr-head expr-wide">
+        <i style={{ background: GROUP_COLORS.smooth }} /> smooth
+      </span>
+      <span className="expr-head">
+        <i style={{ background: GROUP_COLORS.discrete }} /> discrete
+      </span>
+      {paletteRows(VAR_HINTS.map(([name]) => name)).map((row, i) => (
+        <Fragment key={i}>
+          {chip(row.input, "spatial")}
+          {chip(row.smooth?.[0], "smooth")}
+          {chip(row.smooth?.[1], "smooth")}
+          {chip(row.discrete, "discrete")}
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** `children`: the image inputs' rows, listed after the formulas. `full`: with the functions to insert and
+ * what Randomise picks from (the equation editor window); the Inputs section leaves them out. */
+export function InputsEditor({ layer, setNet, mayRestart, onAddImage, children, full = true }: { layer: CPPNLayer; setNet: (props: { inputs?: string[]; normalize_inputs?: boolean }, gesture?: string) => void; mayRestart: () => Promise<boolean>; onAddImage: () => void; children?: ReactNode; full?: boolean }) {
   const canvas = useApp((s) => s.doc!.canvas);
   const locks = useApp((s) => s.locks);
   const aspect = canvas.width_px / canvas.height_px;
@@ -164,16 +200,6 @@ export function InputsEditor({ layer, setNet, mayRestart, onAddImage, children }
     if (inputs.length === DEFAULT_INPUTS.length || (await mayRestart())) setNet({ inputs: [...DEFAULT_INPUTS], normalize_inputs: false });
   };
 
-  const chip = (name: string | undefined, group: keyof typeof GROUP_COLORS) => {
-    if (!name) return <span />;
-    const op = OPS.find((o) => o.name === name);
-    const help = op ? `${op.sig}: ${op.desc}` : VAR_HINTS.find(([v]) => v === name)?.[1];
-    return (
-      <button type="button" className="expr-chip" style={{ borderColor: GROUP_COLORS[group] }} {...helpAttrs(name, help)} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(op ? `${name}()` : name)}>
-        {name}
-      </button>
-    );
-  };
   return (
     <div className="inputs-editor">
       <div className="row inputs-head">
@@ -222,25 +248,13 @@ export function InputsEditor({ layer, setNet, mayRestart, onAddImage, children }
           <i className="input-dot" data-kind="image" /> + Image
         </Button>
       </div>
-      <div className="expr-palette" {...helpAttrs("Formulas", "Inserts a name or function where you are typing. Also + - * / ^, numbers, pi and e.")}>
-        <span className="expr-head">
-          <i style={{ background: GROUP_COLORS.spatial }} /> in
-        </span>
-        <span className="expr-head expr-wide">
-          <i style={{ background: GROUP_COLORS.smooth }} /> smooth
-        </span>
-        <span className="expr-head">
-          <i style={{ background: GROUP_COLORS.discrete }} /> discrete
-        </span>
-        {paletteRows(VAR_HINTS.map(([name]) => name)).map((row, i) => (
-          <Fragment key={i}>
-            {chip(row.input, "spatial")}
-            {chip(row.smooth?.[0], "smooth")}
-            {chip(row.smooth?.[1], "smooth")}
-            {chip(row.discrete, "discrete")}
-          </Fragment>
-        ))}
-      </div>
+      {full && (
+        <>
+          <div className="kit-label sub">Functions</div>
+          <ExprPalette onInsert={insert} />
+        </>
+      )}
+      {full && (
       <details className="fold">
         <summary>Randomise picks from</summary>
         <Slider label="Complexity" value={gen.complexity} min={0} max={1} resetTo={0.5} onChange={(complexity) => updateGen({ ...gen, complexity })} />
@@ -262,6 +276,7 @@ export function InputsEditor({ layer, setNet, mayRestart, onAddImage, children }
           help="Smooth leaves out the hard-edged functions (mod, sign, floor, step); Everything uses them as often as the rest."
         />
       </details>
+      )}
     </div>
   );
 }

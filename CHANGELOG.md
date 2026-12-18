@@ -1,5 +1,20 @@
 # Changes
 
+## 0.2.1
+
+Projects from 0.2 open and look the same. Tidier panels; nothing added or taken away.
+
+- **Section rail** in Network and Train: one section at a time, picked from icons at the left, so
+  Output and Weights are one click away instead of at the bottom. The diagram, and Start with the
+  loss chart, stay on top.
+- Network sections are now Presets, Inputs, Output, Architecture and Weights. Fourier features and
+  the latent moved into Inputs.
+- **Equation editor**: the Editor button opens the inputs in a larger window with the helper
+  functions, Randomise picks from, Fourier features and the latent.
+- Thinner sliders with a knob; related sliders sit in pairs (input and latent scale, patch sizes,
+  noise, Fourier count and scale, sine ω).
+- Sub-labels are small capitals with a hairline, so sections read more clearly.
+
 ## 0.2.0
 
 Projects from 0.1 open and look the same.

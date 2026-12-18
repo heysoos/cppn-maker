@@ -33,6 +33,7 @@ export function useFold(title: string, startFolded = false): [boolean, () => voi
   const now = useSyncExternalStore(
     (fn) => (listeners.add(fn), () => listeners.delete(fn)),
     () => folds,
+    () => folds,
   );
   const open = isOpen(now, title, startFolded);
   const toggle = () => setFold(title, !open);

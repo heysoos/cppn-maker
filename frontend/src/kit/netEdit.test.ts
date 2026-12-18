@@ -28,8 +28,9 @@ describe("clicking a pill", () => {
   it("opens the section that edits it", () => {
     expect(sectionFor("input:2")).toBe("Inputs");
     expect(sectionFor("image:0")).toBe("Inputs");
-    expect(sectionFor("z")).toBe("Latent");
-    expect(sectionFor("layer:1")).toBe("Layers");
+    expect(sectionFor("z")).toBe("Inputs");
+    expect(sectionFor("layer:1")).toBe("Architecture");
+    expect(sectionFor("act:0")).toBe("Architecture");
     expect(sectionFor("out")).toBe("Output");
   });
 });

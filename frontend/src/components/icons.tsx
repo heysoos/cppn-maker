@@ -237,3 +237,81 @@ export const StepIcon = ({ back }: { back?: boolean }) => (
     <path d={back ? "M10 3.500 5.500 8 10 12.500" : "M6 3.500 10.500 8 6 12.500"} />
   </Icon>
 );
+
+// The section rail's pictures: 24-unit line drawings, sized by the rail.
+function RailIcon({ children }: { children: ReactNode }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+/** Axes with a circle on them: the coordinates the network reads. */
+export const RailInputsIcon = () => (
+  <RailIcon>
+    <path d="M12 3.5v17M3.5 12h17" opacity=".45" />
+    <circle cx="12" cy="12" r="5.5" />
+    <circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
+  </RailIcon>
+);
+/** A small node graph: the layers and their links. */
+export const RailArchIcon = () => (
+  <RailIcon>
+    <path opacity=".4" d="M5 8 12 5M5 8 12 12M5 8 12 19M5 16 12 5M5 16 12 12M5 16 12 19M12 5 19 8M12 12 19 8M12 19 19 8M12 5 19 16M12 12 19 16M12 19 19 16" />
+    <g fill="currentColor" stroke="none">
+      {[[5, 8], [5, 16], [12, 5], [12, 12], [12, 19], [19, 8], [19, 16]].map(([x, y]) => (
+        <circle key={`${x},${y}`} cx={x} cy={y} r="1.9" />
+      ))}
+    </g>
+  </RailIcon>
+);
+/** A bell curve over bars: the spread of the starting weights. */
+export const RailWeightsIcon = () => (
+  <RailIcon>
+    <g fill="currentColor" stroke="none" opacity=".35">
+      {[2, 5, 10, 14, 10, 5, 2].map((h, i) => (
+        <rect key={i} x={3.2 + i * 2.6} y={20 - h} width="2" height={h} rx=".6" />
+      ))}
+    </g>
+    <path d="M2.5 19.5C7 19.5 8.5 5 12 5s5 14.5 9.5 14.5" />
+  </RailIcon>
+);
+export const RailGoalsIcon = () => (
+  <RailIcon>
+    <circle cx="12" cy="12" r="8" />
+    <circle cx="12" cy="12" r="4.2" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+  </RailIcon>
+);
+/** A dial: how fast it learns. */
+export const RailLearningIcon = () => (
+  <RailIcon>
+    <path d="M4 17a8 8 0 0 1 16 0" />
+    <path d="M6.3 11.5 7.4 12.3M12 9v1.4M17.7 11.5 16.6 12.3" opacity=".5" />
+    <path d="M12 17 15.5 11.5" />
+    <circle cx="12" cy="17" r="1.4" fill="currentColor" stroke="none" />
+  </RailIcon>
+);
+/** A sunrise: the warmup. */
+export const RailWarmupIcon = () => (
+  <RailIcon>
+    <path d="M3 18h18" />
+    <path d="M7 18a5 5 0 0 1 10 0" />
+    <path d="M12 6.5v2.2M5.6 9.6l1.5 1.5M18.4 9.6l-1.5 1.5M3.5 14.5h1.8M18.7 14.5h1.8" opacity=".55" />
+  </RailIcon>
+);
+/** A grid of samples with one patch. */
+export const RailSamplingIcon = () => (
+  <RailIcon>
+    <g fill="currentColor" stroke="none" opacity=".45">
+      {[5, 12, 19].flatMap((y) => [5, 12, 19].map((x) => <circle key={`${x},${y}`} cx={x} cy={y} r="1.3" />))}
+    </g>
+    <rect x="8.5" y="8.5" width="7" height="7" rx="1.5" />
+  </RailIcon>
+);
+/** Opens something in a bigger window. */
+export const ExpandIcon = () => (
+  <Icon>
+    <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />
+  </Icon>
+);

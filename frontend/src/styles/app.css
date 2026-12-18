@@ -328,63 +328,83 @@ kbd {
   min-height: var(--row);
 }
 
-/* A value as a one-line meter: the fill behind the row shows where it sits in its range. */
+/* A value as a thin slider: the name and value on one line, a track under them filled to the value,
+   and a knob at the value. */
 .meter-row {
   --f: 0;
-  --meter: color-mix(in srgb, var(--c-accent) 10%, transparent);
-  --edge: color-mix(in srgb, var(--c-accent) 50%, transparent);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--s-2);
-  min-height: var(--row);
-  padding: 0 var(--s-2);
+  min-height: 30px;
+  padding: 3px var(--s-2) 6px;
   border-radius: var(--r-1);
   color: var(--c-ink-dim);
   cursor: ew-resize;
   touch-action: none;
   outline-offset: -1px;
   position: relative;
-  /* the fill and its edge; under them a track along the bottom, so a meter at zero still reads as one */
   background:
-    linear-gradient(90deg, transparent calc(var(--f) * 100% - 1px), var(--edge) calc(var(--f) * 100% - 1px), var(--edge) calc(var(--f) * 100%), transparent calc(var(--f) * 100%)),
-    linear-gradient(90deg, var(--meter) calc(var(--f) * 100%), transparent 0),
-    linear-gradient(var(--c-line), var(--c-line)) bottom / 100% 1px no-repeat;
+    linear-gradient(var(--c-accent), var(--c-accent)) left calc(100% - 3px) / calc(var(--f) * 100%) 2px no-repeat,
+    linear-gradient(var(--c-line), var(--c-line)) left calc(100% - 3px) / 100% 2px no-repeat;
+}
+
+/* the knob */
+.meter-row::before {
+  content: "";
+  position: absolute;
+  left: clamp(0px, calc(var(--f) * 100% - 5px), calc(100% - 10px));
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c-bench);
+  box-shadow: 0 0 0 1.5px var(--c-accent);
+  pointer-events: none;
+}
+
+.meter-row:hover::before,
+.meter-row[data-dragging]::before {
+  background: var(--c-accent);
 }
 
 /* a tick on the track where right-click puts the value back */
 .meter-row[data-default]::after {
   content: "";
   position: absolute;
-  left: clamp(0px, calc(var(--d) * 100% - 1px), calc(100% - 2px));
-  bottom: 0;
-  width: 2px;
-  height: 5px;
-  background: var(--c-ink-faint);
+  left: clamp(0px, calc(var(--d) * 100%), calc(100% - 1px));
+  bottom: 1px;
+  width: 1px;
+  height: 6px;
+  background: var(--c-ink-dim);
   pointer-events: none;
 }
 
-/* a picture of the values along the bottom of the row (hue, saturation) */
+/* a picture of the values along the track (hue, saturation): it is the track, with no fill */
 
 .meter-strip {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
-  height: 3px;
-  border-radius: 0 0 var(--r-1) var(--r-1);
+  bottom: 3px;
+  height: 2px;
   pointer-events: none;
 }
 
-.meter-row:hover {
-  --meter: color-mix(in srgb, var(--c-accent) 16%, transparent);
+.meter-row:has(.meter-strip) {
+  background: none;
+}
+
+.meter-row:hover,
+.meter-row[data-dragging] {
   color: var(--c-ink);
 }
 
-.meter-row[data-dragging] {
-  --meter: color-mix(in srgb, var(--c-accent) 24%, transparent);
-  --edge: var(--c-accent);
-  color: var(--c-ink);
+/* two sliders side by side (Pair); one above the other when the panel is narrow */
+.meter-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0 10px;
 }
 
 .meter-name {
@@ -2356,4 +2376,189 @@ input[type="range"]::-moz-range-thumb {
 }
 [data-handle] :is(button, label, [role="tab"]) {
   cursor: pointer;
+}
+
+/* The section rail (Network and Train): picture buttons down the left, one section shown at a time. */
+/* The rail stays put: the section beside it scrolls, not the whole tab. */
+.tab-body:has(.rail-tab) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.rail-tab {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  height: 100%;
+}
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 10px 0;
+  background: var(--c-well);
+  border-right: 1px solid var(--c-line-soft);
+}
+
+.rail-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0 5px;
+  border: 0;
+  background: none;
+  color: var(--c-ink-faint);
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.rail-pic {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--c-bench);
+  box-shadow: inset 0 0 0 1px var(--c-line-soft);
+  overflow: hidden;
+  transition: background 0.12s, box-shadow 0.12s;
+}
+
+.rail-pic svg {
+  width: 20px;
+  height: 20px;
+}
+
+.rail-pic canvas,
+.rail-pic img {
+  width: 26px;
+  height: 22px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.rail-swatch {
+  display: block;
+  width: 24px;
+  height: 18px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, var(--c-chan-r), var(--c-chan-g) 50%, var(--c-chan-b));
+}
+
+.rail-item:hover {
+  color: var(--c-ink);
+}
+
+.rail-item:hover .rail-pic {
+  box-shadow: inset 0 0 0 1px var(--c-line);
+}
+
+.rail-item[aria-selected="true"] {
+  color: var(--c-ink);
+}
+
+.rail-item[aria-selected="true"] .rail-pic {
+  background: var(--c-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--c-accent);
+  color: var(--c-accent);
+}
+
+.rail-item[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  width: 2px;
+  height: 26px;
+  border-radius: 0 2px 2px 0;
+  background: var(--c-accent);
+}
+
+.rail-item:focus-visible {
+  outline: none;
+}
+
+.rail-item:focus-visible .rail-pic {
+  box-shadow: inset 0 0 0 1.5px var(--c-accent);
+}
+
+.rail-body {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+
+.rail-body .init-tiles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* a sub-heading inside a rail section (Fourier features, Latent in Inputs) */
+.rail-body .kit-label.sub {
+  margin-top: 12px;
+}
+
+/* The equation editor: Inputs in a bigger window, the formulas left, Fourier and latent right. */
+.eqw-scrim {
+  place-items: start center;
+}
+
+.eqw {
+  margin-top: 64px;
+  width: min(880px, calc(100vw - 100px));
+  max-height: calc(100vh - 120px);
+  display: flex;
+  flex-direction: column;
+  background: var(--c-bench);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}
+
+.eqw-head {
+  background: var(--c-bench-2);
+  border-bottom-color: var(--c-line-soft);
+}
+
+.eqw-what {
+  flex: 1;
+  color: var(--c-ink-faint);
+  font-size: 11px;
+  font-weight: normal;
+}
+
+.eqw-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 20px;
+  padding: 12px 14px;
+  overflow: auto;
+}
+
+.eqw-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.eqw-col > .kit-label.sub:first-child {
+  margin-top: 0;
+}
+
+.eqw .kit-label.sub {
+  margin-top: 12px;
+}
+
+.eqw .input-row {
+  min-height: 48px;
 }

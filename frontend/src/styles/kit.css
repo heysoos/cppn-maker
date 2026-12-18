@@ -72,18 +72,30 @@ svg [data-lit] {
   margin-top: 5px;
 }
 
+/* a small-caps sub-label with a hairline running to the right; a value in a span sits after the line */
 .kit-label {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   color: var(--c-ink-faint);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
+.kit-label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--c-line-soft);
+}
+
 .kit-label span {
+  order: 1;
   text-transform: none;
   letter-spacing: 0;
+  font-weight: normal;
 }
 
 /* ------------------------------------------------------------ chips and tiles */

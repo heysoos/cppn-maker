@@ -387,8 +387,24 @@ export function LockButton({ lockKey, what }: { lockKey: string; what: string })
 
 /** A titled part of a panel. The heading folds it; rarely used sections start folded. */
 /** `help` says what the section is for; it shows in the help bar when the heading is pointed at. */
-export function Section({ title, children, actions, folded = false, help }: { title: string; children: ReactNode; actions?: ReactNode; folded?: boolean; help?: string }) {
+/** `fixed`: the section sits on a rail, which picks it; it has a plain heading and never folds. */
+/** Two sliders that belong together, side by side; one above the other when the panel is narrow. */
+export function Pair({ children }: { children: ReactNode }) {
+  return <div className="meter-pair">{children}</div>;
+}
+
+export function Section({ title, children, actions, folded = false, help, fixed = false }: { title: string; children: ReactNode; actions?: ReactNode; folded?: boolean; help?: string; fixed?: boolean }) {
   const [open, toggle] = useFold(title, folded);
+  if (fixed)
+    return (
+      <section className="section">
+        <header className="section-head">
+          <h3>{title}</h3>
+          {actions}
+        </header>
+        {children}
+      </section>
+    );
   return (
     <section className="section" data-folded={!open || undefined}>
       <header className="section-head">

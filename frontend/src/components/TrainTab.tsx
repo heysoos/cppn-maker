@@ -9,8 +9,9 @@ import { EVENT_KINDS, eventMarks, markHelp, rateSteps, type EventMark } from "..
 import { CHART_FULL, lossAxis, panView, pinnedHeight, shownSteps, wheelZooms, zoomView, type ChartView } from "../kit/chartView";
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
-import { Button, IconButton, NumberField, Section, Segmented, Select, Slider, Toggle } from "./controls";
-import { FadeIcon, FalloffIcon, ImageIcon, LayerIcon, OriginalIcon, TargetIcon, TrashIcon } from "./icons";
+import { Button, IconButton, NumberField, Pair, Section, Segmented, Select, Slider, Toggle } from "./controls";
+import { FadeIcon, FalloffIcon, ImageIcon, LayerIcon, OriginalIcon, RailGoalsIcon, RailLearningIcon, RailSamplingIcon, RailWarmupIcon, TargetIcon, TrashIcon } from "./icons";
+import { Rail } from "./Rail";
 import { useWidth } from "../kit/useWidth";
 import { lrPlan, type LrInput } from "../kit/lr";
 import { coarseSize, trainingGrid } from "../kit/coarse";
@@ -1067,164 +1068,198 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
   const topRef = useRef<HTMLDivElement>(null);
   const scrolled = useScrolled(topRef);
   return (
-    <>
-      <div ref={topRef} className="run-top">
-      <div className="row run-row run-bar">
-        {state === "running" ? (
-          <Button kind="primary" onClick={() => run("pause")}>
-            Pause
-          </Button>
-        ) : state === "paused" ? (
-          <Button kind="primary" onClick={() => run("resume")}>
-            Resume
-          </Button>
-        ) : (
-          <Button
-            kind="primary"
-            disabled={!ready}
-            onClick={() => run("start")}
-            title={!ready ? "Add a goal first" : leftOff ? "Resume: same optimiser state, same point in the LR schedule" : "Train this layer toward its goals"}
-          >
-            {leftOff ? "Continue training" : "Start training"}
-          </Button>
-        )}
-        {state !== "running" && state !== "paused" && leftOff > 0 && (
-          <Button onClick={() => send({ type: "train", action: "reset", layer: layer.id })} title="New optimiser, full learning rate, empty chart. The picture stays, but may shake up.">
-            Start fresh
-          </Button>
-        )}
-        {(state === "running" || state === "paused") && <Button onClick={() => run("stop")}>Stop</Button>}
-        <span className="run-stats">
-          {status ? (
-            <>
-              <b>{status.step}</b> steps{state === "running" && status.stepsPerSec ? `, ${Math.round(status.stepsPerSec)} a second` : ""}
-            </>
-          ) : layer.trained_steps > 0 ? (
-            `Trained for ${layer.trained_steps} steps`
-          ) : (
-            "Not trained yet"
-          )}
-        </span>
-      </div>
-        <div className="run-chart">
-          <LossChart history={history} objectives={spec.objectives} events={events} height={pinnedHeight(scrolled)} />
-        </div>
-      </div>
-      {/* what the chart gave up, kept in the page so its length (and the scroll) stays put */}
-      <div className="run-spacer" style={{ height: CHART_FULL - pinnedHeight(scrolled) }} aria-hidden />
-      <Section title="Run" help="Each run is one undo step. Everything below can be changed while it runs.">
-        {status?.message && <p className="caption run-message">{status.message}</p>}
-        {state === "stopped" && status?.fitsResolution && spec.resolution > status.fitsResolution && (
-          <div className="run-row">
-            <Button
-              kind="primary"
-              onClick={() => {
-                set({ resolution: status.fitsResolution! });
-                run("start");
-              }}
-              title="Lower the training resolution to fit video memory and continue"
-            >
-              Train at {status.fitsResolution}
-            </Button>
+    <Rail
+      tab="train"
+      first="Objectives"
+      pinned={
+        <>
+          <div ref={topRef} className="run-top">
+          <div className="row run-row run-bar">
+            {state === "running" ? (
+              <Button kind="primary" onClick={() => run("pause")}>
+                Pause
+              </Button>
+            ) : state === "paused" ? (
+              <Button kind="primary" onClick={() => run("resume")}>
+                Resume
+              </Button>
+            ) : (
+              <Button
+                kind="primary"
+                disabled={!ready}
+                onClick={() => run("start")}
+                title={!ready ? "Add a goal first" : leftOff ? "Resume: same optimiser state, same point in the LR schedule" : "Train this layer toward its goals"}
+              >
+                {leftOff ? "Continue training" : "Start training"}
+              </Button>
+            )}
+            {state !== "running" && state !== "paused" && leftOff > 0 && (
+              <Button onClick={() => send({ type: "train", action: "reset", layer: layer.id })} title="New optimiser, full learning rate, empty chart. The picture stays, but may shake up.">
+                Start fresh
+              </Button>
+            )}
+            {(state === "running" || state === "paused") && <Button onClick={() => run("stop")}>Stop</Button>}
+            <span className="run-stats">
+              {status ? (
+                <>
+                  <b>{status.step}</b> steps{state === "running" && status.stepsPerSec ? `, ${Math.round(status.stepsPerSec)} a second` : ""}
+                </>
+              ) : layer.trained_steps > 0 ? (
+                `Trained for ${layer.trained_steps} steps`
+              ) : (
+                "Not trained yet"
+              )}
+            </span>
           </div>
-        )}
-        {other && <p className="caption">Another layer is training. Starting here stops that run.</p>}
-        <div className="legend">
-          <span>
-            <span className="series-dot" style={{ background: "var(--c-ink)" }} />
-            Total {fmt(status?.losses.total)}
-          </span>
-          {status && <span>Learning rate {fmt(status.lr)}</span>}
-        </div>
-      </Section>
-
-      <Section title="Objectives" help="What this layer learns. Several goals are added together by their weights.">
-        <GoalTiles objectives={spec.objectives} layerId={layer.id} chosen={chosen} onChoose={setChosenId} onRemove={removeGoal} onAdd={add} disabled={(item) => !!item.needs?.includes("other-layer") && others.length === 0} />
-        {spec.objectives.length === 0 && <p className="caption">No goals yet</p>}
-        {spec.objectives.map(
-          (o, i) =>
-            o.id === chosen && (
-              <GoalSettings
-                key={o.id}
-                objective={o}
-                index={i}
-                value={status?.losses.objectives[o.id]}
-                layerId={layer.id}
-                hasAlpha={layer.net.alpha}
-                onChange={(patch, gesture) => setObjective(o.id, patch, gesture)}
-                onRemove={() => removeGoal(o.id)}
-              />
-            ),
-        )}
-      </Section>
-
-      <Section title="Learning" actions={<RatesMark layer={layer} />}>
-        <LrGroup chart={lrChart}>
-          <Setting spec={TRAIN.lr} value={spec.lr} onChange={(lr, g) => set({ lr }, g)} />
-          {!cosine && <Setting spec={TRAIN.lr_decay} value={spec.lr_decay} onChange={(lr_decay, g) => set({ lr_decay }, g)} />}
-          {!cosine && spec.lr_decay < 1 && <Setting spec={TRAIN.decay_every} value={spec.decay_every} onChange={(decay_every, g) => set({ decay_every: Math.max(1, Math.round(decay_every)) }, g)} />}
-          <div {...helpAttrs("Stop after", "How many steps a run takes. 0 trains until you stop it.")}>
-            <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
+            <div className="run-chart">
+              <LossChart history={history} objectives={spec.objectives} events={events} height={pinnedHeight(scrolled)} />
+            </div>
           </div>
-        </LrGroup>
-        <RatesLink layer={layer} />
-        <Setting spec={TRAIN.optimizer} value={spec.optimizer} onChange={(optimizer) => set({ optimizer: optimizer as TrainSpec["optimizer"] })} />
-        <KeepColourFixed layer={layer} />
-      </Section>
-
-      <Section title="Warmup and gradients" folded>
-        <LrGroup chart={lrChart}>
-          <Setting spec={TRAIN.warmup} value={spec.warmup} onChange={(warmup, g) => set({ warmup: Math.max(0, Math.round(warmup)) }, g)} />
-          <Setting spec={TRAIN.schedule} value={spec.schedule} onChange={(schedule) => set({ schedule: schedule as TrainSpec["schedule"] })} />
-          {spec.schedule === "cosine" && <Setting spec={TRAIN.lr_end} value={spec.lr_end} onChange={(lr_end, g) => set({ lr_end }, g)} />}
-        </LrGroup>
-        <Setting spec={TRAIN.clip_norm} value={spec.clip_norm} onChange={(clip_norm, g) => set({ clip_norm }, g)} />
-        <Setting spec={TRAIN.ema} value={spec.ema ?? 0} onChange={(ema, g) => set({ ema }, g)} />
-        <Setting spec={TRAIN.first_lr} value={spec.first_lr} onChange={(first_lr, g) => set({ first_lr }, g)} />
-        {layer.net.fourier && layer.net.activation !== "sine" && (layer.net.fourier_mode ?? "classic") !== "classic" && (
-          <Setting spec={TRAIN.fourier_anneal} value={spec.fourier_anneal ?? 0} onChange={(v, g) => set({ fourier_anneal: Math.max(0, Math.round(v)) }, g)} />
-        )}
-        <Setting spec={TRAIN.grad_norm} value={spec.grad_norm} onChange={(grad_norm) => set({ grad_norm })} />
-      </Section>
-
-      <Section title="Sampling">
-        <SamplingPicture layer={layer} spec={spec} boxes={patches?.boxes} hot={hotPatch} draw={spec.sampling === "patches" ? draw : undefined} />
-        {spec.sampling === "patches" && (
-          <PatchStrip
-            patches={patches}
-            hot={hotPatch}
-            onHot={setHotPatch}
-            drawing={draw.on}
-            onDraw={setDrawing}
-            onRemove={(i) => set({ drawn_patches: shapes.filter((_, j) => j !== i) })}
-            onClear={() => set({ drawn_patches: [] })}
-          />
-        )}
-        <Setting spec={TRAIN.resolution} value={spec.resolution} onChange={(resolution) => set({ resolution })} />
-        <Setting spec={TRAIN.sampling} value={spec.sampling} onChange={(sampling) => set({ sampling: sampling as TrainSpec["sampling"] })} />
-        {spec.sampling === "patches" && (
-          <>
-            <Setting spec={TRAIN.whole_canvas} value={spec.whole_canvas ?? true} onChange={(whole_canvas) => set({ whole_canvas })} />
-            <Setting spec={TRAIN.patches} value={spec.patches} onChange={(n, g) => set({ patches: Math.round(n) }, g)} />
-            <Setting spec={TRAIN.patch_min} value={spec.patch_min} onChange={(v, g) => set({ patch_min: v, patch_max: Math.max(v, spec.patch_max) }, g)} />
-            <Setting spec={TRAIN.patch_max} value={spec.patch_max} onChange={(v, g) => set({ patch_max: v, patch_min: Math.min(v, spec.patch_min) }, g)} />
-            <Setting spec={TRAIN.patch_size} value={spec.patch_size} onChange={(patch_size) => set({ patch_size })} />
-            <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
-          </>
-        )}
-        {(spec.sampling === "scatter" || spec.sampling === "patches") && needsGrid(layer, effectCatalogue) && <p className="caption">Effects that read neighbours train on the full grid.</p>}
-        {spec.sampling === "scatter" && (
-          <>
-            <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
-            <PointsPerStep layer={layer} spec={spec} onChange={(points, g) => set({ points }, g)} />
-          </>
-        )}
-        <Setting spec={TRAIN.z_noise} value={spec.z_noise} onChange={(z_noise, g) => set({ z_noise }, g)} />
-        <Setting spec={TRAIN.coord_noise} value={spec.coord_noise} onChange={(coord_noise, g) => set({ coord_noise }, g)} />
-        <Setting spec={TRAIN.mask_aware} value={spec.mask_aware} onChange={(mask_aware) => set({ mask_aware })} />
-        <NumberField label="Repaint every" resetTo={DEFAULT_TRAIN.preview_every} value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
-      </Section>
-    </>
+          {/* what the chart gave up, kept in the page so its length (and the scroll) stays put */}
+          <div className="run-spacer" style={{ height: CHART_FULL - pinnedHeight(scrolled) }} aria-hidden />
+          <Section fixed title="Run" help="Each run is one undo step. Everything below can be changed while it runs.">
+            {status?.message && <p className="caption run-message">{status.message}</p>}
+            {state === "stopped" && status?.fitsResolution && spec.resolution > status.fitsResolution && (
+              <div className="run-row">
+                <Button
+                  kind="primary"
+                  onClick={() => {
+                    set({ resolution: status.fitsResolution! });
+                    run("start");
+                  }}
+                  title="Lower the training resolution to fit video memory and continue"
+                >
+                  Train at {status.fitsResolution}
+                </Button>
+              </div>
+            )}
+            {other && <p className="caption">Another layer is training. Starting here stops that run.</p>}
+            <div className="legend">
+              <span>
+                <span className="series-dot" style={{ background: "var(--c-ink)" }} />
+                Total {fmt(status?.losses.total)}
+              </span>
+              {status && <span>Learning rate {fmt(status.lr)}</span>}
+            </div>
+          </Section>
+        </>
+      }
+      items={[
+        {
+          name: "Objectives",
+          label: "Goals",
+          icon: <RailGoalsIcon />,
+          content: (
+            <Section fixed title="Objectives" help="What this layer learns. Several goals are added together by their weights.">
+              <GoalTiles objectives={spec.objectives} layerId={layer.id} chosen={chosen} onChoose={setChosenId} onRemove={removeGoal} onAdd={add} disabled={(item) => !!item.needs?.includes("other-layer") && others.length === 0} />
+              {spec.objectives.length === 0 && <p className="caption">No goals yet</p>}
+              {spec.objectives.map(
+                (o, i) =>
+                  o.id === chosen && (
+                    <GoalSettings
+                      key={o.id}
+                      objective={o}
+                      index={i}
+                      value={status?.losses.objectives[o.id]}
+                      layerId={layer.id}
+                      hasAlpha={layer.net.alpha}
+                      onChange={(patch, gesture) => setObjective(o.id, patch, gesture)}
+                      onRemove={() => removeGoal(o.id)}
+                    />
+                  ),
+              )}
+            </Section>
+          ),
+        },
+        {
+          name: "Learning",
+          icon: <RailLearningIcon />,
+          content: (
+            <Section fixed title="Learning" actions={<RatesMark layer={layer} />}>
+              <LrGroup chart={lrChart}>
+                <Setting spec={TRAIN.lr} value={spec.lr} onChange={(lr, g) => set({ lr }, g)} />
+                {!cosine && <Setting spec={TRAIN.lr_decay} value={spec.lr_decay} onChange={(lr_decay, g) => set({ lr_decay }, g)} />}
+                {!cosine && spec.lr_decay < 1 && <Setting spec={TRAIN.decay_every} value={spec.decay_every} onChange={(decay_every, g) => set({ decay_every: Math.max(1, Math.round(decay_every)) }, g)} />}
+                <div {...helpAttrs("Stop after", "How many steps a run takes. 0 trains until you stop it.")}>
+                  <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
+                </div>
+              </LrGroup>
+              <RatesLink layer={layer} />
+              <Setting spec={TRAIN.optimizer} value={spec.optimizer} onChange={(optimizer) => set({ optimizer: optimizer as TrainSpec["optimizer"] })} />
+              <KeepColourFixed layer={layer} />
+            </Section>
+          ),
+        },
+        {
+          name: "Warmup and gradients",
+          label: "Warmup",
+          icon: <RailWarmupIcon />,
+          content: (
+            <Section fixed title="Warmup and gradients">
+              <LrGroup chart={lrChart}>
+                <Setting spec={TRAIN.warmup} value={spec.warmup} onChange={(warmup, g) => set({ warmup: Math.max(0, Math.round(warmup)) }, g)} />
+                <Setting spec={TRAIN.schedule} value={spec.schedule} onChange={(schedule) => set({ schedule: schedule as TrainSpec["schedule"] })} />
+                {spec.schedule === "cosine" && <Setting spec={TRAIN.lr_end} value={spec.lr_end} onChange={(lr_end, g) => set({ lr_end }, g)} />}
+              </LrGroup>
+              <Setting spec={TRAIN.clip_norm} value={spec.clip_norm} onChange={(clip_norm, g) => set({ clip_norm }, g)} />
+              <Setting spec={TRAIN.ema} value={spec.ema ?? 0} onChange={(ema, g) => set({ ema }, g)} />
+              <Setting spec={TRAIN.first_lr} value={spec.first_lr} onChange={(first_lr, g) => set({ first_lr }, g)} />
+              {layer.net.fourier && layer.net.activation !== "sine" && (layer.net.fourier_mode ?? "classic") !== "classic" && (
+                <Setting spec={TRAIN.fourier_anneal} value={spec.fourier_anneal ?? 0} onChange={(v, g) => set({ fourier_anneal: Math.max(0, Math.round(v)) }, g)} />
+              )}
+              <Setting spec={TRAIN.grad_norm} value={spec.grad_norm} onChange={(grad_norm) => set({ grad_norm })} />
+            </Section>
+          ),
+        },
+        {
+          name: "Sampling",
+          icon: <RailSamplingIcon />,
+          content: (
+            <Section fixed title="Sampling">
+              <SamplingPicture layer={layer} spec={spec} boxes={patches?.boxes} hot={hotPatch} draw={spec.sampling === "patches" ? draw : undefined} />
+              {spec.sampling === "patches" && (
+                <PatchStrip
+                  patches={patches}
+                  hot={hotPatch}
+                  onHot={setHotPatch}
+                  drawing={draw.on}
+                  onDraw={setDrawing}
+                  onRemove={(i) => set({ drawn_patches: shapes.filter((_, j) => j !== i) })}
+                  onClear={() => set({ drawn_patches: [] })}
+                />
+              )}
+              <Setting spec={TRAIN.resolution} value={spec.resolution} onChange={(resolution) => set({ resolution })} />
+              <Setting spec={TRAIN.sampling} value={spec.sampling} onChange={(sampling) => set({ sampling: sampling as TrainSpec["sampling"] })} />
+              {spec.sampling === "patches" && (
+                <>
+                  <Setting spec={TRAIN.whole_canvas} value={spec.whole_canvas ?? true} onChange={(whole_canvas) => set({ whole_canvas })} />
+                  <Setting spec={TRAIN.patches} value={spec.patches} onChange={(n, g) => set({ patches: Math.round(n) }, g)} />
+                  <Pair>
+                    <Setting spec={TRAIN.patch_min} value={spec.patch_min} onChange={(v, g) => set({ patch_min: v, patch_max: Math.max(v, spec.patch_max) }, g)} />
+                    <Setting spec={TRAIN.patch_max} value={spec.patch_max} onChange={(v, g) => set({ patch_max: v, patch_min: Math.min(v, spec.patch_min) }, g)} />
+                  </Pair>
+                  <Setting spec={TRAIN.patch_size} value={spec.patch_size} onChange={(patch_size) => set({ patch_size })} />
+                  <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
+                </>
+              )}
+              {(spec.sampling === "scatter" || spec.sampling === "patches") && needsGrid(layer, effectCatalogue) && <p className="caption">Effects that read neighbours train on the full grid.</p>}
+              {spec.sampling === "scatter" && (
+                <>
+                  <Setting spec={TRAIN.emphasis} value={spec.emphasis} onChange={(emphasis, g) => set({ emphasis }, g)} />
+                  <PointsPerStep layer={layer} spec={spec} onChange={(points, g) => set({ points }, g)} />
+                </>
+              )}
+              <Pair>
+                <Setting spec={TRAIN.z_noise} value={spec.z_noise} onChange={(z_noise, g) => set({ z_noise }, g)} />
+                <Setting spec={TRAIN.coord_noise} value={spec.coord_noise} onChange={(coord_noise, g) => set({ coord_noise }, g)} />
+              </Pair>
+              <Setting spec={TRAIN.mask_aware} value={spec.mask_aware} onChange={(mask_aware) => set({ mask_aware })} />
+              <NumberField label="Repaint every" resetTo={DEFAULT_TRAIN.preview_every} value={spec.preview_every} digits={0} suffix=" steps" onCommit={(v) => set({ preview_every: Math.max(1, Math.round(v)) })} />
+            </Section>
+          ),
+        },
+      ]}
+    />
   );
 }
 

@@ -3,7 +3,7 @@ import type { NetworkSpec } from "../protocol";
 import { NETWORK } from "../settings/network";
 import { MAX_LAYERS, MAX_WIDTH, MIN_WIDTH } from "../randomize";
 
-/** As many layers as the Layers section allows. */
+/** As many layers as the Architecture section allows. */
 export const MOST_LAYERS = MAX_LAYERS * 4;
 
 /** The output choice after this one, in the order the Output section shows them. */
@@ -25,8 +25,8 @@ export function addLayer(widths: number[]): number[] {
 
 /** The Network tab section that edits the diagram part with this link. */
 export function sectionFor(link: string): string {
-  if (link === "z") return "Latent";
+  if (link === "z") return "Inputs";
   if (link === "out") return "Output";
-  if (link.startsWith("layer:") || link.startsWith("act:")) return "Layers";
+  if (link.startsWith("layer:") || link.startsWith("act:")) return "Architecture";
   return "Inputs";
 }
