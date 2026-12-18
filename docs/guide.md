@@ -82,12 +82,13 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 - **Show weights** opens a drawer under the canvas with the whole network: **Weights** (orange above
   zero, blue below), **Δ Change** (how far each has moved) and **∇ Gradients** (how hard training
   pushes each). Drag a neuron to scale its weights (below zero flips them); click it to edit its
-  weights one by one; right-click restores.
-- **Learning rates**: in ∇ Gradients, scroll on a column, a neuron, or one of a picked neuron's
-  links to set its rate relative to the layer's. Alt-click freezes it, right-click resets it. Pink
-  is faster, violet slower, pale blue frozen. The Train tab's Learning section has **Rates by
-  layer** (opens this view), **Reset rates** and an **N custom** marker. Changes apply to a running
-  training at once.
+  weights and bias one by one; right-click restores. Editing weights stops a running training.
+- **Learning rates**: in ∇ Gradients, drag up or down (or scroll) on a column, a neuron, or one of
+  a picked neuron's links to set its rate relative to the layer's. Alt-click freezes it,
+  right-click resets it. Pink is faster, violet slower, grey hatched frozen. The Train tab's
+  Learning section has **Learning rates** (opens this view), **Reset rates** and an **N custom**
+  chip. Freezing the Out column keeps the colour layer fixed. Changes apply to a running training
+  at once.
 - While the drawer is open, training records gradients (a few percent slower).
 
 ## Train
@@ -138,7 +139,8 @@ any time.
   (an amber bar shows where it lands); right-click for Duplicate and Remove.
 - Click a step to see its settings below the chain, with the picture going into it and out of it.
   Drag sliders and the canvas follows at once, even while training. Sizes are a share of the
-  canvas's short side, so an effect looks the same at any zoom or export size. Twirl's centre and
+  canvas's short side (shown as %), so an effect looks the same at any zoom or export size. Angles
+  are in degrees; a centre is a pad (drag it, right-click resets). Twirl's centre and
   Mirror's line are handles on the canvas; they move with the layer.
 - Layers with effects carry an **fx** mark in the Layers list. Click it to turn all of that layer's
   effects off and on; they are kept.

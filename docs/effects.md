@@ -44,7 +44,9 @@ an effect is written in the frontend unless it needs a control of its own. The b
 
 `Param` is `name`, `kind` (`amount`, `choice`, `flag`, `colour`, `point` or `curves`), `label`, `help`,
 `default`, and for amounts `min`, `max`, `unit` and an optional `step` (snaps to multiples from
-`min`; 1 for a whole number, as Mirror's segments). A `choice` lists `choices`.
+`min`; 1 for a whole number, as Mirror's segments). A `choice` lists `choices`. `icon` names the
+UI icon on the setting's row when its kind and name don't pick one. The spec's `preview` holds
+settings for the picker's tile, strong enough to show the effect at thumbnail size.
 
 A `curves` param (Tone curve's) is {channel: {`exposure`, `contrast`, `levels`, `points`}} for
 `all`, `r`, `g`, `b` and `a`, checked by `composite.adjust.check_curves`. Its GLSL gets `p_<name>`, a
@@ -58,7 +60,9 @@ and `p_<name>_all` (2^exposure, contrast), `p_<name>_all_on`, `p_<name>_exposure
 - **Sizes are a share of the canvas's short side** (its width on a portrait canvas, else its height), not pixels, so an effect looks
   the same on the zoomed canvas, a thumbnail, an export and the training grid. Give the param
   `unit="size"`; `resolve()` hands `apply` pixels.
-- **Angles** are `unit="angle"` in radians, and `resolve()` adds the layer's rotation. A range for
+- **Angles** are `unit="angle"`: a direction in radians, and `resolve()` adds the layer's rotation.
+  `unit="turn"` is an amount of turning (Twirl's), in radians, not rotated. The UI shows both in
+  degrees. A range for
   an angle is one full period of the effect (Mirror's is 0 to 2π), because Rasterize and Apply wrap
   a rebased angle round it.
 - **Points** are `unit="point"`: a place in the layer's own space; `apply` gets (col, row).

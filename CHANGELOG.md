@@ -21,7 +21,7 @@ Projects from 0.1 open and look the same.
 - **Weights drawer** under the canvas: every weight, how far each has moved, and its gradients.
   Drag a neuron to scale it, click it to edit weights by hand.
 - **Restore points**: back to the seed, the preset, or where training stopped.
-- **Learning rates per column, neuron or weight**, and freezing, set by scrolling in the drawer.
+- **Learning rates per column, neuron or weight**, and freezing, set by dragging in the drawer.
 
 ### Colour
 
