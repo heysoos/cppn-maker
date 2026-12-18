@@ -349,11 +349,10 @@
   border-left: 1px solid var(--c-line);
 }
 
-.weights-views button i {
-  font-style: normal;
-  font-family: Georgia, serif;
-  font-size: 14px;
-  line-height: 1;
+.weights-views button svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
 }
 
 .weights-views button[data-on] {

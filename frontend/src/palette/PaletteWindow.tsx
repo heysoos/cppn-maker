@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pic, useLayerPicture } from "../effects/EffectsTab";
 import { Button, IconButton, NumberField, Slider } from "../components/controls";
-import { TrashIcon } from "../components/icons";
+import { CloseIcon, HarmonyIcon, ImageIcon, LoopIcon, PlusIcon, RampIcon, TrashIcon, WaveIcon } from "../components/icons";
 import { Choice } from "../kit/Choice";
 import { helpAttrs } from "../kit/help";
 import { useMovable } from "../kit/move";
@@ -36,6 +36,7 @@ import { imageSources, wheelHue } from "./window";
 type Props = Partial<Pick<NetworkSpec, "gradient" | "gradient_loop" | "gradient_space">>;
 type Tab = "Presets" | "Harmony" | "Cosine" | "From image";
 const TABS: Tab[] = ["Presets", "Harmony", "Cosine", "From image"];
+const TAB_ICONS: Record<Tab, () => JSX.Element> = { Presets: RampIcon, Harmony: HarmonyIcon, Cosine: WaveIcon, "From image": ImageIcon };
 
 export const paletteOf = (net: NetworkSpec): Palette => ({ stops: net.gradient, loop: net.gradient_loop, space: net.gradient_space });
 
@@ -167,14 +168,18 @@ export function PaletteWindow({ layer, onClose }: { layer: CPPNLayer; onClose: (
         <div className="pw-head" {...win.handle}>
           Palette
           <div className="pw-tabs" role="tablist">
-            {TABS.map((t) => (
-              <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>
-                {t}
-              </button>
-            ))}
+            {TABS.map((t) => {
+              const TabIcon = TAB_ICONS[t];
+              return (
+                <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>
+                  <TabIcon />
+                  {t}
+                </button>
+              );
+            })}
           </div>
           <button type="button" className="pw-x" aria-label="Close" onClick={cancel} {...helpAttrs("Close", "Puts the palette back as it was.", "Esc closes")}>
-            ×
+            <CloseIcon />
           </button>
         </div>
         <div className="pw-body">
@@ -222,7 +227,10 @@ function Stops({ stops, onChange }: { stops: GradientStop[]; onChange: (s: Gradi
           </IconButton>
         </div>
       ))}
-      <Button onClick={() => onChange([...stops, [1, stops[stops.length - 1][1]]])}>Add a colour</Button>
+      <Button onClick={() => onChange([...stops, [1, stops[stops.length - 1][1]]])}>
+        <PlusIcon />
+        Add a colour
+      </Button>
     </div>
   );
 }
@@ -242,7 +250,11 @@ function PresetGrid({ list, pal, onChange }: { list: Preset[]; pal: Palette; onC
           <i style={{ background: paletteCss({ ...pal, stops: p.stops, loop: p.loop }, 24) }} />
           <span>
             {p.name}
-            <em>{p.loop ? "↻" : ""}</em>
+            {p.loop && (
+              <em>
+                <LoopIcon />
+              </em>
+            )}
           </span>
         </button>
       ))}
