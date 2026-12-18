@@ -118,6 +118,11 @@
 }
 
 /* Section header: the status chip and the restore icons. */
+.section-head:has(.weights-chip) .section-fold {
+  flex: 0 0 auto;
+  margin-right: 8px;
+}
+
 .section-gap {
   flex: 1;
 }

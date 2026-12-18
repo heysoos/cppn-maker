@@ -86,4 +86,39 @@ export function refLabel(name: string | undefined): string {
   return name ? `since the ${name as RestorePoint} weights` : "";
 }
 
+/** Label heights moved apart to at least `gap`, each crowd centred where its labels wanted to be,
+ * all within [lo, hi]; returned in the order given. */
+export function spreadLabels(ys: number[], gap: number, lo: number, hi: number): number[] {
+  const order = ys.map((_, i) => i).sort((a, b) => ys[a] - ys[b]);
+  type Crowd = { ids: number[]; want: number; top: number };
+  const crowds: Crowd[] = [];
+  const place = (c: Crowd) => {
+    const span = (c.ids.length - 1) * gap;
+    c.top = Math.min(Math.max(c.want - span / 2, lo), Math.max(lo, hi - span));
+  };
+  for (const i of order) {
+    let c: Crowd = { ids: [i], want: ys[i], top: 0 };
+    place(c);
+    while (crowds.length) {
+      const prev = crowds[crowds.length - 1];
+      if (prev.top + prev.ids.length * gap <= c.top + 1e-9) break;
+      crowds.pop();
+      const ids = prev.ids.concat(c.ids);
+      c = { ids, want: ids.reduce((s, k) => s + ys[k], 0) / ids.length, top: 0 };
+      place(c);
+    }
+    crowds.push(c);
+  }
+  const out = ys.slice();
+  for (const c of crowds) c.ids.forEach((id, k) => (out[id] = c.top + k * gap));
+  return out;
+}
+
+/** How much to fade links so their ink (the sum of alpha × width × length) covers about `cover` of
+ * the area they are drawn in: 1 when they are sparse, never below `floor`. */
+export function inkScale(ink: number, area: number, cover = 0.4, floor = 0.06): number {
+  if (ink <= 0) return 1;
+  return Math.max(floor, Math.min(1, (cover * area) / ink));
+}
+
 export type { WeightsView };

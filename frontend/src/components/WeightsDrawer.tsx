@@ -11,7 +11,7 @@ import { newGestureId, selectedLayer, useApp } from "../state/store";
 import { columnSizes, neuronLabel, type WeightLayer, type WeightsView } from "../weights/view";
 import { allWeights, useWeights } from "../weights/useWeights";
 import { rulerMax } from "../weights/draws";
-import { bandNames, bandsOfColumn, decodeGrads, difference, gainAt, linkShare, neuronShare, percentile, refLabel, smoothShares, stack, type Grads } from "../weights/live";
+import { bandNames, bandsOfColumn, decodeGrads, difference, gainAt, inkScale, linkShare, neuronShare, percentile, refLabel, smoothShares, spreadLabels, stack, type Grads } from "../weights/live";
 import { Button } from "./controls";
 import { CloseIcon, WeightsIcon } from "./icons";
 import { WeightsHistogram } from "./WeightsHistogram";
@@ -46,15 +46,15 @@ function withDraft(layers: WeightLayer[], d: Draft | null): WeightLayer[] {
   return out;
 }
 
-/** The engine's record of how training pushes each weight, read a few times a second while shown. */
+/** The engine's record of how training pushes each weight: recorded while the drawer is open, so
+ * switching views keeps the history; read a few times a second while the ∇ view shows. */
 function useGrads(layerId: string, on: boolean, running: boolean): Grads | null {
   const send = useApp((s) => s.send);
   const [grads, setGrads] = useState<Grads | null>(null);
   useEffect(() => {
-    if (!on) return;
     send({ type: "watch_grads", on: true });
     return () => send({ type: "watch_grads", on: false });
-  }, [on, send]);
+  }, [send]);
   useEffect(() => {
     if (!on) return;
     let live = true;
@@ -196,7 +196,7 @@ function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void 
                 data-on={shownMode === v.id || undefined}
                 disabled={off}
                 onClick={() => setMode(v.id)}
-                {...helpAttrs(v.name, off ? "Nothing to compare with yet: train or edit first." : v.help, v.id === "g" ? "Recording slows each training step a little, so it runs only while this view is on" : undefined)}
+                {...helpAttrs(v.name, off ? "Nothing to compare with yet: train or edit first." : v.help, v.id === "g" ? "Recorded while the drawer is open: training runs about 3% slower" : undefined)}
               >
                 {v.sym && <i>{v.sym}</i>}
                 {v.name}
@@ -332,6 +332,8 @@ function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, h
     const few = total <= 6000;
     shown.forEach((L, l) => {
       const [a, b] = [geom.pos[l], geom.pos[l + 1]];
+      const strokes: { j: number; i: number; colour: string; alpha: number; width: number; isHl: boolean }[] = [];
+      let ink = 0;
       for (let i = 0; i < L.rows; i++) {
         let keep: Set<number> | null = null;
         if (!few) {
@@ -344,20 +346,30 @@ function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, h
           const on = litOf(l, i, j);
           if (keep && !keep.has(j) && !(lit && on)) continue;
           const isHl = sameLink(hl, { l, i, j });
-          g.strokeStyle = w < 0 ? neg : pos;
+          let alpha: number;
+          let width: number;
           if (rel) {
             const s = Math.min(1, Math.abs(w) / scale);
-            g.globalAlpha = isHl ? 1 : (on ? (mode === "g" ? 0.85 : 0.9) : 0.05) * (0.04 + 0.96 * s * s);
-            g.lineWidth = isHl ? 4 : mode === "g" ? 0.4 + 2.6 * s : 0.4 + 3 * s;
+            alpha = isHl ? 1 : (on ? (mode === "g" ? 0.85 : 0.9) : 0.05) * (0.04 + 0.96 * s * s);
+            width = isHl ? 4 : mode === "g" ? 0.4 + 2.6 * s : 0.4 + 3 * s;
           } else {
-            g.globalAlpha = isHl ? 1 : (on ? 0.85 : 0.07) * Math.min(1, Math.abs(w) * 0.9 + 0.08);
-            g.lineWidth = isHl ? Math.min(6, 2 + Math.abs(w) * 1.5) : Math.min(4, 0.4 + Math.abs(w) * 1.2);
+            alpha = isHl ? 1 : (on ? 0.85 : 0.07) * Math.min(1, Math.abs(w) * 0.9 + 0.08);
+            width = isHl ? Math.min(6, 2 + Math.abs(w) * 1.5) : Math.min(4, 0.4 + Math.abs(w) * 1.2);
           }
-          g.beginPath();
-          g.moveTo(a[j][0], a[j][1]);
-          g.lineTo(b[i][0], b[i][1]);
-          g.stroke();
+          ink += alpha * width * Math.hypot(b[i][0] - a[j][0], b[i][1] - a[j][1]);
+          strokes.push({ j, i, colour: w < 0 ? neg : pos, alpha, width, isHl });
         }
+      }
+      // with nothing picked, dense bands fade so their links cover about the same share of the area
+      const fade = lit ? 1 : inkScale(ink, Math.max(1, (geom.xs[l + 1] - geom.xs[l]) * H));
+      for (const st of strokes) {
+        g.strokeStyle = st.colour;
+        g.globalAlpha = st.isHl ? 1 : st.alpha * fade;
+        g.lineWidth = st.width;
+        g.beginPath();
+        g.moveTo(a[st.j][0], a[st.j][1]);
+        g.lineTo(b[st.i][0], b[st.i][1]);
+        g.stroke();
       }
     });
     g.globalAlpha = 1;
@@ -650,44 +662,61 @@ function ShareStream({ grads, bands, hover, hl, running, who }: { grads: Grads |
     const outline = hover && hover.i === undefined ? bandsOfColumn(hover.col, bands) : [];
     const part: Record<number, number> = hover && hover.i !== undefined ? neuronShare(grads.layers, hover.col, hover.i) : hl ? { [hl.l]: linkShare(grads.layers, hl.l, hl.i, hl.j) } : {};
     const dimmed = outline.length > 0 || Object.keys(part).length > 0;
+    const band = (lo: (k: number) => number, hi: (k: number) => number) => {
+      g.beginPath();
+      for (let k = 0; k < n; k++) (k ? g.lineTo : g.moveTo).call(g, X(k), Y(hi(k)));
+      for (let k = n - 1; k >= 0; k--) g.lineTo(X(k), Y(lo(k)));
+      g.closePath();
+    };
+    const last = stacks[n - 1];
+    const labelYs = spreadLabels(last.map(([lo, hi]) => Y((lo + hi) / 2) + 4), 13, pad.t + 8, pad.t + ih + 4);
     for (let l = 0; l < bands; l++) {
       const colour = css(`--c-band-${(l % 4) + 1}`);
-      const band = (lo: (k: number) => number, hi: (k: number) => number) => {
-        g.beginPath();
-        for (let k = 0; k < n; k++) (k ? g.lineTo : g.moveTo).call(g, X(k), Y(hi(k)));
-        for (let k = n - 1; k >= 0; k--) g.lineTo(X(k), Y(lo(k)));
-        g.closePath();
-      };
       const lo = (k: number) => stacks[k][l][0];
       const hi = (k: number) => stacks[k][l][1];
+      const frac = part[l];
+      const lit = outline.includes(l);
       g.fillStyle = colour;
-      g.globalAlpha = dimmed && !outline.includes(l) ? 0.35 : 0.85;
+      if (dimmed && !lit) {
+        // the rest step back: grey and faint, so the lit part stands out in so little room
+        g.filter = "saturate(0.15)";
+        g.globalAlpha = frac !== undefined ? 0.4 : 0.22;
+      } else {
+        g.globalAlpha = 0.85;
+      }
+      if (lit) {
+        g.globalAlpha = 1;
+        g.shadowColor = colour;
+        g.shadowBlur = 14;
+      }
       band(lo, hi);
       g.fill();
-      if (outline.includes(l)) {
-        g.globalAlpha = 1;
-        g.strokeStyle = ink;
-        g.lineWidth = 2;
-        g.stroke();
-      }
-      const frac = part[l];
-      if (frac !== undefined) {
-        // the pointed neuron's (or weight's) part of this band, lit along its bottom
-        g.globalAlpha = 1;
-        g.fillStyle = colour;
-        band(lo, (k) => lo(k) + (hi(k) - lo(k)) * frac);
-        g.fill();
+      g.filter = "none";
+      g.shadowBlur = 0;
+      if (lit) {
         g.strokeStyle = ink;
         g.lineWidth = 1.5;
         g.stroke();
       }
+      if (frac !== undefined) {
+        // the pointed neuron's (or weight's) part of this band, lit along its bottom
+        g.globalAlpha = 1;
+        g.fillStyle = colour;
+        g.shadowColor = colour;
+        g.shadowBlur = 14;
+        band(lo, (k) => lo(k) + (hi(k) - lo(k)) * frac);
+        g.fill();
+        g.shadowBlur = 0;
+        g.strokeStyle = ink;
+        g.lineWidth = 1;
+        g.stroke();
+      }
       g.globalAlpha = 1;
-      const last = stacks[n - 1][l];
-      g.fillStyle = frac !== undefined || outline.includes(l) ? ink : dim;
-      g.font = "11.5px system-ui";
+      g.fillStyle = frac !== undefined || lit ? ink : dimmed ? faint : dim;
+      g.font = frac !== undefined || lit ? "600 11.5px system-ui" : "11.5px system-ui";
       g.textAlign = "left";
-      const label = frac !== undefined ? `${who} ${Math.round(frac * 100)}%` : `${names[l]} ${Math.round((last[1] - last[0]) * 100)}%`;
-      g.fillText(label, pad.l + iw + 6, Y((last[0] + last[1]) / 2) + 4);
+      const label = frac !== undefined ? `${who} ${Math.round(frac * 100)}%` : `${names[l]} ${Math.round((last[l][1] - last[l][0]) * 100)}%`;
+      g.fillText(label, pad.l + iw + 6, labelYs[l]);
     }
     g.strokeStyle = line;
     g.lineWidth = 1;
