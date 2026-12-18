@@ -5,6 +5,7 @@ import { clickKeys, dragKeys, helpAttrs } from "../kit/help";
 import { useFold } from "../kit/fold";
 import { useMovable } from "../kit/move";
 import { LockIcon } from "./icons";
+import { scrubPos } from "./scrub";
 
 const SEND_EVERY_MS = 50;
 
@@ -36,10 +37,10 @@ type SliderProps = {
   strip?: string;
   /** A small picture before the name. */
   icon?: ReactNode;
+  /** Pixels of sideways drag for the whole range (default ROW_PX): longer for a gentler meter. */
+  travel?: number;
 };
 
-const ROW_PX = 240; // sideways travel for the whole range
-const FINE = 0.12; // with Shift held
 const SLOP = 4;
 
 /**
@@ -48,7 +49,7 @@ const SLOP = 4;
  * fine), click the number to type, right-click to reset, Alt-click to lock. One drag is one
  * undo step, sent at most every 50 ms.
  */
-export function Slider({ label, value, min, max, step, displayScale = 1, digits = 2, suffix = "", log = false, onChange, resetTo, lockKey, commitOnRelease, help, restarts, link, strip, icon }: SliderProps) {
+export function Slider({ label, value, min, max, step, displayScale = 1, digits = 2, suffix = "", log = false, onChange, resetTo, lockKey, commitOnRelease, help, restarts, link, strip, icon, travel }: SliderProps) {
   const gesture = useRef("");
   const pending = useRef<number | null>(null);
   const timer = useRef(0);
@@ -126,7 +127,7 @@ export function Slider({ label, value, min, max, step, displayScale = 1, digits 
           moved.current = true;
           gesture.current = newGestureId();
         }
-        queue(clampV(snap(fromPos(Math.min(1, Math.max(0, d.p0 + (dx / ROW_PX) * (e.shiftKey ? FINE : 1)))))));
+        queue(clampV(snap(fromPos(scrubPos(d.p0, dx, e.shiftKey, travel)))));
       }}
       onPointerUp={(e) => {
         if (drag.current?.id !== e.pointerId) return;

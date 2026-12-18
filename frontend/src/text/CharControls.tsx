@@ -2,6 +2,7 @@
 // used ones folded away. The same controls make the character bar over the canvas (Type tool)
 // and the Type section of the Layer tab.
 import { useEffect, useRef, useState } from "react";
+import { SIZE_RANGE, SIZE_TRAVEL } from "./sizes";
 import type { TextAlign, TextLayer, TextProps } from "../protocol";
 import { helpAttrs, clickKeys } from "../kit/help";
 import { useFold } from "../kit/fold";
@@ -224,13 +225,14 @@ function AlignButtons({ align, onChange }: { align: TextAlign; onChange: CharCha
 export function CharControls({ values: v, onChange, bar }: { values: CharValues; onChange: CharChange; bar?: boolean }) {
   const [more, toggleMore] = useFold("Type more", true);
   const autoLeading = v.size * AUTO_LEADING;
-  const size = <Slider label="Size" value={v.size} min={1} max={1000} log digits={1} suffix=" pt" resetTo={TEXT_DEFAULTS.size} help="Type size in points, at the canvas's dpi." onChange={(x, g) => onChange({ size: tenth(x) }, g)} />;
+  const size = <Slider label="Size" value={v.size} min={SIZE_RANGE[0]} max={SIZE_RANGE[1]} travel={SIZE_TRAVEL} log digits={1} suffix=" pt" resetTo={TEXT_DEFAULTS.size} help="Type size in points, at the canvas's dpi." onChange={(x, g) => onChange({ size: tenth(x) }, g)} />;
   const leading = (
     <Slider
       label={v.leading === null ? "Leading auto" : "Leading"}
       value={v.leading ?? autoLeading}
       min={0.5}
       max={2000}
+      travel={SIZE_TRAVEL}
       log
       digits={1}
       suffix=" pt"
