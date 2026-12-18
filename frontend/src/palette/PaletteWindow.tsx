@@ -166,11 +166,6 @@ export function PaletteWindow({ layer, onClose }: { layer: CPPNLayer; onClose: (
       <div className="pw" role="dialog" aria-label="Palette" aria-modal="true" ref={win.ref} style={win.style}>
         <div className="pw-head" {...win.handle}>
           Palette
-          <button type="button" className="pw-x" aria-label="Close" onClick={cancel} {...helpAttrs("Close", "Puts the palette back as it was.", "Esc closes")}>
-            ×
-          </button>
-        </div>
-        <div className="pw-body">
           <div className="pw-tabs" role="tablist">
             {TABS.map((t) => (
               <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>
@@ -178,6 +173,11 @@ export function PaletteWindow({ layer, onClose }: { layer: CPPNLayer; onClose: (
               </button>
             ))}
           </div>
+          <button type="button" className="pw-x" aria-label="Close" onClick={cancel} {...helpAttrs("Close", "Puts the palette back as it was.", "Esc closes")}>
+            ×
+          </button>
+        </div>
+        <div className="pw-body">
           <div className="pw-main">
             {tab === "Presets" && <PresetsTab pal={shown} onChange={change} />}
             {tab === "Harmony" && <HarmonyTab loop={shown.loop} stops={shown.stops} onChange={change} />}
@@ -188,9 +188,11 @@ export function PaletteWindow({ layer, onClose }: { layer: CPPNLayer; onClose: (
             <div className="pw-pic">
               <Pic raw={raw} look={layer} />
             </div>
-            <PaletteBar pal={shown} />
-            <Stops stops={shown.stops} onChange={(gradient) => change({ gradient })} />
+            <div className="pw-bar">
+              <PaletteBar pal={shown} />
+            </div>
             <WrapMix pal={shown} onChange={change} />
+            <Stops stops={shown.stops} onChange={(gradient) => change({ gradient })} />
           </div>
         </div>
         <div className="pw-foot">
