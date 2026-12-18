@@ -144,8 +144,8 @@ function Properties() {
         </button>
       </div>
       {count > 1 && (
-        <p className="multi-note" title="Shift-click selects a run of layers, Ctrl-click adds or removes one. Move, rotate and scale act on all of them; so do visibility, target, opacity, blend mode and network settings. Names, typed positions and latents stay per layer.">
-          {count} layers selected. Showing {layer.name}; what you change applies to all of them.
+        <p className="multi-note" title="Shift-click: a run of layers · Ctrl-click: add or remove one. Names, typed positions and latents stay per layer.">
+          {count} layers selected · showing {layer.name} · edits apply to all
         </p>
       )}
       <HoverScope key={layer.id} bodyClass="tab-body">

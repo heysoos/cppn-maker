@@ -53,7 +53,7 @@ function Original({ layerId, help }: { layerId: string; help: string }) {
         <div className="original-thumb original-empty">The original is taken when training starts</div>
       )}
       <div className="original-text">
-        <Button onClick={() => send({ type: "train", action: "anchor", layer: layerId })} title="Replace the original with the picture as it is right now. Pausing, resuming, undoing and reopening the project all keep the original; only this button, a new seed or a preset change it.">
+        <Button onClick={() => send({ type: "train", action: "anchor", layer: layerId })} title="Make the current picture the original. Only this, a new seed or a preset replace it.">
           Use current
         </Button>
       </div>
@@ -842,7 +842,7 @@ function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange,
               )}
             </>
           )}
-          {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="caption">This layer has no transparency to train. Set its output to RGBA in the Network tab; that starts its network again.</p>}
+          {o.kind === "image" && o.channels === "a" && !hasAlpha && <p className="caption">No transparency to train: set the output to RGBA in the Network tab (restarts the network).</p>}
           {o.kind === "image" && (
             <div className="kit-with-pic">
               <Setting spec={OBJECTIVE.detail} value={o.detail} onChange={(detail, g) => onChange({ detail }, g)} />
@@ -890,7 +890,7 @@ function GoalSettings({ objective: o, index, value, layerId, hasAlpha, onChange,
               <Setting spec={OBJECTIVE.spectrum_colour} value={o.spectrum_colour} onChange={(spectrum_colour) => onChange({ spectrum_colour })} />
             </>
           )}
-          {o.kind === "style" && <p className="caption">Matches texture and colour, not layout: what features occur together, as an image network sees them.</p>}
+          {o.kind === "style" && <p className="caption">Matches texture and colour, not layout: which features occur together.</p>}
           {o.kind === "style" && <Setting spec={OBJECTIVE.style_scale} value={o.style_scale} onChange={(style_scale, g) => onChange({ style_scale }, g)} />}
           {o.kind === "style" && <Setting spec={OBJECTIVE.style_colour} value={o.style_colour} onChange={(style_colour, g) => onChange({ style_colour }, g)} />}
           {o.kind === "style" && (
@@ -1083,13 +1083,13 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             kind="primary"
             disabled={!ready}
             onClick={() => run("start")}
-            title={!ready ? "Add an objective first" : leftOff ? "Carry on from where this layer's training stopped: same optimiser state, same place in the learning-rate schedule" : "Train this layer toward its objectives"}
+            title={!ready ? "Add a goal first" : leftOff ? "Resume: same optimiser state, same point in the LR schedule" : "Train this layer toward its goals"}
           >
             {leftOff ? "Continue training" : "Start training"}
           </Button>
         )}
         {state !== "running" && state !== "paused" && leftOff > 0 && (
-          <Button onClick={() => send({ type: "train", action: "reset", layer: layer.id })} title="Forget where training left off: the next run starts at the full learning rate with a new optimiser and an empty chart. The picture is not changed, but a fresh start on a trained layer shakes it up.">
+          <Button onClick={() => send({ type: "train", action: "reset", layer: layer.id })} title="New optimiser, full learning rate, empty chart. The picture stays, but may shake up.">
             Start fresh
           </Button>
         )}
@@ -1122,7 +1122,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
                 set({ resolution: status.fitsResolution! });
                 run("start");
               }}
-              title="Lower this layer's training resolution to one that fits in video memory, and carry on training"
+              title="Lower the training resolution to fit video memory and continue"
             >
               Train at {status.fitsResolution}
             </Button>
