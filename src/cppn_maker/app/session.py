@@ -259,7 +259,9 @@ def apply_net_props(layer: CPPNLayer, props: dict, z=None) -> None:
     if z is not None:
         layer.z = [float(v) for v in z]
     if len(layer.z) != layer.net.z_dim and layer.net.z_dim >= 1:
-        layer.z = seeded_z(layer.net.seed, layer.net.z_dim)
+        # a longer latent keeps the values it had (they may be hand-set) and seeds only the rest
+        seeded = seeded_z(layer.net.seed, layer.net.z_dim)
+        layer.z = (list(layer.z) + seeded[len(layer.z):])[: layer.net.z_dim]
 
 
 class Session(TextOps):
@@ -497,7 +499,7 @@ class Session(TextOps):
             for i, state in edits.items():
                 load_matching(self.ctx.nets.get(new[i]), state)
             for i in reshaped:
-                load_overlap(self.ctx.nets.get(new[i]), before_weights[i])
+                load_overlap(self.ctx.nets.get(new[i]), before_weights[i], old[i].net)
             for i in changed & new.keys():
                 self.ctx.nets.put_marks(i, {})  # a rebuilt network has none of its old restore points
             for i, marks in self._copied_marks.items():

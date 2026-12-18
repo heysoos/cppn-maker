@@ -103,3 +103,43 @@ def test_undo_puts_the_old_shape_and_weights_back(session):
     assert session.undo()
     now = session.ctx.nets.get(session.doc.layers[0]).state_dict()
     assert all(torch.equal(now[k], before[k]) for k in before)
+
+
+def _net(session, **props):
+    session.apply({"op": "set_net", "id": session.doc.layers[0].id, "props": props})
+    session.new_history()
+
+
+def test_removing_an_input_keeps_each_other_inputs_weights(session):
+    _net(session, inputs=["x", "y", "r"])
+    before = _train(session)
+    after = _set(session, inputs=["y", "r"])
+    assert torch.equal(after["inp.weight"], before["inp.weight"][:, 1:])
+
+
+@pytest.mark.parametrize("activation", ["sine", "mfn"])
+def test_adding_an_input_keeps_the_latent_columns(session, activation):
+    _net(session, activation=activation, inputs=["x", "y", "r"])
+    _train(session)
+    before = _image(session)
+    _set(session, inputs=["x", "y", "r", "x*y"])
+    assert (_image(session) - before).abs().max() <= 1e-5
+
+
+@pytest.mark.parametrize("mode", ["classic", "gaussian"])
+def test_more_fourier_features_keep_the_picture(session, mode):
+    _net(session, fourier=True, fourier_mode=mode, fourier_dim=8)
+    _train(session)
+    before = _image(session)
+    _set(session, fourier_dim=12)
+    assert (_image(session) - before).abs().max() <= 1e-5
+
+
+def test_a_bigger_latent_keeps_edited_latent_values(session):
+    layer = session.doc.layers[0]
+    session.apply({"op": "set_z", "id": layer.id, "z": [0.9, -0.7, 0.3, 0.5]})
+    _train(session)
+    before = _image(session)
+    _set(session, z_dim=6)
+    assert session.doc.layers[0].z[:4] == [0.9, -0.7, 0.3, 0.5]
+    assert (_image(session) - before).abs().max() <= 1e-5

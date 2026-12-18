@@ -416,12 +416,47 @@ def reroll_signature(spec: NetworkSpec) -> tuple:
     )
 
 
+def _input_labels(spec: NetworkSpec) -> list[tuple]:
+    """What each input column of `spec` means: an expression (and which repeat of it) or one
+    channel of an image input. Columns with the same label mean the same thing in two specs."""
+    seen: dict[str, int] = {}
+    labels: list[tuple] = []
+    for expr in spec.inputs:
+        seen[expr] = seen.get(expr, 0) + 1
+        labels.append(("in", expr, seen[expr]))
+    for img in spec.image_inputs:
+        src = (img.asset, img.layer, img.channels)
+        for ch in range(IMAGE_CHANNELS.get(img.channels, 1)):
+            labels.append(("img", *src, ch))
+    return labels
+
+
+def _column_labels(spec: NetworkSpec, key: str) -> list[tuple] | None:
+    """The meaning of each column of the weight `key`, or None where columns line up by position."""
+    ins = _input_labels(spec)
+    zs = [("z", k) for k in range(spec.z_dim)]
+    if key == "first.weight" or (key.startswith("filters.") and key.endswith(".weight")):
+        return ins + zs
+    if key == "zin.weight":
+        return zs
+    if key in ("waves", "proj.weight"):
+        return ins
+    if key == "inp.weight":
+        if spec.fourier and spec.activation not in ("sine", "mfn"):
+            p = spec.fourier_dim
+            return [("cos", k) for k in range(p)] + [("sin", k) for k in range(p)]
+        return ins
+    return None
+
+
 @torch.no_grad()
-def load_overlap(net: CPPNNet, state: dict[str, torch.Tensor]) -> None:
+def load_overlap(net: CPPNNet, state: dict[str, torch.Tensor], old_spec: NetworkSpec | None = None) -> None:
     """Carry trained weights into a reshaped network so its picture barely moves.
 
-    Where a tensor kept its shape it is copied. Where it grew, the part that fits is copied, the old
-    neurons ignore the new inputs (their extra columns are zero) and new neurons keep their seeded
+    Where a tensor kept its shape and meaning it is copied. Where it grew, the part that fits is
+    copied: columns are matched by what they mean (an input, a latent value, a Fourier feature)
+    when `old_spec` is given, so removing or adding an input anywhere keeps the others' weights.
+    Old neurons ignore new inputs (their columns are zero) and new neurons keep their seeded
     weights, so they can still learn. A layer added at the end of a tanh network starts as a pass-
     through (identity, no bias); for sine and Gabor networks it keeps its seeded weights."""
     own = net.state_dict()
@@ -430,7 +465,18 @@ def load_overlap(net: CPPNNet, state: dict[str, torch.Tensor]) -> None:
         if old is None:
             continue
         old = old.to(target.device, target.dtype)
-        if old.shape == target.shape:
+        new_cols = _column_labels(net.spec, key) if old_spec is not None else None
+        old_cols = _column_labels(old_spec, key) if new_cols is not None else None
+        if new_cols is not None and old_cols is not None and old.dim() == target.dim() == 2:
+            if new_cols == old_cols and old.shape == target.shape:
+                target.copy_(old)
+                continue
+            rows = min(old.shape[0], target.shape[0])
+            where = {label: i for i, label in enumerate(old_cols)}
+            for j, label in enumerate(new_cols):
+                i = where.get(label)
+                target[:rows, j] = old[:rows, i] if i is not None else 0
+        elif old.shape == target.shape:
             target.copy_(old)
         elif old.dim() == target.dim() == 2:
             rows, cols = min(old.shape[0], target.shape[0]), min(old.shape[1], target.shape[1])
