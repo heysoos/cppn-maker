@@ -88,9 +88,18 @@ The **Effects** tab (after Layer) is for every kind of layer. Effects change how
 what training aims for, and never touch the layer's own pixels, so you can edit or remove them at
 any time.
 
-- **+ Effect** opens tiles grouped by kind (Blur, Edges, Tone, Alpha, Distort, Stylise); each tile
-  shows the effect on this layer. Eight to start: Blur, Sharpen, Edges, Threshold, Colour to alpha,
-  Choke, Twirl and Mirror.
+- **+ Effect** opens tiles grouped by kind (Colour, Blur, Edges, Tone, Alpha, Distort, Stylise);
+  each tile shows the effect on this layer. Blur, Sharpen, Edges, Threshold, Colour to alpha, Choke,
+  Twirl and Mirror, and in **Colour**: **Tone curve**, **Hue / saturation** and **Invert**.
+- **Colour** is done with effects, so it can sit anywhere in the chain (before a Threshold, after
+  a Blur). **Tone curve** has a curve per channel (All, R, G, B, and A for transparency): click to
+  add a point and drag it, drag it out or right-click it to remove it; the histogram behind is the
+  picture going into the step. Under it are **Levels** (input black, grey and white, output black and
+  white) and the channel's **Exposure** and **Contrast** (also the two orange dots). **Hue /
+  saturation** has a wheel (around: where red ends up; out from the centre: how vivid) and the two
+  sliders. **Invert** turns the colours over; its **Amount** fades it in. A project from an earlier
+  version, whose layers had their own colour settings, opens with them as these effects at the start
+  of the chain, looking the same.
 - The stack is a **chain of small pictures**, read left to right and then onto the next row. Each
   shows the layer after that step, starting from the plain layer, and the last is the result. The
   eye turns a step off (it stays, dimmed, and passes its picture on); drag a step to reorder it
@@ -102,13 +111,13 @@ any time.
 - Layers with effects carry an **fx** mark in the Layers list. Click it to turn all of that layer's
   effects off and on; they are kept.
 - **Train through** (the dumbbell with a small fx tag) makes training compare the layer as the
-  canvas shows it, after its colour settings and effects, with its goals. It is on by default;
+  canvas shows it, after its effects, with its goals. It is on by default;
   switch it off to train the plain layer. An effect training does not see exactly is marked: **≈**
   (surrogate: Threshold is trained through a smooth step) or **not trained** (left out); point at
   the mark for why. Effects that read neighbouring pixels make a layer on Scatter or Patches train
   on the full grid while they are on, and the Train tab says so. `docs/effects.md` says how each
   effect trained.
-- **Apply** bakes the colour settings and the switched-on effects into pixels and removes the
+- **Apply** bakes the switched-on effects into pixels and removes the
   effects, like Rasterize: it looks the same, but a CPPN becomes an image you can paint. Undo brings
   the live layer back. Rasterize alone keeps the effects live, with their settings adjusted to the
   baked layer.

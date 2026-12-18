@@ -4,8 +4,9 @@ How a layer effect is written in CPPN Maker, so a new one looks and behaves like
 there. An effect is one folder; adding one should touch nothing else. `docs/ui-style.md` has the
 rules for the settings controls themselves.
 
-An effect runs here in a layer's pipeline: content, colour settings, the enabled effects in stack
-order, mask, opacity, blend.
+An effect runs here in a layer's pipeline: content, the enabled effects in stack order, mask,
+opacity, blend. Colour is effects too (Tone curve, Hue / saturation, Invert, in the Colour group);
+a layer has no colour settings of its own.
 
 ## The folder
 
@@ -24,8 +25,8 @@ an effect is written in the frontend unless it needs a control of its own. The b
 
 `effect.py` holds:
 
-- `SPEC`: an `EffectSpec` with `kind`, `label`, `group` (Blur, Edges, Tone, Alpha, Distort or
-  Stylise), `help`, `params`, `training`, `local`, `picture` and, for soft and skip, a
+- `SPEC`: an `EffectSpec` with `kind`, `label`, `group` (Colour, Blur, Edges, Tone, Alpha,
+  Distort or Stylise; the picker shows them in that order), `help`, `params`, `training`, `local`, `picture` and, for soft and skip, a
   `training_note`.
 - `REACH`: how far a pixel reads from, in canvas units, as a function of the settings: `0` for a
   local effect, `"inf"` for one that reads anywhere (Mirror), or
@@ -35,9 +36,16 @@ an effect is written in the frontend unless it needs a control of its own. The b
   the result is the same shape and also premultiplied. `p` holds resolved settings (below).
   Use torch operations that keep gradients, so training can go through it.
 
-`Param` is `name`, `kind` (`amount`, `choice`, `flag`, `colour` or `point`), `label`, `help`,
+`Param` is `name`, `kind` (`amount`, `choice`, `flag`, `colour`, `point` or `curves`), `label`, `help`,
 `default`, and for amounts `min`, `max`, `unit` and an optional `step` (snaps to multiples from
 `min`; 1 for a whole number, as Mirror's segments). A `choice` lists `choices`.
+
+A `curves` param (Tone curve's) is {channel: {`exposure`, `contrast`, `levels`, `points`}} for
+`all`, `r`, `g`, `b` and `a`, checked by `composite.adjust.check_curves`. Its GLSL gets `p_<name>`, a
+257 x 2 lookup table (row 0 the r, g, b, a curves, row 1 the All curve in red, levels folded in),
+and `p_<name>_all` (2^exposure, contrast), `p_<name>_all_on`, `p_<name>_exposure`,
+`p_<name>_contrast` and `p_<name>_on` (vec4s for r, g, b, a); the UI's `space.ts` and
+`tests/test_effects_glsl.py` build them the same way.
 
 ## Units and the pixel convention
 
@@ -80,7 +88,7 @@ Set `training` to one of:
 
 ## Training through
 
-By default a layer trains through its colour settings and its effects: the picture the goals judge is the one the canvas shows. The "Train through" switch in the Effects tab turns this off per layer. Effects marked "skip" are left out, and "soft" ones train through a smooth stand-in.
+By default a layer trains through its effects, colour ones included: the picture the goals judge is the one the canvas shows. The "Train through" switch in the Effects tab turns this off per layer. Effects marked "skip" are left out, and "soft" ones train through a smooth stand-in.
 
 Effects that read neighbouring pixels (anything not marked local) need the whole picture, so a layer on Scatter or Patches sampling trains on the full grid while one is on. The Train tab says so, and the run's message says it once. Local effects, such as Threshold, keep scatter and patches.
 
