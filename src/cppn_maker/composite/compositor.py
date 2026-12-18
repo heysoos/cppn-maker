@@ -94,13 +94,16 @@ def _crop(t: torch.Tensor, crop: tuple[int, int, int, int]) -> torch.Tensor:
 TRAIN_ALPHA_FLOOR = 1e-3  # training's unpremultiply takes its gradients as if alpha were at least this
 
 
-def effected(rgba: torch.Tensor, layer: Layer, fx: list, space: Space, training: bool = False) -> torch.Tensor:
+def effected(rgba: torch.Tensor, layer: Layer, fx: list, space: Space, training: bool = False, resample: Callable[[torch.Tensor], torch.Tensor] | None = None) -> torch.Tensor:
     """(H, W, 4) straight-alpha pixels after the effects `fx`.
 
     The one place the canvas and training share: premultiply, the stack, unpremultiply.
-    With `training` the soft effects use their smooth stand-in and the "skip" ones are left out."""
+    With `training` the soft effects use their smooth stand-in and the "skip" ones are left out.
+    `resample`, if given, moves the premultiplied pixels before the stack (training reads its warps
+    with it, see trainer.shared_reads); `space` is then that of its result."""
     alpha = rgba[..., 3:4]
-    out = apply_stack(torch.cat([rgba[..., :3] * alpha, alpha], dim=-1), fx, space, training=training)
+    pre = torch.cat([rgba[..., :3] * alpha, alpha], dim=-1)
+    out = apply_stack(pre if resample is None else resample(pre), fx, space, training=training)
     a = out[..., 3:4]
     straight = out[..., :3] / a.clamp_min(1e-8)
     if training:

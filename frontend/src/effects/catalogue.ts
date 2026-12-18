@@ -28,9 +28,16 @@ export function settingsFor(spec: EffectSpec): SettingSpec[] {
   return spec.params.flatMap((p) => settingFor(p) ?? []);
 }
 
-/** Whether training reads the whole grid because an effect it goes through looks at neighbouring pixels. */
+/** Whether training reads the whole grid because an effect it goes through looks at neighbouring pixels.
+ *  Warps (Mirror, Twirl) do not count while no such effect comes before them: training asks the network
+ *  straight at the places they read from. Mirrors trainer.needs_grid in the engine. */
 export function needsGrid(layer: { effects?: { kind: string; enabled: boolean }[]; effects_on?: boolean; train?: { through_effects: boolean } | null }, catalogue: Record<string, EffectSpec>): boolean {
   if (!layer.effects_on || layer.train?.through_effects === false) return false;
   const used = (layer.effects ?? []).flatMap((e) => (e.enabled && catalogue[e.kind] && catalogue[e.kind].training !== "skip" ? [catalogue[e.kind]] : []));
-  return used.some((s) => !s.local);
+  let blocked = false;
+  for (const s of used) {
+    if (s.warp && !blocked) continue;
+    if (!s.local) blocked = true;
+  }
+  return blocked;
 }

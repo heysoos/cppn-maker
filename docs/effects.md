@@ -35,6 +35,12 @@ an effect is written in the frontend unless it needs a control of its own. The b
 - `apply(rgba, p, soft=False)`: `rgba` is an (H, W, 4) float32 tensor of premultiplied colour, and
   the result is the same shape and also premultiplied. `p` holds resolved settings (below).
   Use torch operations that keep gradients, so training can go through it.
+- `warp(xs, ys, p)`, for an effect that only moves the picture (each output pixel is the input
+  read at another place): takes output positions (col, row, any shape, the same pixels `apply`
+  sees) and returns where each reads from, `(xs', ys')`. `apply` is then
+  `sample_at(rgba, *warp(*pixel_centres(rgba), p))`, so the two cannot drift apart. Mirror and
+  Twirl have one; any future pure warp (Ripple, Polar, Repeat, Displace) should too. Training uses
+  it to ask the network straight at the moved places (see Training through).
 
 `Param` is `name`, `kind` (`amount`, `choice`, `flag`, `colour`, `point` or `curves`), `label`, `help`,
 `default`, and for amounts `min`, `max`, `unit` and an optional `step` (snaps to multiples from
@@ -90,7 +96,9 @@ Set `training` to one of:
 
 By default a layer trains through its effects, colour ones included: the picture the goals judge is the one the canvas shows. The "Train through" switch in the Effects tab turns this off per layer. Effects marked "skip" are left out, and "soft" ones train through a smooth stand-in.
 
-Effects that read neighbouring pixels (anything not marked local) need the whole picture, so a layer on Scatter or Patches sampling trains on the full grid while one is on. The Train tab says so, and the run's message says it once. Local effects, such as Threshold, keep scatter and patches.
+Warps (effects with a `warp`: Mirror, Twirl) are not run on pixels in training. The network is asked at the places they read from instead (the last warp of the stack first), held to the canvas as the canvas's reads are, so every point it draws gets a gradient and none is thrown away: the picture and gradient match the pixel path's, without its bilinear smoothing. This holds for the warps before the first effect that reads neighbours; local effects may sit in between, as they commute with a warp. A warp after such an effect (Blur then Mirror) moves blurred pixels and runs on pixels as before. On grid sampling, when the warps read the same spots for many pixels (a kaleidoscope reads one wedge of twelve), the network is asked once at each spot read (with its bilinear neighbours) on a grid of the whole canvas, and the picture is read from those spots as the canvas reads it: the same values as the canvas, at a fraction of the cost. When they read 60% of the grid's points or more (Twirl), it asks at every moved point instead.
+
+Other effects that read neighbouring pixels (anything not local and not such a warp) need the whole picture, so a layer on Scatter or Patches sampling trains on the full grid while one is on. The Train tab says so, and the run's message says it once. Local effects, such as Threshold, and warps keep scatter and patches.
 
 What we saw training each effect for 300 steps on the CPU (96 by 96, a small net, toward a white disc on black, mean squared error):
 

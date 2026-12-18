@@ -13,6 +13,7 @@ from types import ModuleType
 import torch
 
 from ..document.model import Effect, Transform
+from ..net.coords import Region
 from .base import GLSL_PRELUDE, GROUPS, Space, clamp_amount, reach_of, resolve
 
 _DIR = Path(__file__).parent
@@ -93,6 +94,51 @@ def apply_stack(rgba: torch.Tensor, effects_list, space: Space, training: bool =
     return rgba
 
 
+def is_warp(kind: str) -> bool:
+    """Whether the effect is a pure coordinate warp: its module has warp(xs, ys, p), and apply reads the picture there."""
+    mod = effects().get(kind)
+    return mod is not None and callable(getattr(mod, "warp", None))
+
+
+def split_warps(effects_list) -> tuple[list, list]:
+    """The enabled effects as (warps, rest): the warps that can move the points a picture is drawn at
+    instead of its pixels, and the rest, in stack order. A warp counts until the first effect that is
+    neither a warp nor local; local effects (each pixel from itself alone) commute with a warp, so
+    they may sit in between, and stay in `rest`."""
+    known = effects()
+    warps, rest, blocked = [], [], False
+    for e in effects_list:
+        mod = known.get(e.kind)
+        if not e.enabled or mod is None:
+            continue
+        if not blocked and is_warp(e.kind):
+            warps.append(e)
+            continue
+        if not mod.SPEC.local:
+            blocked = True
+        rest.append(e)
+    return warps, rest
+
+
+def warp_points(xy: torch.Tensor, warps: list, space: Space, bounds: Region) -> torch.Tensor:
+    """Document points (..., 2) moved to where the stack of `warps` reads them from, so a picture
+    drawn there is the warped picture, exactly. Each warp maps an output position to where it reads
+    its input, so a point goes through the last warp first. Positions are in the pixels of
+    `space.region`, as apply() sees them; after each warp they are held to the pixel centres of
+    `bounds` on that pixel grid, as sample_at holds reads to the drawn grid's edge."""
+    known = effects()
+    r = space.region
+    dx, dy = (r.x1 - r.x0) / r.width, (r.y1 - r.y0) / r.height
+    xs, ys = (xy[..., 0] - r.x0) / dx, (xy[..., 1] - r.y0) / dy
+    lo_x, hi_x = (bounds.x0 - r.x0) / dx + 0.5, (bounds.x1 - r.x0) / dx - 0.5
+    lo_y, hi_y = (bounds.y0 - r.y0) / dy + 0.5, (bounds.y1 - r.y0) / dy - 0.5
+    for e in reversed(warps):
+        mod = known[e.kind]
+        xs, ys = mod.warp(xs, ys, resolve(mod.SPEC, e.params, space))
+        xs, ys = xs.clamp(lo_x, hi_x), ys.clamp(lo_y, hi_y)
+    return torch.stack([r.x0 + xs * dx, r.y0 + ys * dy], dim=-1)
+
+
 def stack_reach(effects_list) -> float:
     """The summed reach (shares of the canvas's short side) of the enabled effects; inf if any reads anywhere."""
     known = effects()
@@ -132,6 +178,7 @@ def catalogue() -> list[dict]:
                 "training": s.training,
                 "training_note": s.training_note,
                 "local": s.local,
+                "warp": is_warp(kind),
                 "picture": s.picture,
                 "reach": mod.REACH,
                 "params": params,

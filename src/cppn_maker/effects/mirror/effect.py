@@ -44,15 +44,15 @@ SPEC = EffectSpec(
 REACH = "inf"
 
 
-def apply(rgba: torch.Tensor, p: dict, soft: bool = False) -> torch.Tensor:
+def warp(xs: torch.Tensor, ys: torch.Tensor, p: dict) -> tuple[torch.Tensor, torch.Tensor]:
+    """Where each output position (col, row) reads the picture from."""
     cx, cy = p["centre"]
-    xs, ys = pixel_centres(rgba)
     dx, dy = xs - cx, ys - cy
     n = int(round(float(p["segments"])))
     if n <= 1:  # one line: the side its normal points to reads from the other (exact, no trigonometry per pixel)
         nx, ny = math.cos(float(p["angle"])), math.sin(float(p["angle"]))
         d = (dx * nx + dy * ny).clamp(min=0)
-        return sample_at(rgba, xs - 2 * d * nx, ys - 2 * d * ny)
+        return xs - 2 * d * nx, ys - 2 * d * ny
     wedge = math.pi / n
     # the mirror lines sit at start + k * wedge; the side at 0..wedge from `start` is the one kept
     start = float(p["angle"]) + math.pi / 2
@@ -61,4 +61,8 @@ def apply(rgba: torch.Tensor, p: dict, soft: bool = False) -> torch.Tensor:
     phi = phi - 2 * wedge * torch.floor(phi / (2 * wedge))  # 0..2*wedge
     phi = wedge - (phi - wedge).abs()  # folded back to 0..wedge
     a = start + phi
-    return sample_at(rgba, cx + r * torch.cos(a), cy + r * torch.sin(a))
+    return cx + r * torch.cos(a), cy + r * torch.sin(a)
+
+
+def apply(rgba: torch.Tensor, p: dict, soft: bool = False) -> torch.Tensor:
+    return sample_at(rgba, *warp(*pixel_centres(rgba), p))

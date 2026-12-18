@@ -41,12 +41,16 @@ SPEC = EffectSpec(
 REACH = {"param": "radius", "factor": 2}
 
 
-def apply(rgba: torch.Tensor, p: dict, soft: bool = False) -> torch.Tensor:
+def warp(xs: torch.Tensor, ys: torch.Tensor, p: dict) -> tuple[torch.Tensor, torch.Tensor]:
+    """Where each output position (col, row) reads the picture from."""
     cx, cy = p["centre"]
     radius = float(p["radius"])
-    xs, ys = pixel_centres(rgba)
     dx, dy = xs - cx, ys - cy
     r = torch.sqrt(dx * dx + dy * dy + 1e-20)
     t = float(p["angle"]) * (1 - (r / radius).clamp(max=1)) ** 2  # 0 at and beyond the radius
     c, s = torch.cos(t), torch.sin(t)
-    return sample_at(rgba, cx + dx * c + dy * s, cy - dx * s + dy * c)
+    return cx + dx * c + dy * s, cy - dx * s + dy * c
+
+
+def apply(rgba: torch.Tensor, p: dict, soft: bool = False) -> torch.Tensor:
+    return sample_at(rgba, *warp(*pixel_centres(rgba), p))

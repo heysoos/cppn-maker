@@ -99,6 +99,8 @@ export type EffectSpec = {
   training: "exact" | "soft" | "skip";
   training_note: string;
   local: boolean;
+  /** A pure coordinate warp (Mirror, Twirl): training asks the network at the moved places instead of moving pixels. */
+  warp?: boolean;
   picture: "split" | "curve" | "handle";
   /** How far (canvas units) the effect reads from: 0 local, "inf" anywhere, else factor x a setting (+ |another|). */
   reach: EffectReach;
