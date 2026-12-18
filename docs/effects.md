@@ -92,7 +92,9 @@ Set `training` to one of:
   Colour to alpha). `training_note` stays empty.
 - `soft`: while training, `apply` is called with `soft=True` and uses a smooth stand-in (Threshold:
   a step at least 0.05 wide). The UI shows "≈ surrogate" on it. `training_note` says what the
-  stand-in is.
+  stand-in is. Hovering the mark opens a card with the hard curve, the stand-in and its slope;
+  give a new soft effect its curves, equation and sentence in `frontend/src/effects/surrogate.ts`
+  (a card without curves shows only the equation and the sentence).
 - `skip`: left out of the training render. The UI shows "not trained". `training_note` says why.
 
 `apply_stack(..., training=True)` does the leaving out and the `soft` flag.
@@ -109,6 +111,7 @@ What we saw training each effect for 300 steps on the CPU (96 by 96, a small net
 
 - Blur, Choke, Sharpen, Twirl, Mirror: trained steadily, no jumps; the loss fell to a fifth to a seventh of where it began.
 - Threshold: trained, with one brief rise in the loss. The stand-in step is at least 0.05 wide; a harder step has no gradient to follow, so keep Softness above zero for training.
+- Threshold on rgb or rgba steps each channel through the same stand-in; Colormap (exact) trains through its piecewise-linear map, so a flat stretch of a map gives little signal.
 - Colour to alpha: trained, but slowly, and it only moves the transparency of the layer, so aim at an image with a clear outline.
 - Painterly, Ripple, Polar: trained steadily, no jumps; the loss fell to a fourteenth to a thirtieth of where it began (Painterly through its soft blend, radius 0.03).
 - Drop shadow, Glow (on an RGBA layer): trained steadily; the loss fell to about a sixth.

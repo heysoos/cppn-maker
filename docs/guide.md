@@ -48,11 +48,11 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 - **Tips**: hard round, soft round, airbrush, flat, calligraphy, chalk and spatter, as small pictures of a stroke. Right-click the tiles for the hard round tip.
 - **Size**, **Hardness** (how much of the tip is solid before it fades), **Opacity** (the most a stroke covers, however often it crosses itself) and **Flow** (how much each dab adds: the airbrush's low flow builds up where you go over it again).
 - **Tip** unfolds **Spacing** (the gap between dabs), **Angle** and **Roundness** (a flat or slanted tip) and **Scatter** (dabs land off the line).
-- On pixels the brush paints the front of its two colours; X swaps them. The eraser removes pixels.
-- On a mask the bar is shorter: **Hide** or **Reveal** (X swaps), four tips, Size, Hardness, Opacity, and how the mask is shown (**Overlay**, **Result**, **Mask**). The eraser hides.
+- On pixels the brush paints the front of its two colours; X swaps them. The eraser removes pixels. Alt-click (brush or fill) picks the front colour from the canvas; Shift-click draws a straight line from the last dab. On a CPPN, image or fill layer the brush and fill paint on a new paint layer above it (the bar says so).
+- On a mask the bar is shorter: **Hide** or **Reveal** (X swaps), four tips, Size, Hardness, Opacity, and how the mask is shown (**Overlay**, **Result**, **Mask only**). The eraser hides.
 - While you draw, the canvas shows the stroke dab for dab as the engine paints it.
-- The **marquee** (M) selects a **Rectangle** or an **Ellipse**: Shift makes it square, Alt draws it from the centre. The brush, the eraser and fill stay inside it; Delete empties it. A click, Ctrl+D or Esc deselects.
-- **Fill** (G) works on pixels or a mask like the brush. **Colour**: a click fills all of the layer, or the selection, with the front colour. **Linear** and **Radial**: drag a line and the front colour fades into the second along it, or around its start. On a mask it fills with Hide or Reveal.
+- The **marquee** (M) selects a **Rectangle** or an **Ellipse**: Shift makes it square, Alt draws it from the centre. With a selection, Shift-drag adds to it, Alt-drag takes away, and a drag inside it moves it (as do the arrow keys, Shift for 10 px); the bar has the same New / Add / Subtract. Ctrl+A selects all, Ctrl+Shift+I inverts, Ctrl+Shift+D brings the last selection back. The brush, the eraser and fill stay inside it; Delete empties it. A click, Ctrl+D or Esc deselects.
+- **Fill** (G) works on pixels or a mask like the brush. **Colour**: a click fills all of the layer, or the selection, with the front colour. **Linear** and **Radial**: drag a line and the front colour fades into the second along it, or around its start; the canvas shows the gradient while you drag, and Shift snaps its angle to 15° steps. On a mask it fills with Hide or Reveal.
 
 ## Network
 
@@ -119,7 +119,7 @@ what training aims for, and never touch the layer's own pixels, so you can edit 
 any time.
 
 - **+ Effect** opens tiles grouped by kind; each tile shows the effect on this layer. The kinds:
-  **Colour** (Brightness / contrast, Colour balance, Dither, Gradient map, Hue / saturation, Invert,
+  **Colour** (Brightness / contrast, Colour balance, Colormap, Dither, Gradient map, Hue / saturation, Invert,
   Levels, Posterize, Tone curve, Vignette), **Blur** (Blur, Painterly, Sharpen), **Edges** (Edges,
   Emboss), **Tone** (Threshold), **Alpha** (Choke / spread, Colour to alpha, Opacity), **Shape**
   (Stroke, Fill, Drop shadow, Glow: built from the layer's shape), **Distort** (Mirror, Polar,
@@ -155,7 +155,7 @@ any time.
   canvas shows it, after its effects, with its goals. It is on by default;
   switch it off to train the plain layer. An effect training does not see exactly is marked: **≈**
   (surrogate: Threshold is trained through a smooth step) or **not trained** (left out); point at
-  the mark for why. Effects that read neighbouring pixels make a layer on Scatter or Patches train
+  the mark for a card with the curve you see, the smooth one training uses, its slope and the equation. Effects that read neighbouring pixels make a layer on Scatter or Patches train
   on the full grid while they are on, and the Train tab says so. Mirror and Twirl do not: training
   asks the network straight at the places they read from (unless an effect that reads neighbours
   comes before them). `docs/effects.md` says how each
@@ -168,6 +168,14 @@ any time.
   small scene above the selected layer, named "<Effect> example: ...", and some are ready to train:
   press Start and watch a network learn bold shapes through Threshold, or symmetry through Mirror.
   It is one undo step.
+- **Threshold** works on brightness, opacity, or each channel on its own (**rgb**, or **rgba** with
+  opacity too). **Colormap** maps brightness, one channel or opacity onto viridis, magma, inferno,
+  plasma, cividis or turbo (Reverse flips it, Amount fades it in).
+- **Colour to alpha**: the dropper beside the colour picks from the canvas: hold the mouse down and
+  move, and the colour follows live, read from the picture before this effect; release keeps it (one
+  undo step), Esc cancels. The strip under it shows the colours around the chosen one, as transparent
+  as the effect leaves them, over the opacity curve; drag its two marks to set **Range** and
+  **Falloff**, right-click resets them.
 
 ## Tools and shortcuts
 
@@ -178,8 +186,8 @@ any time.
 | S | scale |
 | B | brush: `[` `]` size, Shift+`[` `]` hardness, 0-9 opacity (0 is 100%), X swaps the colours (on a mask, hide and reveal) |
 | E | eraser: the same keys; removes pixels, on a mask hides |
-| M | marquee: Shift square, Alt from the centre; Ctrl+D or Esc deselects; Delete empties the selection |
-| G | fill: click fills, drag lays a gradient; X swaps the colours |
+| M | marquee: Shift square, Alt from the centre; with a selection Shift-drag adds, Alt-drag subtracts, drag inside or the arrows move it; Ctrl+A all, Ctrl+Shift+I invert, Ctrl+D or Esc deselects, Ctrl+Shift+D reselects; Delete empties the selection |
+| G | fill: click fills, drag lays a gradient (Shift: 15° steps); X swaps the colours; Alt-click picks a colour |
 | H or Space | pan |
 | Wheel; Ctrl+0 or middle click | zoom; fit |
 | Ctrl+T | transform box: drag a corner to scale (Alt: about the centre), the inside to move, outside it to turn (Shift: 15° steps). Enter or Esc leaves. |
