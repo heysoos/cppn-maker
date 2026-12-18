@@ -49,6 +49,9 @@ function cppn(id: string, extra: Partial<CPPNLayer> = {}): CPPNLayer {
       z_dim: 4,
       z_scale: 1,
       output: "rgb",
+      alpha: false,
+      gradient_loop: false,
+      gradient_space: "rgb",
       gradient: [
         [0, "black"],
         [1, "white"],

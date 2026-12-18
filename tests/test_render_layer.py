@@ -113,7 +113,7 @@ def test_build_inputs_expressions_and_normalisation(ctx):
 def test_output_modes(ctx):
     region = canvas_region(CANVAS, 30, 20)
     assert (render_layer(_layer(output="rgb"), CANVAS, region, ctx)[..., 3] == 1).all()
-    assert render_layer(_layer(output="rgba"), CANVAS, region, ctx)[..., 3].std() > 0
+    assert render_layer(_layer(output="rgb", alpha=True), CANVAS, region, ctx)[..., 3].std() > 0
     red = render_layer(_layer(output="mono", gradient=[(0.0, "#000000"), (1.0, "#ff0000")]), CANVAS, region, ctx)
     assert red[..., 1:3].abs().max() == 0 and red[..., 0].max() > 0 and (red[..., 3] == 1).all()
     assert (render_layer(_layer(output="hsv"), CANVAS, region, ctx)[..., 3] == 1).all()
@@ -121,8 +121,12 @@ def test_output_modes(ctx):
 
 def test_hsv_primary_colours():
     spec = NetworkSpec(output="hsv")
-    raw = torch.tensor([[0.0, 1.0, 1.0], [1 / 3, 1.0, 1.0], [2 / 3, 1.0, 1.0], [0.5, 0.0, 0.7]])
+    from cppn_maker.render.colour_space import HUE_SCALE
+
+    turns = torch.tensor([0.0, 1 / 3, 2 / 3, 0.5, 1 + 1 / 3])  # the network's hue is in its own units: HUE_SCALE turns each
+    raw = torch.stack([turns / HUE_SCALE, torch.tensor([1.0, 1.0, 1.0, 0.0, 1.0]), torch.tensor([1.0, 1.0, 1.0, 0.7, 1.0])], dim=1)
     out = to_rgba(raw, spec)
+    assert out[4].tolist() == pytest.approx(out[1].tolist(), abs=1e-4)  # periodic
     assert out[0].tolist() == pytest.approx([1, 0, 0, 1], abs=1e-5)
     assert out[1].tolist() == pytest.approx([0, 1, 0, 1], abs=1e-5)
     assert out[2].tolist() == pytest.approx([0, 0, 1, 1], abs=1e-5)

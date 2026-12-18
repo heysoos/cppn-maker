@@ -170,6 +170,8 @@ def _training_grid(resolution: int, aspect: float) -> tuple[int, int]:
 
 def apply_net_props(layer: CPPNLayer, props: dict, z=None) -> None:
     """Set network settings (and optionally the latent) on a layer, as the set_net command does."""
+    if props.get("output") == "rgba":  # the old way to ask for transparency
+        props = {**props, "output": "rgb", "alpha": True}
     for key, value in props.items():
         if key not in _NET_FIELDS:
             raise CommandError(f"unknown network setting {key!r}")

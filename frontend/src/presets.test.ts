@@ -21,7 +21,10 @@ const layer = {
     z_dim: 3,
     z_scale: 2,
     output: "hsv",
+    alpha: true,
     gradient: [[0, "#112233"], [1, "#ffffff"]],
+    gradient_loop: true,
+    gradient_space: "oklab",
     seed: 5,
   },
 } as unknown as CPPNLayer;
@@ -46,6 +49,9 @@ describe("presetRecipe", () => {
       normalize_inputs: false,
       coord_scale: 2,
       output: "rgb",
+      alpha: false,
+      gradient_loop: false,
+      gradient_space: "rgb",
       fourier: false,
       z_dim: 16,
       z_scale: 1,
@@ -84,7 +90,7 @@ describe("presetRecipe", () => {
   it("keeps a locked latent and colour output", () => {
     const { props, z } = presetRecipe(site, layer, locks("latent", "output"));
     expect(z).toBeUndefined();
-    expect(props).toMatchObject({ z_dim: 3, z_scale: 2, output: "hsv", gradient: [[0, "#112233"], [1, "#ffffff"]] });
+    expect(props).toMatchObject({ z_dim: 3, z_scale: 2, output: "hsv", alpha: true, gradient_loop: true, gradient_space: "oklab", gradient: [[0, "#112233"], [1, "#ffffff"]] });
   });
 });
 

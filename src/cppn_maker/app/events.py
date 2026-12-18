@@ -52,7 +52,10 @@ NET_LABELS = {
     "z_dim": "Latent size",
     "z_scale": "Latent scale",
     "output": "Output",
+    "alpha": "Alpha",
     "gradient": "Gradient",
+    "gradient_loop": "Gradient loop",
+    "gradient_space": "Gradient mixing",
     "seed": "Seed",
 }
 

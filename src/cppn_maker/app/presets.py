@@ -36,7 +36,7 @@ def _website_weights(name: str) -> dict[str, torch.Tensor] | None:
 # inputs (they point at images of one project).
 PRESET_FIELDS = (
     "widths", "activation", "activations", "first_omega0", "hidden_omega0", "fourier", "fourier_dim", "fourier_scale", "fourier_mode",
-    "inputs", "normalize_inputs", "coord_scale", "z_dim", "z_scale", "output", "gradient",
+    "inputs", "normalize_inputs", "coord_scale", "z_dim", "z_scale", "output", "alpha", "gradient", "gradient_loop", "gradient_space",
 )  # fmt: skip
 MAX_USER_PRESETS = 60
 

@@ -373,14 +373,14 @@ class Trainer:
     def _asked(self, o: Objective, width: int, height: int) -> torch.Tensor | None:
         """(H, W) bool: where on the slice's grid a picture objective asks for something. None
         when it asks for the layer's transparency everywhere."""
-        chosen = [c for c in (o.channels or "rgba") if c != "a" or self._slice["layer"].net.output == "rgba"]
+        chosen = [c for c in (o.channels or "rgba") if c != "a" or self._slice["layer"].net.alpha]
         if "a" in chosen and o.outside != "free":
             return None
         return self._target(o, width, height)[..., 3] > COVERED
 
     def _situation(self, layer: CPPNLayer, spec, objectives: list[Objective]) -> tuple:
         """Changes when where the objectives ask for something might."""
-        told = json.dumps([[dataclasses.asdict(o) for o in objectives], dataclasses.asdict(layer.transform), dataclasses.asdict(layer.mask) if layer.mask else None, spec.mask_aware, spec.emphasis, layer.net.output], sort_keys=True, default=str)
+        told = json.dumps([[dataclasses.asdict(o) for o in objectives], dataclasses.asdict(layer.transform), dataclasses.asdict(layer.mask) if layer.mask else None, spec.mask_aware, spec.emphasis, layer.net.output, layer.net.alpha], sort_keys=True, default=str)
         return (told, tuple(self._slice["keys"].setdefault(o.id, self._source_key(o)) for o in objectives))
 
     def _fitted(self, doc: Document, layer: CPPNLayer, spec, objectives: list[Objective], whole: Region, keys: dict, width: int, height: int, max_zoom: float = S.MAX_ZOOM):
@@ -390,7 +390,7 @@ class Trainer:
         self._look(doc, layer, whole, None, keys)
         cover = torch.zeros(whole.height, whole.width, dtype=torch.bool, device=ctx.device)
         for o in objectives:
-            if o.outside == "fade" and "a" in (o.channels or "rgba") and layer.net.output == "rgba":
+            if o.outside == "fade" and "a" in (o.channels or "rgba") and layer.net.alpha:
                 return canvas_region(canvas, width, height), None  # a fade is measured from the whole outline
             asked = self._asked(o, whole.width, whole.height)
             cover |= True if asked is None else asked
@@ -451,7 +451,7 @@ class Trainer:
                     gaps = style_gaps([L.gram(f) for f in self._vgg(L.with_colour(made[..., :3], o.style_colour))], grams)
                 return {"type": "style", "target": palette(image[..., :3], image[..., 3] > COVERED), "layer": palette(made[..., :3]), "gaps": gaps}
             target = self._target(o, width, height)
-            chosen = [c for c in (o.channels or "rgba") if c != "a" or layer.net.output == "rgba"]
+            chosen = [c for c in (o.channels or "rgba") if c != "a" or layer.net.alpha]
             colours = [i for i, c in enumerate("rgb") if c in chosen]
             if o.source == "vignette":
                 of = "opacity" if "a" in chosen else "brightness"
@@ -660,7 +660,7 @@ class Trainer:
         if o.kind == "image":
             # Each output the objective names is trained toward the target; a layer without
             # transparency has only its colours. All of them is the default.
-            has_alpha = self._slice["layer"].net.output == "rgba"
+            has_alpha = self._slice["layer"].net.alpha
             chosen = [c for c in (o.channels or "rgba") if c != "a" or has_alpha]
             if not chosen:
                 raise ValueError("this objective trains transparency, and the layer has none: set its output to RGBA in the Network tab")

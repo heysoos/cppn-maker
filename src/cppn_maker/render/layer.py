@@ -129,6 +129,7 @@ def _layer_picture(layer_id: str, aspect: float, ctx: RenderContext) -> torch.Te
 
 
 def _hsv_to_rgb(hsv: torch.Tensor) -> torch.Tensor:
+    """Hue in turns, any real number (period 1); saturation and value in 0..1."""
     h6, s, v = hsv[:, 0] * 6.0, hsv[:, 1], hsv[:, 2]
 
     def channel(n: float) -> torch.Tensor:
@@ -138,14 +139,42 @@ def _hsv_to_rgb(hsv: torch.Tensor) -> torch.Tensor:
     return torch.stack([channel(5.0), channel(3.0), channel(1.0)], dim=1)
 
 
-def _gradient(t: torch.Tensor, stops: list[tuple[float, str]]) -> torch.Tensor:
+def _gradient_stops(stops: list[tuple[float, str]], loop: bool) -> tuple[list[float], list[tuple[float, float, float]]]:
     stops = sorted(stops, key=lambda stop: stop[0])
-    pos = torch.tensor([p for p, _ in stops], dtype=t.dtype, device=t.device)
-    cols = torch.tensor([parse_hex(c) for _, c in stops], dtype=t.dtype, device=t.device)
-    i = torch.searchsorted(pos, t.contiguous(), right=True).clamp(1, len(stops) - 1)
+    pos = [float(p) for p, _ in stops]
+    cols = [parse_hex(c) for _, c in stops]
+    if loop:
+        # After the last stop the colour blends back to the first. Stops spread over the whole
+        # range would leave that blend no room (and a jump), so they are squeezed to leave a
+        # share of one segment's size for it.
+        n = len(pos)
+        span = pos[-1] - pos[0]
+        room = 1.0 - 1.0 / n
+        if span > room:
+            pos = [pos[0] + (p - pos[0]) * room / span for p in pos]
+        pos.append(pos[0] + 1.0)
+        cols.append(cols[0])
+    return pos, cols
+
+
+def _gradient_colours(t: torch.Tensor, stops: list[tuple[float, str]], loop: bool = False, space: str = "rgb") -> torch.Tensor:
+    """Gradient colours (N, 3) at t (N,): t in 0..1 (clamped), or with `loop` any real number wrapped
+    into one turn. `space` "oklab" mixes between stops in OKLab."""
+    from . import colour_space as cs
+
+    pos_l, cols_l = _gradient_stops(stops, loop)
+    pos = torch.tensor(pos_l, dtype=t.dtype, device=t.device)
+    cols = torch.tensor(cols_l, dtype=t.dtype, device=t.device)
+    if loop:
+        t = t % 1.0
+        t = torch.where(t < pos[0], t + 1.0, t)
+    if space == "oklab":
+        cols = cs.srgb_to_oklab(cols)
+    i = torch.searchsorted(pos, t.contiguous(), right=True).clamp(1, len(pos) - 1)
     p0, p1 = pos[i - 1], pos[i]
     w = ((t - p0) / (p1 - p0).clamp_min(1e-12)).clamp(0.0, 1.0)
-    return cols[i - 1] + (cols[i] - cols[i - 1]) * w.unsqueeze(1)
+    mixed = cols[i - 1] + (cols[i] - cols[i - 1]) * w.unsqueeze(1)
+    return cs.oklab_to_srgb(mixed) if space == "oklab" else mixed
 
 
 def render_fill(layer: FillLayer, lxy: torch.Tensor, canvas_aspect: float) -> torch.Tensor:
@@ -169,16 +198,22 @@ def render_fill(layer: FillLayer, lxy: torch.Tensor, canvas_aspect: float) -> to
 
 
 def to_rgba(raw: torch.Tensor, spec: NetworkSpec) -> torch.Tensor:
-    """Network output (N, C) -> straight-alpha RGBA (N, 4)."""
-    if spec.output == "rgba":
-        return raw
+    """Network output (N, C) -> straight-alpha RGBA (N, 4). Colour channels first, then alpha if
+    the network has it (see net/cppn.py output_kinds for what each channel holds)."""
+    from . import colour_space as cs
+
     if spec.output == "hsv":
-        rgb = _hsv_to_rgb(raw)
+        rgb = _hsv_to_rgb(torch.cat([raw[:, :1] * cs.HUE_SCALE, raw[:, 1:3]], dim=1))
+    elif spec.output == "oklab":
+        lab = torch.cat([raw[:, :1], raw[:, 1:3] * cs.OKLAB_AB_RANGE], dim=1)
+        rgb = cs.oklab_to_srgb(lab)
     elif spec.output == "mono":
-        rgb = _gradient(raw[:, 0], spec.gradient)
+        t = raw[:, 0] * cs.LOOP_SCALE if spec.gradient_loop else raw[:, 0]
+        rgb = _gradient_colours(t, spec.gradient, spec.gradient_loop, spec.gradient_space)
     else:
-        rgb = raw
-    return torch.cat([rgb, torch.ones_like(rgb[:, :1])], dim=1)
+        rgb = raw[:, :3]
+    alpha = raw[:, -1:] if spec.alpha else torch.ones_like(rgb[:, :1])
+    return torch.cat([rgb, alpha], dim=1)
 
 
 def render_layer(

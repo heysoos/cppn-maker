@@ -29,13 +29,16 @@ def test_n_inputs_counts_expressions_and_images():
     assert n_inputs(spec) == 4 + 1
 
 
-@pytest.mark.parametrize("output, c", [("rgb", 3), ("hsv", 3), ("mono", 1), ("rgba", 4)])
-def test_output_shape_and_range(device, output, c):
-    spec = NetworkSpec(**SMALL, output=output)
+@pytest.mark.parametrize("output, alpha, c", [("rgb", False, 3), ("hsv", False, 3), ("mono", False, 1), ("rgb", True, 4), ("oklab", True, 4), ("mono", True, 2)])
+def test_output_shape_and_range(device, output, alpha, c):
+    spec = NetworkSpec(**SMALL, output=output, alpha=alpha)
     assert out_channels(spec) == c
     out = _run(spec, device)
     assert out.shape == (500, c) and out.dtype == torch.float32
-    assert out.min() >= 0 and out.max() <= 1
+    if output in ("rgb", "mono"):
+        assert out.min() >= 0 and out.max() <= 1
+    else:  # hue is unbounded, OKLab's a and b run -1..1
+        assert out[:, -1:].min() >= 0 and out[:, -1:].max() <= 1 and out.abs().max() < 50
 
 
 def test_same_seed_same_image_different_seed_differs(device):
@@ -128,7 +131,7 @@ def test_shape_signature_tracks_shape_fields_only():
     assert shape_signature(base) == shape_signature(NetworkSpec(**SMALL, coord_scale=5.0, z_scale=3.0))
     assert shape_signature(base) != shape_signature(NetworkSpec(**SMALL, seed=1))
     assert shape_signature(base) != shape_signature(NetworkSpec(widths=[32, 16], z_dim=4))
-    assert shape_signature(base) != shape_signature(NetworkSpec(**SMALL, output="rgba"))
+    assert shape_signature(base) != shape_signature(NetworkSpec(**SMALL, output="rgb", alpha=True))
     assert shape_signature(base) != shape_signature(NetworkSpec(**SMALL, inputs=["x", "y"]))
 
 

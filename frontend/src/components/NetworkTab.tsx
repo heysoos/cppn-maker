@@ -115,7 +115,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
   const lockedWidths = () => new Map(net.widths.flatMap((w, i) => (useApp.getState().locks[`${id}/w${i}`] ? [[i, w] as [number, number]] : [])));
   const outputPictures: Record<NetworkSpec["output"], string> = {
     rgb: RGB_PICTURE + ", var(--c-well)",
-    rgba: RGB_PICTURE + ", repeating-conic-gradient(var(--c-check-a) 0% 25%, var(--c-check-b) 0% 50%) 0 0 / 8px 8px",
+    oklab: "radial-gradient(closest-side, var(--c-ink-faint), transparent), var(--g-oklab-wheel)",
     hsv: "radial-gradient(closest-side, var(--c-ink-faint), transparent), var(--g-hue-wheel)",
     mono: `linear-gradient(90deg, ${net.gradient.map(([p, c]) => `${c} ${p * 100}%`).join(", ")})`,
   };
@@ -219,6 +219,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         <div data-link="out">
           <Setting spec={NETWORK.output} bare value={net.output} columns={4} options={NETWORK.output.options.map((o) => ({ ...o, picture: outputPictures[o.value], link: "out" }))} onChange={(output) => void restart({ output })} />
         </div>
+        <Setting spec={NETWORK.alpha} value={net.alpha} onChange={(alpha) => void restart({ alpha })} />
         {net.output === "mono" && (
           <div className="gradient">
             <div className="gradient-bar" style={{ backgroundImage: outputPictures.mono }} />
@@ -232,6 +233,8 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
               </div>
             ))}
             <Button onClick={() => set({ gradient: [...net.gradient, [1, net.gradient[net.gradient.length - 1][1]]] })}>Add a colour</Button>
+            <Setting spec={NETWORK.gradient_loop} value={net.gradient_loop} onChange={(gradient_loop) => set({ gradient_loop })} />
+            <Setting spec={NETWORK.gradient_space} value={net.gradient_space} onChange={(gradient_space) => set({ gradient_space })} />
           </div>
         )}
       </Section>

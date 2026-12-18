@@ -1,0 +1,67 @@
+"""Colour-space maths on tensors, all differentiable almost everywhere: sRGB <-> linear light <->
+OKLab (Björn Ottosson's matrices), and a hue-preserving gamut clip. Colours are (..., 3)."""
+
+from __future__ import annotations
+
+import torch
+
+HUE_SCALE = 0.12  # network hue output -> turns: a fresh network's hue spans about one turn
+LOOP_SCALE = 0.2  # likewise for a looped gradient: about one to two loops over the picture
+CLIP_STEPS = 12  # bisection steps of the gamut clip
+OKLAB_AB_RANGE = 0.35  # the a and b outputs (tanh, -1..1) are scaled to about this
+
+_TO_LMS = ((0.4122214708, 0.5363325363, 0.0514459929), (0.2119034982, 0.6806995451, 0.1073969566), (0.0883024619, 0.2817188376, 0.6299787005))
+_LMS_TO_LAB = ((0.2104542553, 0.7936177850, -0.0040720468), (1.9779984951, -2.4285922050, 0.4505937099), (0.0259040371, 0.7827717662, -0.8086757660))
+_LAB_TO_LMS = ((1.0, 0.3963377774, 0.2158037573), (1.0, -0.1055613458, -0.0638541728), (1.0, -0.0894841775, -1.2914855480))
+_LMS_TO_RGB = ((4.0767416621, -3.3077115913, 0.2309699292), (-1.2684380046, 2.6097574011, -0.3413193965), (-0.0041960863, -0.7034186147, 1.7076147010))
+
+
+def _mat(rows, like: torch.Tensor) -> torch.Tensor:
+    return torch.tensor(rows, dtype=like.dtype, device=like.device)
+
+
+def srgb_to_linear(c: torch.Tensor) -> torch.Tensor:
+    return torch.where(c <= 0.04045, c / 12.92, ((c.clamp_min(0.04045) + 0.055) / 1.055) ** 2.4)
+
+
+def linear_to_srgb(c: torch.Tensor) -> torch.Tensor:
+    return torch.where(c <= 0.0031308, c * 12.92, 1.055 * c.clamp_min(0.0031308) ** (1.0 / 2.4) - 0.055)
+
+
+def linear_to_oklab(rgb: torch.Tensor) -> torch.Tensor:
+    lms = rgb @ _mat(_TO_LMS, rgb).T
+    return torch.sign(lms) * lms.abs().pow(1.0 / 3.0) @ _mat(_LMS_TO_LAB, rgb).T
+
+
+def oklab_to_linear(lab: torch.Tensor) -> torch.Tensor:
+    """Linear sRGB, not clipped: saturated OKLab colours land outside 0..1."""
+    lms = (lab @ _mat(_LAB_TO_LMS, lab).T) ** 3
+    return lms @ _mat(_LMS_TO_RGB, lab).T
+
+
+def gamut_clip(lab: torch.Tensor) -> torch.Tensor:
+    """OKLab (..., 3) -> linear sRGB in 0..1. A colour outside the gamut keeps its lightness and
+    hue and loses just enough chroma to fit (found by bisection, which carries no gradient: the
+    chroma it settles on is treated as a constant), where clamping each channel would turn it."""
+    lab = torch.cat([lab[..., :1].clamp(0.0, 1.0), lab[..., 1:]], dim=-1)
+    lin = oklab_to_linear(lab)
+    inside = ((lin >= -1e-5) & (lin <= 1.0 + 1e-5)).all(dim=-1, keepdim=True)
+    with torch.no_grad():
+        lo, hi = torch.zeros_like(lab[..., :1]), torch.ones_like(lab[..., :1])
+        chroma = lab[..., 1:]
+        for _ in range(CLIP_STEPS):
+            mid = (lo + hi) / 2
+            candidate = oklab_to_linear(torch.cat([lab[..., :1], chroma * mid], dim=-1))
+            ok = ((candidate >= 0.0) & (candidate <= 1.0)).all(dim=-1, keepdim=True)
+            lo, hi = torch.where(ok, mid, lo), torch.where(ok, hi, mid)
+    scaled = oklab_to_linear(torch.cat([lab[..., :1], chroma * lo], dim=-1))
+    return torch.where(inside, lin, scaled).clamp(0.0, 1.0)  # the clamp only trims rounding
+
+
+def oklab_to_srgb(lab: torch.Tensor) -> torch.Tensor:
+    """OKLab (..., 3) -> gamma-encoded sRGB in 0..1, out-of-gamut colours clipped by hue."""
+    return linear_to_srgb(gamut_clip(lab))
+
+
+def srgb_to_oklab(rgb: torch.Tensor) -> torch.Tensor:
+    return linear_to_oklab(srgb_to_linear(rgb))
