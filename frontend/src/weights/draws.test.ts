@@ -74,3 +74,13 @@ describe("draw glyphs", () => {
     expect(glyphSample("sparse").filter((v) => v === 0).length).toBeGreaterThan(glyphSample("sparse").length / 2);
   });
 });
+
+describe("sign colours", () => {
+  it("each view has its own pair of theme colours", async () => {
+    const { signColours } = await import("./draws");
+    expect(signColours("w")).toEqual(["--c-wpos", "--c-wneg"]);
+    expect(signColours("d")).toEqual(["--c-dpos", "--c-dneg"]);
+    expect(signColours("g")).toEqual(["--c-gpos", "--c-gneg"]);
+    expect(new Set(["w", "d", "g"].flatMap((m) => signColours(m as "w")))).toHaveProperty("size", 6);
+  });
+});

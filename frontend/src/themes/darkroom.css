@@ -24,6 +24,13 @@
   --c-paper: #ffffff;
   --c-series-1: #f0a63a;
   --c-series-2: #6fb3e0;
+  /* signed values (Paul Tol BuRd, PRGn, BrBG): weights, their change (Δ), their gradients (∇) */
+  --c-wpos: #d6604d;
+  --c-wneg: #4393c3;
+  --c-dpos: #5aae61;
+  --c-dneg: #9970ab;
+  --c-gpos: #bf812d;
+  --c-gneg: #35978f;
   --c-series-3: #8fd18a;
   --c-series-4: #e07a9a;
   --c-series-5: #b79be8;

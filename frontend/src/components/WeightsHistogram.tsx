@@ -2,7 +2,7 @@
 // stretch is the part of the ruler the histogram spans, so a draw spreading wider shows as a longer
 // stretch instead of a histogram that looks the same at every scale.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { histRange, niceStep, spread } from "../weights/draws";
+import { histRange, niceStep, signColours, spread } from "../weights/draws";
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const fmt = (v: number) => (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1));
@@ -12,7 +12,7 @@ const BINS = 31;
 export const countLabel = (n: number) => `${n.toLocaleString()} params`;
 
 /** `ruler`: the ruler's half-length, fixed; "grow": it lengthens as the values spread and never shrinks back. */
-export function WeightsHistogram({ values, ruler, title, className }: { values: ArrayLike<number> | null; ruler: number | "grow"; title: string; className?: string }) {
+export function WeightsHistogram({ values, ruler, title, className, colours = "w" }: { values: ArrayLike<number> | null; ruler: number | "grow"; title: string; className?: string; /** whose sign colours: weights or their change */ colours?: "w" | "d" }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const grown = useRef({ title, r: 0 });
@@ -34,7 +34,7 @@ export function WeightsHistogram({ values, ruler, title, className }: { values: 
     const g = c.getContext("2d")!;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
-    const [pos, neg, line, faint, dim, ink, lit] = ["--c-accent", "--c-series-2", "--c-line", "--c-ink-faint", "--c-ink-dim", "--c-ink", "--c-ruler"].map(css);
+    const [pos, neg, line, faint, dim, ink, lit] = [...signColours(colours), "--c-line", "--c-ink-faint", "--c-ink-dim", "--c-ink", "--c-ruler"].map(css);
     const n = values?.length ?? 0;
     g.font = "600 11px system-ui, sans-serif";
     g.fillStyle = ink;
@@ -133,7 +133,7 @@ export function WeightsHistogram({ values, ruler, title, className }: { values: 
     if (la > pad.l + 34) g.fillText(`−${fmt(R)}`, pad.l, ly);
     g.textAlign = "right";
     if (ra + rw < pad.l + iw - 34) g.fillText(fmt(R), pad.l + iw, ly);
-  }, [values, ruler, title, size]);
+  }, [values, ruler, title, size, colours]);
 
   return <canvas ref={canvas} className={className ?? "weights-hist"} />;
 }

@@ -422,7 +422,7 @@ export function StartingWeights({ layer, restart, reseed }: { layer: CPPNLayer; 
               <span>as drawn, before training</span>
             </div>
           </div>
-          <div {...helpAttrs("Weights now", "Every weight and bias in this network, blue below zero, orange above. Follows the pad, training and your edits.")}>
+          <div {...helpAttrs("Weights now", "Every weight and bias in this network, blue below zero, red above. Follows the pad, training and your edits.")}>
             <WeightsHistogram values={values} ruler={rulerMax(net)} title={countLabel(paramTotal(net))} />
           </div>
           {scheme === "student_t" && <Setting spec={NETWORK.init_nu} value={net.init_nu ?? DEFAULT_NET.init_nu} onChange={(init_nu) => void restart({ init_nu })} />}
