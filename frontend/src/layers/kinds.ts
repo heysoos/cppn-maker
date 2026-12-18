@@ -13,8 +13,15 @@ export function brushTarget(layer: Layer, on: "mask" | "layer"): "mask" | "layer
   return hasPixels(layer) ? "layer" : "locked";
 }
 
-/** What the brush paints when it is picked (B, or the tool button): a live layer's mask, since it
- * has no pixels; otherwise what it painted last. */
-export function brushOnPick(layer: Layer | null, on: "mask" | "layer"): "mask" | "layer" {
-  return layer && on === "layer" && !hasPixels(layer) ? "mask" : on;
+/** What the brush paints when it is picked (B, or the tool button): what it painted last. Pixels on a
+ * live layer go on a new layer above it (strokeWhere), so the mask is only ever painted on purpose. */
+export function brushOnPick(_layer: Layer | null, on: "mask" | "layer"): "mask" | "layer" {
+  return on;
+}
+
+/** Where a stroke of this tool goes: on the layer ("here"), on a new paint layer added above it in
+ * the same undo step ("above"), or nowhere ("locked": erasing pixels a live layer does not have). */
+export function strokeWhere(layer: Layer, on: "mask" | "layer", tool: "brush" | "eraser" | "fill"): "here" | "above" | "locked" {
+  if (brushTarget(layer, on) !== "locked") return "here";
+  return tool === "eraser" ? "locked" : "above";
 }

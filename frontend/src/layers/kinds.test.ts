@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Layer } from "../protocol";
-import { brushOnPick, brushTarget, hasPixels } from "./kinds";
+import { brushOnPick, brushTarget, hasPixels, strokeWhere } from "./kinds";
 
 const base = { id: "a", name: "a", visible: true, opacity: 1, blend: "normal", mask: null } as unknown as Layer;
 const cppn = { ...base, kind: "cppn" } as Layer;
@@ -18,11 +18,15 @@ describe("layer kinds", () => {
     expect(brushTarget(cppn, "layer")).toBe("locked");
     expect(brushTarget(imported, "layer")).toBe("locked");
   });
-  it("picking the brush on a live layer paints its mask; on a layer of pixels it keeps what it painted", () => {
-    expect(brushOnPick(cppn, "layer")).toBe("mask");
-    expect(brushOnPick(imported, "layer")).toBe("mask");
-    expect(brushOnPick(pixels, "layer")).toBe("layer");
+  it("picking the brush keeps painting pixels: a live layer gets a layer above, not its mask", () => {
+    expect(brushOnPick(cppn, "layer")).toBe("layer");
     expect(brushOnPick(pixels, "mask")).toBe("mask");
-    expect(brushOnPick(null, "layer")).toBe("layer");
+  });
+  it("a brush or fill stroke on a live layer paints a new layer above it; the eraser has nothing to erase there", () => {
+    expect(strokeWhere(cppn, "layer", "brush")).toBe("above");
+    expect(strokeWhere(imported, "layer", "fill")).toBe("above");
+    expect(strokeWhere(cppn, "layer", "eraser")).toBe("locked");
+    expect(strokeWhere(cppn, "mask", "eraser")).toBe("here");
+    expect(strokeWhere(pixels, "layer", "brush")).toBe("here");
   });
 });

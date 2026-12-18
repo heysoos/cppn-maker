@@ -78,7 +78,7 @@ Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight
 | `set_z` | `id`, `z` (list of numbers, `z_dim` long) |
 | `add_cppn` | `preset?` (a shape preset), `seed?`, `id?` (name the new layer, so later commands in a batch can refer to it) |
 | `add_image` | `asset`, `id?` (as for `add_cppn`) |
-| `add_paint` | `above?` |
+| `add_paint` | `above?`, `id?` |
 | `duplicate_layer`, `remove_layer` | `id` |
 | `rasterize_layer` | `id`: a CPPN layer or imported image becomes pixels at the canvas's full resolution, looking the same, ready to paint. Keeps name, blend, opacity, effects, mask and target. Stops training on it |
 | `apply_effects` | `id`: bake the layer's active effects into pixels at the canvas's full resolution (like `rasterize_layer`), then clear them. Keeps name, blend, opacity, clip, mask and target. Fails when there are no effects switched on. Stops training on it |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { helpAttrs, pointedHelp, strayHelp, useHelp } from "./help";
+import { adoptTitle, helpAttrs, pointedHelp, showStrayHelp, useHelp } from "./help";
 
 /** A stand-in for an element: its attributes, and which selectors an ancestor (or itself) matches. */
 function el(attrs: Record<string, string>, inside: string[] = []) {
@@ -10,34 +10,59 @@ function el(attrs: Record<string, string>, inside: string[] = []) {
   return self;
 }
 
-describe("help text where no help bar can show it", () => {
-  it("is given as a tooltip: the Layers panel's buttons, the top bar, the tools, dialogs", () => {
-    const button = el({ "data-help": "Add a CPPN layer" });
-    expect(strayHelp(button)).toEqual({ element: button, text: "Add a CPPN layer" });
+/** A stand-in for an element with a title, for adoptTitle. */
+function titled(attrs: Record<string, string>) {
+  const a = { ...attrs };
+  return {
+    attrs: a,
+    getAttribute: (name: string) => a[name] ?? null,
+    hasAttribute: (name: string) => name in a,
+    setAttribute: (name: string, value: string) => void (a[name] = value),
+    removeAttribute: (name: string) => void delete a[name],
+  };
+}
+
+describe("help outside the side panel", () => {
+  it("goes to the help bar too, never to a tooltip: the Layers panel, the top bar, the tools, dialogs", () => {
+    useHelp.getState().show(null);
+    showStrayHelp(el({ "data-help": "Add a CPPN layer", "data-help-name": "Add" }));
+    expect(useHelp.getState().help).toEqual({ name: "Add", text: "Add a CPPN layer", keys: null });
+    showStrayHelp(el({}));
+    expect(useHelp.getState().help).toBeNull();
   });
 
-  it("leads with the control's name when it has one", () => {
-    expect(strayHelp(el({ "data-help": "Drag to change.", "data-help-name": "Opacity" }))?.text).toBe("Opacity. Drag to change.");
+  it("is left to the panel's own scope inside one", () => {
+    useHelp.getState().show({ name: null, text: "from the panel", keys: null });
+    showStrayHelp(el({ "data-help": "Add a CPPN layer" }, [".hover-scope"]));
+    expect(useHelp.getState().help?.text).toBe("from the panel");
+    useHelp.getState().show(null);
   });
 
-  it("is left to the help bar inside a panel that has one", () => {
-    expect(strayHelp(el({ "data-help": "Add a CPPN layer" }, [".hover-scope"]))).toBeNull();
+  it("a plain title becomes help, so the browser shows no tooltip, and the control keeps its name", () => {
+    const button = titled({ title: "Delete layer" });
+    adoptTitle(button);
+    expect(button.attrs).toEqual({ "data-help": "Delete layer", "aria-label": "Delete layer", "data-help-title": "" });
   });
 
-  it("is nothing for what has no help, or is no element", () => {
-    expect(strayHelp(el({}))).toBeNull();
-    expect(strayHelp(null)).toBeNull();
-    expect(strayHelp({} as any)).toBeNull(); // a text node, the document
+  it("a title that changes later (Hide, then Show) replaces the help it gave before", () => {
+    const button = titled({ title: "Hide" });
+    adoptTitle(button);
+    button.setAttribute("title", "Show");
+    adoptTitle(button);
+    expect(button.attrs).toEqual({ "data-help": "Show", "aria-label": "Show", "data-help-title": "" });
+  });
+
+  it("help already there wins over a title, and an aria-label stays", () => {
+    const button = titled({ title: "Delete", "data-help": "Removes the layer.", "aria-label": "Remove" });
+    adoptTitle(button);
+    expect(button.attrs).toEqual({ "data-help": "Removes the layer.", "aria-label": "Remove" });
+    expect(() => adoptTitle(null)).not.toThrow();
   });
 });
 
 describe("the keys line", () => {
   it("is kept apart from the help, so help never repeats the gestures", () => {
     expect(helpAttrs("Zoom", "How far the picture is zoomed.", "Drag · Right-click: reset")).toEqual({ "data-help": "How far the picture is zoomed.", "data-help-name": "Zoom", "data-help-keys": "Drag · Right-click: reset" });
-  });
-
-  it("follows the help in a tooltip", () => {
-    expect(strayHelp(el({ "data-help": "How far.", "data-help-name": "Zoom", "data-help-keys": "Drag" }))?.text).toBe("Zoom. How far. (Drag)");
   });
 });
 

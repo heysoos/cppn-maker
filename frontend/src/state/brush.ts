@@ -24,8 +24,8 @@ export const DEFAULT_BRUSH: Brush = {
   flow: TIP_PRESETS.hard.flow,
   size: 0.3,
   opacity: 1,
-  erase: true,
-  on: "mask",
+  erase: false,
+  on: "layer",
   colour: "#ffffff", // theme-ok: paint, not a UI colour
   background: "#000000", // theme-ok: paint, not a UI colour
 };

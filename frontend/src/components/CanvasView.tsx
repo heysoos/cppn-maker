@@ -16,7 +16,7 @@ import { marks, newGestureId, paints, selectedLayer, selectedLayers, useApp, typ
 import { strokeCommand } from "../state/brush";
 import { fillCommand, selectionFromDrag, tracePath, type Selection } from "../state/selection";
 import { Stamper, type Box as TipBox } from "../render/tips";
-import { brushTarget } from "../layers/kinds";
+import { brushTarget, strokeWhere } from "../layers/kinds";
 
 
 function cssColour(name: string): [number, number, number] {
@@ -58,7 +58,7 @@ function currentView(): View {
 }
 
 /** A brush stroke being drawn, in document coordinates; `stamper` stamps its dabs in canvas pixels. */
-type Stroke = { brush: Brush; tool: "brush" | "eraser"; on: "mask" | "layer"; id: string; seed: number; points: [number, number][]; last: [number, number]; stamper: Stamper; selection: Selection | null };
+type Stroke = { brush: Brush; tool: "brush" | "eraser"; on: "mask" | "layer"; id: string; gesture?: string; seed: number; points: [number, number][]; last: [number, number]; stamper: Stamper; selection: Selection | null };
 
 /** Copy part of a stroke's coverage into the canvas the compositor reads it from (grey, in the red channel). */
 function showCoverage(canvas: HTMLCanvasElement, stamper: Stamper, box: TipBox): void {
@@ -391,7 +391,7 @@ export function CanvasView() {
 
     let shiftHeld = false;
     let altHeld = false;
-    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush" | "marquee" | "fill"; startX: number; startY: number; start: any; gesture: string; id?: string; starts?: { id: string; transform: Layer["transform"] }[]; middle?: boolean; moved?: boolean; box?: Box; handle?: number } = null;
+    let drag: null | { kind: "pan" | "move" | "rotate" | "scale" | "brush" | "marquee" | "fill"; startX: number; startY: number; start: any; gesture: string; id?: string; on?: "mask" | "layer"; starts?: { id: string; transform: Layer["transform"] }[]; middle?: boolean; moved?: boolean; box?: Box; handle?: number } = null;
     let spaceHeld = false;
 
     const onPointerDown = (event: PointerEvent) => {
@@ -402,27 +402,36 @@ export function CanvasView() {
       if (event.button !== 0 && !panning) return;
       wrap.setPointerCapture(event.pointerId);
       event.preventDefault();
-      if (panning || !layer) {
+      // pixels asked of a live layer go on a new paint layer above it, added in the stroke's undo step
+      let target = layer;
+      let paintGesture: string | undefined;
+      if (layer && !panning && marks(state.tool) && strokeWhere(layer, state.brush.on, state.tool as "brush" | "eraser" | "fill") === "above") {
+        const id = `paint-${newGestureId()}`;
+        paintGesture = newGestureId();
+        state.sendCmd({ op: "add_paint", above: layer.id, id }, paintGesture); // its reply selects it
+        target = { ...layer, id, name: "Paint", kind: "image", paint: true, mask: null } as unknown as Layer;
+      }
+      if (panning || !layer || !target) {
         drag = { kind: "pan", startX: event.clientX, startY: event.clientY, start: { ...state.viewport }, gesture: "", middle: event.button === 1, moved: false };
       } else if (state.tool === "marquee") {
         const at = toDoc(event);
         draft = { tool: "marquee", from: at, to: at };
         drag = { kind: "marquee", startX: at[0], startY: at[1], start: null, gesture: "" };
-      } else if (marks(state.tool) && brushTarget(layer, state.brush.on) === "locked") {
-        // a live layer has no pixels to paint until it is rasterized: the brush bar offers that
-        state.notify(`${layer.name} is a live layer: Rasterize it, or add a layer above to paint on.`, "info");
+      } else if (marks(state.tool) && brushTarget(target, state.brush.on) === "locked") {
+        // the eraser on a live layer: it has no pixels to erase until it is rasterized
+        state.notify(`${layer.name} is a live layer: Rasterize it to erase its pixels, or erase its mask.`, "info");
         return;
       } else if (state.tool === "fill") {
         const at = toDoc(event);
         draft = { tool: "fill", from: at, to: at };
-        drag = { kind: "fill", startX: at[0], startY: at[1], start: null, gesture: "", id: layer.id };
+        drag = { kind: "fill", startX: at[0], startY: at[1], start: null, gesture: paintGesture ?? "", id: target.id, on: brushTarget(target, state.brush.on) === "layer" ? "layer" : "mask" };
       } else if (paints(state.tool)) {
         const [x, y] = toDoc(event);
         window.clearTimeout(strokeTimer);
-        const on = brushTarget(layer, state.brush.on) === "layer" ? "layer" : "mask";
+        const on = brushTarget(target, state.brush.on) === "layer" ? "layer" : "mask";
         // waiting strokes can only be drawn over where they were made: on the same layer, in the same view
-        if (pending && (pending.layer !== layer.id || pending.kind !== on || pendingView !== JSON.stringify(currentView()))) dropPending();
-        drag = { kind: "brush", startX: x, startY: y, start: null, gesture: "", id: layer.id };
+        if (pending && (pending.layer !== target.id || pending.kind !== on || pendingView !== JSON.stringify(currentView()))) dropPending();
+        drag = { kind: "brush", startX: x, startY: y, start: null, gesture: "", id: target.id };
         // from here the stroke is stamped into the picture as it grows, dab for dab as the engine will on release
         const view = currentView();
         strokeCanvas.width = glCanvas.width;
@@ -434,11 +443,11 @@ export function CanvasView() {
         const brush = state.brush;
         const seed = Math.floor(Math.random() * 2 ** 31);
         const stamper = new Stamper(strokeCanvas.width, strokeCanvas.height, Math.max(0.5, (brush.size / 2) * view.zoom * view.dpr), brush, brush.flow, seed, toDevice(x, y));
-        stroke = { brush, tool: state.tool, on, id: layer.id, seed, points: [[x, y]], last: [x, y], stamper, selection: state.selection };
-        const erase = strokeCommand(brush, state.tool, on, layer.id, [], seed).erase;
+        stroke = { brush, tool: state.tool, on, id: target.id, gesture: paintGesture, seed, points: [[x, y]], last: [x, y], stamper, selection: state.selection };
+        const erase = strokeCommand(brush, state.tool, on, target.id, [], seed).erase;
         const hex = brush.colour.replace("#", "");
         compositor.stroke = {
-          layer: layer.id,
+          layer: target.id,
           mode: on === "mask" ? 1 : erase ? 3 : 2,
           opacity: brush.opacity,
           value: erase ? 0 : 1,
@@ -540,7 +549,7 @@ export function CanvasView() {
         }
         s.stamper.finish();
         showFresh();
-        useApp.getState().sendCmd({ ...strokeCommand(s.brush, s.tool, s.on, s.id, s.points, s.seed), ...(s.selection ? { selection: s.selection } : {}) } as Command);
+        useApp.getState().sendCmd({ ...strokeCommand(s.brush, s.tool, s.on, s.id, s.points, s.seed), ...(s.selection ? { selection: s.selection } : {}) } as Command, s.gesture);
         // the stroke joins the ones waiting for the engine, and stays on screen until its version arrives
         const b = s.stamper.box;
         const rect = { x: b.x0, y: b.y0, width: b.x1 - b.x0, height: b.y1 - b.y0 };
@@ -565,13 +574,13 @@ export function CanvasView() {
         if (draft.tool === "marquee") {
           // a click with no drag deselects
           state.setSelection(selectionFromDrag(draft.from, to, state.marqueeShape, event.shiftKey, event.altKey));
-        } else if (drag.id) {
-          const layer = state.doc?.layers.find((l) => l.id === drag!.id);
-          if (layer) {
-            const on = brushTarget(layer, state.brush.on) === "layer" ? "layer" : "mask";
+        } else if (drag.id && drag.on) {
+          const layer = { id: drag.id };
+          {
+            const on = drag.on;
             const [hide, show] = ["#000000", "#ffffff"]; // theme-ok: a mask's black and white
             const [first, second] = on === "mask" ? (state.brush.erase ? [hide, show] : [show, hide]) : [state.brush.colour, state.brush.background];
-            state.sendCmd(fillCommand(layer.id, on, state.fill, first, second, draft.from, to, state.selection) as Command);
+            state.sendCmd(fillCommand(layer.id, on, state.fill, first, second, draft.from, to, state.selection) as Command, drag.gesture || undefined);
           }
         }
         draft = null;

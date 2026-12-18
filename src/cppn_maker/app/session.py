@@ -51,7 +51,7 @@ from ..effects import registry as effect_registry
 from ..document.colour import apply_adjust_props
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, fold_freeze_readout, referenced_assets, validate
 from ..factory import new_cppn_layer, new_image_layer
-from ..net.cppn import CPPNNet, NetRegistry, build_network, load_matching, seeded_z, shape_signature
+from ..net.cppn import CPPNNet, NetRegistry, build_network, load_matching, load_overlap, reroll_signature, seeded_z, shape_signature
 from ..net import weights as wview
 from ..train.sampling import to_document
 from ..train.trainer import Trainer, through, trained_effects
@@ -464,7 +464,14 @@ class Session:
             for i in old.keys() | new.keys()
             if i not in old or i not in new or shape_signature(old[i].net) != shape_signature(new[i].net)
         } | loads.keys()
-        for i in changed:
+        # a trained network that is only reshaped keeps what it learnt (load_overlap); a new seed or
+        # new starting settings start it again from the seed
+        reshaped = {
+            i
+            for i in changed - loads.keys()
+            if i in old and i in new and old[i].trained_steps > 0 and reroll_signature(old[i].net) == reroll_signature(new[i].net)
+        }
+        for i in changed - reshaped:
             if i in old and i in new:
                 new[i].trained_steps = 0  # these weights start again from the seed
         edits = {i: s for i, s in self._edits.items() if i in old and i in new and i not in changed}
@@ -485,6 +492,8 @@ class Session:
                 load_matching(self.ctx.nets.get(new[i]), state)  # what no longer fits stays as seeded
             for i, state in edits.items():
                 load_matching(self.ctx.nets.get(new[i]), state)
+            for i in reshaped:
+                load_overlap(self.ctx.nets.get(new[i]), before_weights[i])
             for i in changed & new.keys():
                 self.ctx.nets.put_marks(i, {})  # a rebuilt network has none of its old restore points
             for i, marks in self._copied_marks.items():
@@ -1349,6 +1358,7 @@ class Session:
         asset = self.ctx.assets.add_array(np.zeros((height, width, 4), np.uint8))
         layer = new_image_layer(f"Paint {len(doc.layers) + 1}", asset)
         layer.paint = True
+        self._own_id(doc, layer, cmd)
         index = doc.layers.index(_find(doc, cmd["above"])) + 1 if cmd.get("above") else len(doc.layers)
         doc.layers.insert(index, layer)
         return "Add paint layer", layer.id, {}

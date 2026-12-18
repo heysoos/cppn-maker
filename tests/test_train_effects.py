@@ -228,19 +228,29 @@ def test_new_run_from_step_zero_clears_old_marks(tmp_path):
     assert s.train_events_of(layer)  # an edit during the run is a mark under the loss chart
     version = s.events_version
     s.train_stop()
-    s.apply({"op": "set_net", "id": layer, "props": {"widths": [8, 8]}})  # drops the training state
+    s.apply({"op": "reseed", "id": layer, "seed": 123})  # starts the weights again: drops the training state
     s.train_start(layer)
     assert s.trainer.step == 0
     assert s.train_events_of(layer) == []
     assert s.events_version > version  # so the UI refreshes
 
 
-def test_changing_the_network_mid_run_starts_the_next_run_afresh(tmp_path):
+def test_reshaping_a_trained_network_carries_its_count_on(tmp_path):
+    s, layer = _session(tmp_path)
+    _run(s, layer, 2)
+    s.train_stop()
+    s.apply({"op": "set_net", "id": layer, "props": {"widths": [8, 8]}})  # keeps the weights that fit
+    s.train_start(layer)
+    assert s.trainer.step == 2
+    s.train_stop()
+
+
+def test_rerolling_the_network_mid_run_starts_the_next_run_afresh(tmp_path):
     s, layer = _session(tmp_path)
     _run(s, layer, 2)
     s.apply({"op": "set_train", "id": layer, "props": {"lr": 0.002}})
     assert s.trainer.status == "running"
-    s.apply({"op": "set_net", "id": layer, "props": {"widths": [8, 8]}})  # while it still runs
+    s.apply({"op": "reseed", "id": layer, "seed": 123})  # while it still runs
     s.train_start(layer)
     assert s.trainer.step == 0
     assert s.train_events_of(layer) == []

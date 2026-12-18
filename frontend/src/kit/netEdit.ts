@@ -30,3 +30,9 @@ export function sectionFor(link: string): string {
   if (link.startsWith("layer:") || link.startsWith("act:")) return "Architecture";
   return "Inputs";
 }
+
+/** The settings that decide what the starting weights mean: changing one starts a trained layer
+ * again from its seed. Anything else (layers, widths, inputs, latent, channels) keeps its weights. */
+const REROLL_PROPS = ["seed", "activation", "first_omega0", "hidden_omega0", "fourier", "fourier_scale", "fourier_mode", "init", "init_weight", "init_bias", "init_nu", "init_k"];
+
+export const rerolls = (props: object) => Object.keys(props).some((k) => REROLL_PROPS.includes(k));

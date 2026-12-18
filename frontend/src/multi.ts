@@ -40,7 +40,7 @@ const SHARED_LAYER_PROPS = new Set(["visible", "opacity", "blend", "target", "cl
 /** The commands to send for an edit: the edit itself, repeated for the other selected layers when
  *  it is a setting they can share. Names, placements and latents stay with their own layer. */
 export function fanOut(cmd: Command, selected: string[], layers: Layer[]): Command[] {
-  if (selected.length < 2 || !("id" in cmd) || !selected.includes(cmd.id)) return [cmd];
+  if (selected.length < 2 || !("id" in cmd) || !cmd.id || !selected.includes(cmd.id)) return [cmd];
   const others = layers.filter((layer) => layer.id !== cmd.id && selected.includes(layer.id));
   if (cmd.op === "set_layer" && Object.keys(cmd.props).every((key) => SHARED_LAYER_PROPS.has(key))) {
     const bottom = layers[0]?.id; // the bottom layer has nothing to be clipped to

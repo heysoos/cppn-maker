@@ -54,3 +54,10 @@ describe("the eraser tool", () => {
     expect(useApp.getState().brush.tipName).toBe("chalk");
   });
 });
+
+describe("the brush to start with", () => {
+  it("paints pixels in white, not a mask", () => {
+    expect(DEFAULT_BRUSH.on).toBe("layer");
+    expect(DEFAULT_BRUSH.erase).toBe(false);
+  });
+});

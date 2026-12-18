@@ -312,14 +312,18 @@ export function ExportDialog() {
 
 export function ConfirmDialog() {
   const confirm = useUi((s) => s.confirm);
-  if (!confirm) return null;
+  return confirm ? <ConfirmBox confirm={confirm} /> : null;
+}
+
+/** A question with two answers: Cancel, and the action itself named on its button. */
+export function ConfirmBox({ confirm }: { confirm: NonNullable<ReturnType<typeof useUi.getState>["confirm"]> }) {
   return (
     <Dialog
       title={confirm.title}
       onClose={() => confirm.resolve(false)}
       footer={
         <>
-          <Button onClick={() => confirm.resolve(false)}>Keep working</Button>
+          <Button onClick={() => confirm.resolve(false)}>Cancel</Button>
           <Button kind="danger" onClick={() => confirm.resolve(true)}>
             {confirm.ok}
           </Button>

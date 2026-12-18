@@ -1,7 +1,7 @@
 // Help text lives on the element as data attributes. While the mouse is over an element inside a
 // HoverScope (the side panel's settings), the help bar under the canvas shows it: one place to
-// read, always the same place, a full line wide. Outside a HoverScope (the Layers panel, the top
-// bar, the tools, dialogs) it is shown as a tooltip instead.
+// read, always the same place, a full line wide. Everywhere else (the Layers panel, the top bar,
+// the tools, dialogs) it goes to the same bar, and a plain title is adopted as help: no tooltips.
 import { create } from "zustand";
 
 export const HELP_DEFAULT = "Point at anything to read what it does. Right-click resets a control.";
@@ -41,24 +41,40 @@ export function pointedHelp(target: Pointed): Help {
   return { name: element.getAttribute?.("data-help-name") ?? null, text, keys: element.getAttribute?.("data-help-keys") ?? null };
 }
 
-/** The help of what is pointed at, when no help bar will show it. */
-export function strayHelp<T extends Pointed>(target: T): { element: NonNullable<T>; text: string } | null {
-  const element = target?.closest?.("[data-help]");
-  const text = element?.getAttribute?.("data-help");
-  if (!element || text == null || element.closest?.(".hover-scope")) return null;
-  const name = element.getAttribute?.("data-help-name");
-  const keys = element.getAttribute?.("data-help-keys");
-  return { element: element as NonNullable<T>, text: `${name ? `${name}. ${text}` : text}${keys ? ` (${keys})` : ""}` };
+/** Help pointed at outside a HoverScope (the Layers panel, the top bar, the tools, dialogs): it goes
+ * to the same help bar. Inside one, the scope has already shown it. */
+export function showStrayHelp(target: Pointed): void {
+  if (target?.closest?.(".hover-scope")) return;
+  useHelp.getState().show(pointedHelp(target));
 }
 
-/** Show such help as the browser's own tooltip. An element's own title is left alone. */
-export function installTooltips(doc: Document): void {
-  doc.addEventListener("mouseover", (e) => {
-    const hit = strayHelp(e.target as Element | null);
-    if (!hit) return;
-    const own = hit.element.hasAttribute("title") && !hit.element.hasAttribute("data-help-tip");
-    if (own || hit.element.getAttribute("title") === hit.text) return;
-    hit.element.setAttribute("title", hit.text);
-    hit.element.setAttribute("data-help-tip", "");
-  });
+type Titled = { getAttribute(name: string): string | null; hasAttribute(name: string): boolean; setAttribute(name: string, value: string): void; removeAttribute(name: string): void } | null;
+
+/** Turn a plain title into help, so the browser never shows its own tooltip: help already there
+ * wins, and the title stays the control's accessible name. */
+export function adoptTitle(element: Titled): void {
+  const title = element?.getAttribute("title");
+  if (!element || title == null) return;
+  const adopted = element.hasAttribute("data-help-title"); // its help came from an earlier title
+  if (adopted || !element.hasAttribute("aria-label")) element.setAttribute("aria-label", title);
+  if (adopted || !element.hasAttribute("data-help")) {
+    element.setAttribute("data-help", title);
+    element.setAttribute("data-help-title", "");
+  }
+  element.removeAttribute("title");
+}
+
+/** All help, everywhere, shows in the help bar: titles are adopted as the mouse reaches them
+ * (before any panel reads them), and help outside the panels is shown as well. */
+export function installHelp(doc: Document): void {
+  doc.addEventListener(
+    "mouseover",
+    (e) => {
+      const target = e.target as Element | null;
+      if (!target?.closest) return;
+      for (let t = target.closest("[title]"); t; t = t.parentElement?.closest("[title]") ?? null) adoptTitle(t);
+      showStrayHelp(target);
+    },
+    true,
+  );
 }

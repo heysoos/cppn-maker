@@ -30,7 +30,7 @@ import { ActivationGlyph, defaultAct, nextAct, ShapeRows } from "./ShapeRows";
 import { Variations } from "./Variations";
 import { StartingWeights, WeightsActions } from "./StartingWeights";
 import { setRail } from "../kit/rail";
-import { sectionFor } from "../kit/netEdit";
+import { rerolls, sectionFor } from "../kit/netEdit";
 
 type NetProps = Extract<Command, { op: "set_net" }>["props"];
 
@@ -50,13 +50,18 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
   const id = layer.id;
   const set = (props: NetProps, gesture?: string) => sendCmd({ op: "set_net", id, props }, gesture);
 
-  /** Changes that rebuild the network throw away training: ask first when there is some. */
+  /** A new seed or new starting settings start a trained layer again: ask first. */
   const mayRestart = async () =>
     layer.trained_steps === 0 ||
-    (await ask("Start this layer again?", `It has been trained for ${layer.trained_steps} steps. This change starts its network again from the seed. You can undo it.`, "Start again"));
-  /** Whether the change went ahead: a trained layer asks first. */
+    (await ask("Reroll this layer?", `It has been trained for ${layer.trained_steps} steps. This starts its weights again from the seed. Undo brings them back.`, "Reroll"));
+  /** Reshaping keeps the trained weights that fit, so it needs no question. */
+  const reshaped = () => {
+    if (layer.trained_steps > 0) useApp.getState().notify("Reshaped · trained weights kept");
+    return true;
+  };
+  /** Whether the change went ahead: a reroll of a trained layer asks first. */
   const restart = async (props: NetProps) => {
-    if (!(await mayRestart())) return false;
+    if (rerolls(props) ? !(await mayRestart()) : !reshaped()) return false;
     set(props);
     return true;
   };
@@ -68,7 +73,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
   const setOutput = (output: NetworkSpec["output"]) => {
     if (output === net.output) return;
     set({ output });
-    if (layer.trained_steps > 0 && outputRestarts(net.output, output)) useApp.getState().notify("Network started again · Undo to get it back");
+    if (outputRestarts(net.output, output)) reshaped();
   };
   const reseed = async (seed: number) => {
     if (await mayRestart()) sendCmd({ op: "reseed", id, seed });
@@ -76,7 +81,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
 
   const addImageInput = async () => {
     const asset = await chooseImage();
-    if (asset && (await mayRestart())) set({ image_inputs: [...net.image_inputs, { asset: asset.id, gain: 1 }] });
+    if (asset && reshaped()) set({ image_inputs: [...net.image_inputs, { asset: asset.id, gain: 1 }] });
   };
 
   /** New seed, shape, inputs, input scale and latent in one undo step; anything locked stays as it is. */
@@ -143,7 +148,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
   };
 
   const editor = (full: boolean) => (
-    <InputsEditor layer={layer} setNet={set} mayRestart={mayRestart} onAddImage={() => void addImageInput()} full={full}>
+    <InputsEditor layer={layer} setNet={set} mayRestart={async () => reshaped()} onAddImage={() => void addImageInput()} full={full}>
       {imageRows}
     </InputsEditor>
   );

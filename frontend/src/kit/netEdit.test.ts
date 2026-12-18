@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addLayer, dragUnits, nextOutput, sectionFor } from "./netEdit";
+import { addLayer, dragUnits, nextOutput, rerolls, sectionFor } from "./netEdit";
 
 describe("the diagram's edits", () => {
   it("clicking the output steps through the output choices in order", () => {
@@ -32,5 +32,14 @@ describe("clicking a pill", () => {
     expect(sectionFor("layer:1")).toBe("Architecture");
     expect(sectionFor("act:0")).toBe("Architecture");
     expect(sectionFor("out")).toBe("Output");
+  });
+});
+
+describe("which changes start a trained layer again", () => {
+  it("a new seed or new starting settings reroll it", () => {
+    for (const props of [{ seed: 3 }, { activation: "sine" }, { first_omega0: 20 }, { fourier: true }, { fourier_scale: 4 }, { init: "he" }]) expect(rerolls(props)).toBe(true);
+  });
+  it("reshaping keeps its weights", () => {
+    for (const props of [{ widths: [8, 8, 8] }, { z_dim: 8 }, { inputs: ["x"] }, { fourier_dim: 32 }, { alpha: true }, { output: "mono" }, { image_inputs: [] }]) expect(rerolls(props)).toBe(false);
   });
 });

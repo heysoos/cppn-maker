@@ -352,7 +352,7 @@ export type Command =
   | { op: "set_rate"; id: string; column: number; neuron?: number; input?: number; scale?: number; frozen?: boolean }
   | { op: "reset_rates"; id: string; column?: number; neuron?: number; input?: number }
   | { op: "set_z"; id: string; z: number[] }
-  | { op: "add_paint"; above?: string }
+  | { op: "add_paint"; above?: string; id?: string }
   // with `tip`, dabs of that tip (`flow` per dab, `seed` for its random parts); without, the original line brush (`feather`)
   | { op: "paint"; id: string; on: "mask" | "layer"; points: [number, number][]; size: number; feather?: number; opacity: number; erase: boolean; colour?: string; tip?: Tip; flow?: number; seed?: number; selection?: Selection }
   // fill all of a layer, or a selection, with a colour or a gradient; clear empties a selection

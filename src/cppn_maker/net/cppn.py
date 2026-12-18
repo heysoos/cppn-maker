@@ -401,6 +401,51 @@ def load_matching(net: CPPNNet, state: dict[str, torch.Tensor]) -> int:
     return copied
 
 
+def reroll_signature(spec: NetworkSpec) -> tuple:
+    """The fields that decide what the starting weights mean. Changing one starts the network again;
+    any other reshaping (layers, widths, inputs, latent, channels) keeps the weights that fit."""
+    return (
+        spec.activation,
+        spec.first_omega0,
+        spec.hidden_omega0,
+        spec.fourier,
+        spec.fourier_scale,
+        spec.fourier_mode,
+        spec.seed,
+        *_init_signature(spec),
+    )
+
+
+@torch.no_grad()
+def load_overlap(net: CPPNNet, state: dict[str, torch.Tensor]) -> None:
+    """Carry trained weights into a reshaped network so its picture barely moves.
+
+    Where a tensor kept its shape it is copied. Where it grew, the part that fits is copied, the old
+    neurons ignore the new inputs (their extra columns are zero) and new neurons keep their seeded
+    weights, so they can still learn. A layer added at the end of a tanh network starts as a pass-
+    through (identity, no bias); for sine and Gabor networks it keeps its seeded weights."""
+    own = net.state_dict()
+    for key, target in own.items():
+        old = state.get(key)
+        if old is None:
+            continue
+        old = old.to(target.device, target.dtype)
+        if old.shape == target.shape:
+            target.copy_(old)
+        elif old.dim() == target.dim() == 2:
+            rows, cols = min(old.shape[0], target.shape[0]), min(old.shape[1], target.shape[1])
+            target[:rows, cols:] = 0
+            target[:rows, :cols] = old[:rows, :cols]
+        elif old.dim() == target.dim() == 1:
+            n = min(old.shape[0], target.shape[0])
+            target[:n] = old[:n]
+    if not (net.sine or net.mfn):
+        for i, lin in enumerate(net.hidden):
+            if f"hidden.{i}.weight" not in state and lin.in_features == lin.out_features:
+                lin.weight.copy_(torch.eye(lin.in_features))
+                lin.bias.zero_()
+
+
 def build_network(spec: NetworkSpec, device) -> CPPNNet:
     # A network can be asked for in the middle of a render, which computes in inference mode.
     # Weights made there could never be trained, so they are always made outside it.
