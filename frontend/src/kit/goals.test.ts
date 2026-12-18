@@ -70,3 +70,21 @@ describe("+ Goal: a source, then a method", () => {
     expect(goalName(newObjective("spectral", null))).toBe("Falloff");
   });
 });
+
+describe("goal kind badges", () => {
+  it("each goal shows the icon it was picked by in the + Goal menu", async () => {
+    const { goalBadge } = await import("../settings/objectives");
+    const o = (kind: Parameters<typeof newObjective>[0], source: Parameters<typeof newObjective>[2] = "image", asset: string | null = "x") => newObjective(kind, asset, source);
+    expect(goalBadge(o("image"))).toBe("image");
+    expect(goalBadge(o("image", "layers"))).toBe("layers");
+    expect(goalBadge(o("image", "layer"))).toBe("layer");
+    expect(goalBadge(o("image", "original"))).toBe("original");
+    expect(goalBadge(o("image", "vignette", null))).toBe("vignette");
+    expect(goalBadge(o("style"))).toBe("style");
+    expect(goalBadge(o("style", "original"))).toBe("style");
+    expect(goalBadge(o("spectral"))).toBe("detail");
+    expect(goalBadge(o("spectral", "image", null))).toBe("falloff");
+    expect(goalBadge(o("anchor", "image", null))).toBe("anchor");
+    expect(goalBadge(o("text", "image", null))).toBeNull();
+  });
+});
