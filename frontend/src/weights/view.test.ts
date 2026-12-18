@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barRange, columnSizes, decode, hit, layout, neuronLabel, topInputs, weight } from "./view";
+import { barRange, columnSizes, decode, cellAt, cellGrid, hit, layout, neuronLabel, outgoing, topInputs, weight } from "./view";
 
 const b64 = (values: number[]) => {
   const bytes = new Uint8Array(new Float32Array(values).buffer);
@@ -55,6 +55,26 @@ describe("weights view", () => {
     expect(cols[2].ys[0]).toBeCloseTo(50);
     expect(hit(cols, 290, 50)).toEqual({ column: 2, index: 0 });
     expect(hit(cols, 150, 2)).toBeNull();
+  });
+
+  it("reads a neuron's outgoing weights from the next layer", () => {
+    const view = decode(RAW);
+    expect(outgoing(view, 1, 0)).toEqual([2]); // layer 1's first neuron feeds the output with 2
+    expect(outgoing(view, 1, 1)).toEqual([-1]);
+    expect(outgoing(view, 2, 0)).toEqual([]); // the output feeds nothing
+  });
+
+  it("lays a neuron's weights out as square cells that fit the box, never huge", () => {
+    expect(cellGrid(3, 300, 100)).toEqual({ cols: 3, rows: 1, size: 18 }); // a few: one row of 18 px cells
+    const g = cellGrid(256, 290, 90);
+    expect(g.cols * g.size).toBeLessThanOrEqual(290);
+    expect(g.rows * g.size).toBeLessThanOrEqual(90);
+    expect(g.cols * g.rows).toBeGreaterThanOrEqual(256);
+    expect(g.size).toBeGreaterThanOrEqual(7); // as large as fits: 256 cells in 290 x 90 leaves about 9 px
+    expect(cellAt(g, g.size * 2.5, g.size * 1.5, 256)).toBe(g.cols + 2);
+    expect(cellAt(g, -1, 0, 256)).toBeNull();
+    expect(cellAt(cellGrid(5, 300, 100), 18 * 4.5, 18 * 0.5, 5)).toBe(4);
+    expect(cellAt(cellGrid(5, 300, 100), 18 * 5.5, 18 * 0.5, 5)).toBeNull(); // past the last cell
   });
 
   it("packs a dense column into the height", () => {

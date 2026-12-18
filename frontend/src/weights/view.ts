@@ -2,9 +2,11 @@
 // a chain of matrices, each row one neuron's incoming weights. The drawer draws them as columns of
 // neurons: the inputs first, then one column per layer.
 
+/** Where weights can be put back to: the seed's draw, what a preset loaded, where training stopped. */
+export type RestorePoint = "seed" | "preset" | "trained";
 export type WeightLayer = { rows: number; cols: number; w: Float32Array; b: Float32Array | null };
-export type WeightsView = { layers: WeightLayer[]; inputs: string[]; outputs: string[]; version: number; original: boolean };
-type Raw = { layers: { rows: number; cols: number; w: string; b: string | null }[]; inputs: string[]; outputs: string[]; version: number; original: boolean };
+export type WeightsView = { layers: WeightLayer[]; inputs: string[]; outputs: string[]; version: number; original: boolean; restore: RestorePoint[] };
+type Raw = { layers: { rows: number; cols: number; w: string; b: string | null }[]; inputs: string[]; outputs: string[]; version: number; original: boolean; restore?: RestorePoint[] };
 
 const floats = (b64: string) => {
   const s = atob(b64);
@@ -14,7 +16,7 @@ const floats = (b64: string) => {
 };
 
 export function decode(raw: Raw): WeightsView {
-  return { ...raw, layers: raw.layers.map((l) => ({ rows: l.rows, cols: l.cols, w: floats(l.w), b: l.b === null ? null : floats(l.b) })) };
+  return { ...raw, restore: raw.restore ?? ["seed"], layers: raw.layers.map((l) => ({ rows: l.rows, cols: l.cols, w: floats(l.w), b: l.b === null ? null : floats(l.b) })) };
 }
 
 export const weight = (l: WeightLayer, neuron: number, input: number) => l.w[neuron * l.cols + input];
@@ -40,6 +42,35 @@ export function barRange(values: ArrayLike<number>): number {
   let most = 0;
   for (let i = 0; i < values.length; i++) most = Math.max(most, Math.abs(values[i]));
   return Math.max(1, Math.ceil(most * 1.25));
+}
+
+/** The weights a neuron sends on: from `column`'s neuron `index` to each neuron of the next column. */
+export function outgoing(view: WeightsView, column: number, index: number): number[] {
+  const next = view.layers[column];
+  if (!next || column < 0) return [];
+  return Array.from({ length: next.rows }, (_, j) => weight(next, j, index));
+}
+
+export type Grid = { cols: number; rows: number; size: number };
+
+/** Square cells for `n` weights in a width x height box: as large as fit, at most 18 px, row by row. */
+export function cellGrid(n: number, width: number, height: number): Grid {
+  for (let size = 18; size > 2; size -= 0.5) {
+    const cols = Math.max(1, Math.floor(width / size));
+    const rows = Math.ceil(n / cols);
+    if (rows * size <= height) return { cols: Math.min(cols, n), rows, size };
+  }
+  const cols = Math.max(1, Math.floor(width / 2));
+  return { cols: Math.min(cols, n), rows: Math.ceil(n / cols), size: 2 };
+}
+
+/** Which of the `n` cells is under the point, or null. */
+export function cellAt(g: Grid, x: number, y: number, n: number): number | null {
+  const c = Math.floor(x / g.size);
+  const r = Math.floor(y / g.size);
+  if (x < 0 || y < 0 || c >= g.cols) return null;
+  const i = r * g.cols + c;
+  return i < n ? i : null;
 }
 
 export type Column = { x: number; ys: number[]; step: number };

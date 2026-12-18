@@ -280,6 +280,15 @@
   flex-wrap: wrap;
 }
 
+.neuron-head:first-child {
+  flex-wrap: nowrap;
+}
+
+.neuron-head:first-child .neuron-name {
+  flex: 1;
+  text-align: center;
+}
+
 .neuron-name {
   min-width: 0;
   white-space: nowrap;
@@ -287,11 +296,53 @@
   text-overflow: ellipsis;
 }
 
-.neuron-rows {
+/* The picked neuron's bias, then its weights in and out as grids of cells. */
+.neuron-grids {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: var(--s-1) var(--s-2);
+}
+
+.neuron-grid-title,
+.weights-restore-label {
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+}
+
+.neuron-cells {
+  flex-basis: 0;
+  min-height: 18px;
+  overflow: hidden;
+}
+
+.neuron-cells canvas {
+  display: block;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.neuron-readout {
+  padding: 2px var(--s-2) var(--s-1);
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.neuron-none {
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-3);
+  color: var(--c-ink-dim);
+  text-align: center;
+}
+
+.weights-restore {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
 }
 
 .weight-row {
@@ -351,3 +402,4 @@
 .weight-fill[data-sign="neg"] {
   background: var(--c-series-2);
 }
+
