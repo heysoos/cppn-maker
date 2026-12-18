@@ -24,7 +24,8 @@ user can now do, not how. Lead with whether old projects still open.
 - [ ] `docs/guide.md`: each new panel or tool, a few lines
 - [ ] `docs/effects.md`: new effects
 - [ ] `CLAUDE.md`: new folders or rules
-- [ ] README: only install steps, links and screenshots (`docs/images/`) if the window changed much
+- [ ] README: only install steps, links and the screenshot. `scripts/readme_screenshot.py`
+  remakes `docs/images/app.png` (build the UI first); look at it before committing
 
 ## Ship
 
