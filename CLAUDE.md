@@ -15,6 +15,7 @@ src/cppn_maker/
   composite/        layers -> one picture (blend modes, colour adjustments)
   assets/           imported and painted images, and sampling them
   paint/            brush strokes on masks and paint layers
+  text/             text layers: fonts, layout (shared with the UI) and rendering
   train/            trainer.py (the loop) and losses.py (objectives)
   export/           tiled full-resolution export
   project/          .cppn project files
@@ -29,6 +30,7 @@ frontend/src/
   effects/          the Effects tab, the effect catalogue, the offscreen GL runner
   weights/          reading the weights for the Weights section and drawer
   palette/          the palette window and palette maths
+  text/             the text tool, Character bar and text layout
   render/           what to ask the engine to draw; strokes waiting for the engine
   styles/, themes/  CSS; colours live only in themes/
 tests/              pytest, one file per engine area

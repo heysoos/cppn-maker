@@ -177,6 +177,14 @@ any time.
   as the effect leaves them, over the opacity curve; drag its two marks to set **Range** and
   **Falloff**, right-click resets them.
 
+## Text
+
+- The **text** tool (T): click for point text, which grows along its line, or drag a box for paragraph text, which wraps inside it. Type on the canvas; Esc or another tool finishes.
+- The **Character** bar along the top and the **Type** section in the Layer tab set the font, size, leading, tracking, kerning, alignment, stroke, scale, baseline and caps. Size and Leading scrub gently; Shift is finer.
+- A paragraph box never loses text: a **+** on its corner means lines are hidden, and double-clicking a handle fits the box to the text.
+- The box handles reshape the box and the text reflows (Shift keeps proportions, Alt resizes from the centre). Ctrl+drag, the Scale tool or the transform box scale the whole layer instead, and the size shows in pt.
+- **Convert to point / paragraph text** is in the Type section and the layer's right-click menu; nothing moves.
+
 ## Tools and shortcuts
 
 | Key | Tool |
@@ -188,6 +196,7 @@ any time.
 | E | eraser: the same keys; removes pixels, on a mask hides |
 | M | marquee: Shift square, Alt from the centre; with a selection Shift-drag adds, Alt-drag subtracts, drag inside or the arrows move it; Ctrl+A all, Ctrl+Shift+I invert, Ctrl+D or Esc deselects, Ctrl+Shift+D reselects; Delete empties the selection |
 | G | fill: click fills, drag lays a gradient (Shift: 15° steps); X swaps the colours; Alt-click picks a colour |
+| T | text: click for point text, drag a box for paragraph text |
 | H or Space | pan |
 | Wheel; Ctrl+0 or middle click | zoom; fit |
 | Ctrl+T | transform box: drag a corner to scale (Alt: about the centre), the inside to move, outside it to turn (Shift: 15° steps). Enter or Esc leaves. |
