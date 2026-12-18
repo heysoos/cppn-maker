@@ -90,7 +90,7 @@ any time.
 
 - **+ Effect** opens tiles grouped by kind (Colour, Blur, Edges, Tone, Alpha, Distort, Stylise);
   each tile shows the effect on this layer. Blur, Sharpen, Edges, Threshold, Colour to alpha, Choke,
-  Twirl and Mirror, and in **Colour**: **Tone curve**, **Hue / saturation** and **Invert**.
+  Twirl and Mirror, and in **Colour**: **Tone curve**, **Hue / saturation** and **Invert**, plus **Levels**, **Posterize**, **Gradient map**, **Dither** and **Vignette** (Colour), **Emboss** (Edges) and **Grain**, **Pixelate**, **Halftone** and **Chromatic aberration** (Stylise). Grain, Pixelate, Halftone and Dither lay their pattern on the document, so it holds still when you pan or zoom; Dither is not trained.
 - **Colour** is done with effects, so it can sit anywhere in the chain (before a Threshold, after
   a Blur). **Tone curve** has a curve per channel (All, R, G, B, and A for transparency): click to
   add a point and drag it, drag it out or right-click it to remove it; the histogram behind is the

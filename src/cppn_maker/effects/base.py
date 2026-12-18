@@ -199,7 +199,8 @@ def resolve(spec: EffectSpec, params: dict, space: Space) -> dict:
     """Fill defaults, clamp to ranges and convert by unit, for apply().
 
     Sizes become pixels, angles pixel-grid orientations, points (col, row); a choice becomes its
-    index, a colour "#rrggbb" a float triple, a flag a bool; curves are passed on (a copy).
+    index, a colour "#rrggbb" a float triple, a flag a bool; curves are passed on (a copy). `doc_origin`
+    is always added: the document's (0, 0) as (col, row) of the region's pixels.
     """
     out: dict = {}
     for p in spec.params:
@@ -221,4 +222,8 @@ def resolve(spec: EffectSpec, params: dict, space: Space) -> dict:
         elif p.kind == "curves":
             v = copy.deepcopy(v) if isinstance(v, dict) else {}
         out[p.name] = v
+    # Where the document's origin falls in the region's pixels, for effects whose pattern sits on the
+    # document (Grain, Pixelate, Halftone, Dither): panning or zooming then moves the pattern with the picture.
+    r = space.region
+    out["doc_origin"] = (-r.x0 * r.width / (r.x1 - r.x0), -r.y0 * r.height / (r.y1 - r.y0))
     return out

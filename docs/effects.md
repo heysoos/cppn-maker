@@ -65,6 +65,7 @@ and `p_<name>_all` (2^exposure, contrast), `p_<name>_all_on`, `p_<name>_exposure
 - **Space** is where the layer's pixels sit: the render region and the layer's transform.
   Effects live in the layer's space, so moving, turning or scaling a layer carries the twirl centre
   and the mirror line with it, and scaling the layer scales its blur.
+- **Patterns on the document** (Grain, Pixelate, Halftone, Dither): `resolve()` also hands `apply` `doc_origin`, the document's (0, 0) as (col, row) of the region's pixels (GLSL `p_doc_origin`). Cells are counted from it, never from the region's corner, so a pan or a different crop gives the same pattern. Keep cells at least one pixel.
 - **Pixels** are premultiplied RGBA; coordinates are continuous with pixel centres at +0.5; past the
   edge, reads clamp to the edge pixel (`sample_at`, the GLSL `at()`). The canvas, thumbnails,
   export, Apply and training all treat the edge alike.

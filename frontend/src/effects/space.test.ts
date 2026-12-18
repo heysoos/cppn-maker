@@ -36,6 +36,14 @@ describe("resolveParams matches the engine's Space", () => {
     expect(shortSide({ width_px: 200, height_px: 400 })).toBe(1);
   });
 
+  it("gives the document's origin in the region's pixels, as the engine does", () => {
+    const region = { x0: -1.5, y0: -1, x1: 1.5, y1: 1, width: 96, height: 64 };
+    const out = resolveParams(spec([]), {}, region, { tx: 0, ty: 0, scale: 1, rotation: 0 }, 2);
+    expect(out.p_doc_origin).toEqual([48, 32]);
+    const panned = resolveParams(spec([]), {}, { ...region, x0: -1.5 + 7 / 32, width: 89 }, { tx: 0, ty: 0, scale: 1, rotation: 0 }, 2);
+    expect(panned.p_doc_origin).toEqual([41, 32]);
+  });
+
   it("snaps a stepped amount to its step", () => {
     const s = spec([param({ name: "n", kind: "amount", default: 1, min: 1, max: 12, step: 1 })]);
     const c = cases[0];
