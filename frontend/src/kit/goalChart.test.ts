@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chartWords, linePoints, span, type GoalChartData } from "./goalChart";
+import { chartWords, linePoints, mirrorShapes, smoothPath, softBins, span, type GoalChartData } from "./goalChart";
 
 describe("goal chart words", () => {
   it("names what a histogram counts and its ends", () => {
@@ -43,3 +43,33 @@ describe("goal chart geometry", () => {
 // the shape the engine sends, checked here so the protocol type stays honest
 const sample: GoalChartData = { type: "spectrum", target: [1], layer: [1], band: [0.1, 0.9] };
 void sample;
+
+describe("mirrored histogram", () => {
+  it("softens bins without moving their mass", () => {
+    const spike = [0, 0, 0, 1, 0, 0, 0];
+    const soft = softBins(spike);
+    expect(soft.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+    expect(soft[3]).toBeLessThan(1);
+    expect(soft[2]).toBeGreaterThan(0);
+    expect(soft[2]).toBeCloseTo(soft[4]);
+  });
+
+  it("scales each shape to its own peak and lays out many points", () => {
+    const { up, down } = mirrorShapes([1, 2, 1], [0, 4, 0], 100, 30, 20, 4);
+    expect(up.length).toBe(down.length);
+    expect(up.length).toBe(9); // four points between each pair of bins
+    expect(Math.min(...up.map(([, y]) => y))).toBeCloseTo(10); // the target's peak reaches the top
+    expect(Math.max(...down.map(([, y]) => y))).toBeCloseTo(50); // the layer's reaches the bottom
+    expect(up[0][0]).toBe(0);
+    expect(up.at(-1)![0]).toBeCloseTo(100);
+  });
+
+  it("keeps small tones visible beside a big spike", () => {
+    const { up } = mirrorShapes([100, 0, 0, 0, 1, 1, 1, 0], [1, 1, 1, 1, 1, 1, 1, 1], 70, 30, 20, 1);
+    expect(30 - up[5][1]).toBeGreaterThan(2); // the small hump stands at least 10% high
+  });
+
+  it("draws a smooth curve through points", () => {
+    expect(smoothPath([[0, 0], [10, 10], [20, 0]])).toMatch(/^M0 0Q/);
+  });
+});

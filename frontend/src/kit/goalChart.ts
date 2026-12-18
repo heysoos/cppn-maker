@@ -55,3 +55,58 @@ export function linePoints(values: number[], width: number, height: number, lo: 
 }
 
 export const pathOf = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join("");
+
+/** A histogram's bins blurred a little, so the shape reads as a smooth tone curve and not as 32 steps. */
+export function softBins(values: number[], sigma = 0.9): number[] {
+  const reach = Math.ceil(sigma * 2.5);
+  const kernel = Array.from({ length: 2 * reach + 1 }, (_, k) => Math.exp(-((k - reach) ** 2) / (2 * sigma * sigma)));
+  const total = kernel.reduce((p, k) => p + k, 0);
+  const n = values.length;
+  // the ends reflect, so no pixels are lost off either side
+  const at = (i: number) => values[Math.max(0, Math.min(n - 1, i < 0 ? -i - 1 : i >= n ? 2 * n - i - 1 : i))];
+  return values.map((_, i) => kernel.reduce((sum, k, j) => sum + k * at(i + j - reach), 0) / total);
+}
+
+/** Catmull-Rom through the values, `per` points between each pair; never below zero. */
+function upsample(values: number[], per: number): number[] {
+  if (values.length < 2) return values.slice();
+  const at = (i: number) => values[Math.max(0, Math.min(values.length - 1, i))];
+  const out: number[] = [];
+  for (let i = 0; i < values.length - 1; i++) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    for (let s = 0; s < per; s++) {
+      const t = s / per;
+      const v = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+      out.push(Math.max(0, v));
+    }
+  }
+  out.push(Math.max(0, values[values.length - 1]));
+  return out;
+}
+
+/** The mirrored histogram: the target rising from the middle line, the layer hanging below it, each
+ * scaled to its own peak so their shapes compare like a reflection, heights on a square-root scale. Points across `width`. */
+export function mirrorShapes(target: number[], layer: number[], width: number, mid: number, half: number, per = 4) {
+  const shape = (values: number[], sign: 1 | -1): [number, number][] => {
+    // heights on a square-root scale: one big spike (a mostly black picture) leaves the other tones visible
+    const fine = upsample(softBins(values).map((v) => Math.sqrt(Math.max(0, v))), per);
+    const peak = Math.max(...fine, 1e-9);
+    const n = Math.max(1, fine.length - 1);
+    return fine.map((v, i) => [(i / n) * width, mid - sign * (v / peak) * half]);
+  };
+  return { up: shape(target, 1), down: shape(layer, -1) };
+}
+
+/** A curve through the points, rounded at each one (quadratic through the midpoints). */
+export function smoothPath(points: [number, number][]): string {
+  if (!points.length) return "";
+  const f = (v: number) => +v.toFixed(1);
+  let d = `M${f(points[0][0])} ${f(points[0][1])}`;
+  for (let i = 1; i < points.length; i++) {
+    const [x0, y0] = points[i - 1];
+    const [x1, y1] = points[i];
+    d += `Q${f(x0)} ${f(y0)} ${f((x0 + x1) / 2)} ${f((y0 + y1) / 2)}`;
+  }
+  const [lx, ly] = points[points.length - 1];
+  return `${d}L${f(lx)} ${f(ly)}`;
+}

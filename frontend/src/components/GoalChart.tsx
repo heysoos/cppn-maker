@@ -9,7 +9,9 @@ import { helpAttrs } from "../kit";
 import {
   chartWords,
   linePoints,
+  mirrorShapes,
   pathOf,
+  smoothPath,
   span,
   type GoalChartData,
 } from "../kit/goalChart";
@@ -17,6 +19,7 @@ import { othersKey } from "../training";
 
 const LINE_H = 48;
 const BAR_H = 40;
+const MIRROR_H = 64;
 const FOOT = 11; // the end labels' strip at the bottom
 const TOP = 3;
 
@@ -72,7 +75,7 @@ function useGoalChart(layerId: string, o: Objective): GoalChartData | null {
   return data;
 }
 
-function Swatch({ kind }: { kind: "target" | "fill" | "layer" }) {
+function Swatch({ kind }: { kind: "target" | "fill" | "layer" | "layer-fill" }) {
   return <i className={`goal-chart-swatch goal-chart-swatch-${kind}`} />;
 }
 
@@ -259,31 +262,32 @@ export function GoalChart({
   if (!data) return <div ref={ref} />;
   const words = chartWords(data);
   const bars = data.type === "style" || data.type === "layers";
-  const h = bars ? BAR_H : LINE_H;
+  const h = bars ? BAR_H : data.type === "histogram" ? MIRROR_H : LINE_H;
   let plot: JSX.Element | null = null;
-  if (data.type === "style") {
+  if (data.type === "histogram") {
+    // the target grows up from the middle line and the layer hangs below it: a match is a mirror image
+    const mid = (h - FOOT) / 2 + 1;
+    const { up, down } = mirrorShapes(data.target, data.layer, w, mid, mid - TOP);
+    const close = `L${w} ${mid}L0 ${mid}Z`;
+    plot = (
+      <>
+        <path className="goal-chart-mirror-target" d={smoothPath(up) + close} />
+        <path className="goal-chart-mirror-layer" d={smoothPath(down) + close} />
+        <line className="goal-chart-base" x1={0} x2={w} y1={mid} y2={mid} />
+      </>
+    );
+  } else if (data.type === "style") {
     plot = data.gaps ? <Bars values={data.gaps} w={w} h={h} /> : null;
   } else if (data.type === "layers") {
     plot = <Bars values={data.values} w={w} h={h} />;
   } else {
     const [lo, hi] =
-      data.type === "profile"
-        ? [-0.04, 1.04]
-        : data.type === "histogram"
-          ? [0, span([data.target, data.layer])[1]]
-          : span([data.target, data.layer]);
+      data.type === "profile" ? [-0.04, 1.04] : span([data.target, data.layer]);
     const pts = (v: number[]) => linePoints(v, w, h - FOOT, lo, hi, TOP);
     const target = pts(data.target);
     plot = (
       <>
-        {data.type === "histogram" ? (
-          <path
-            className="goal-chart-fill"
-            d={`${pathOf(target)}L${w} ${h - FOOT}L0 ${h - FOOT}Z`}
-          />
-        ) : (
-          <path className="goal-chart-target" d={pathOf(target)} />
-        )}
+        <path className="goal-chart-target" d={pathOf(target)} />
         <path className="goal-chart-layer" d={pathOf(pts(data.layer))} />
         {data.type === "profile" && (
           <>
@@ -319,12 +323,12 @@ export function GoalChart({
             <span>
               {words.target ? (
                 <>
-                  <Swatch
-                    kind={data.type === "histogram" ? "fill" : "target"}
-                  />
+                  <Swatch kind={data.type === "histogram" ? "fill" : "target"} />
                   {words.target}
-                  <Swatch kind="layer" />
+                  {data.type === "histogram" && " ▲"}
+                  <Swatch kind={data.type === "histogram" ? "layer-fill" : "layer"} />
                   layer
+                  {data.type === "histogram" && " ▼"}
                 </>
               ) : (
                 words.note

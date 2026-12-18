@@ -1296,9 +1296,14 @@ path.net-wire-band {
   stroke: var(--c-accent);
 }
 
-.goal-chart-fill {
+.goal-chart-mirror-target {
   fill: var(--c-ink-dim);
-  opacity: 0.3;
+  opacity: 0.55;
+}
+
+.goal-chart-mirror-layer {
+  fill: var(--c-accent);
+  opacity: 0.75;
 }
 
 .goal-chart-bar {
@@ -1349,8 +1354,14 @@ path.net-wire-band {
 
 .goal-chart-swatch-fill {
   height: 6px;
+  border-radius: 1px;
   background: var(--c-ink-dim);
-  opacity: 0.5;
+}
+
+.goal-chart-swatch-layer-fill {
+  height: 6px;
+  border-radius: 1px;
+  background: var(--c-accent);
 }
 
 .goal-chart-swatch-layer {
