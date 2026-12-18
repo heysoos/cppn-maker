@@ -40,6 +40,9 @@
   --c-st-edited: #f2dc3a;
   --c-chip-ink: #161616;
   --c-glow: rgba(240, 166, 58, 0.16);
+  --c-rate-up: #ff5fa2;
+  --c-rate-down: #8f7bff;
+  --c-frozen: #bfe6ff;
   --c-band-1: #5fb3a9;
   --c-band-2: #a58be8;
   --c-band-3: #d9b44a;

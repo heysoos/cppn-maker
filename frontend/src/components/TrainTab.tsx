@@ -18,6 +18,7 @@ import { maxPoints, othersKey, shownPoints, storedPoints } from "../training";
 import { fromDoc, shapeFrom, type Frac, type Patches } from "../patches";
 import { PatchStrip, usePatches } from "./PatchStrip";
 import { GoalChart } from "./GoalChart";
+import { RatesLink, RatesMark } from "./RatesLink";
 import { gridDots, samplingHint, type Samples } from "../kit/samples";
 import { afterRemove, selectedGoal } from "../kit/goals";
 import { AnchorIcon, Bars, Block, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
@@ -1112,6 +1113,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             Total {fmt(status?.losses.total)}
           </span>
           {status && <span>Learning rate {fmt(status.lr)}</span>}
+          <RatesMark layer={layer} />
         </div>
       </Section>
 
@@ -1135,7 +1137,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         )}
       </Section>
 
-      <Section title="Learning">
+      <Section title="Learning" actions={<RatesMark layer={layer} />}>
         <LrGroup chart={lrChart}>
           <Setting spec={TRAIN.lr} value={spec.lr} onChange={(lr, g) => set({ lr }, g)} />
           {!cosine && <Setting spec={TRAIN.lr_decay} value={spec.lr_decay} onChange={(lr_decay, g) => set({ lr_decay }, g)} />}
@@ -1144,6 +1146,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             <NumberField label="Stop after" resetTo={0} value={spec.max_steps} digits={0} suffix=" steps" onCommit={(v) => set({ max_steps: Math.max(0, Math.round(v)) })} />
           </div>
         </LrGroup>
+        <RatesLink layer={layer} />
         <Setting spec={TRAIN.optimizer} value={spec.optimizer} onChange={(optimizer) => set({ optimizer: optimizer as TrainSpec["optimizer"] })} />
         <Setting spec={TRAIN.freeze_readout} value={spec.trainable === "freeze_readout"} onChange={(on) => set({ trainable: on ? "freeze_readout" : "all" })} />
       </Section>

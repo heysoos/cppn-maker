@@ -1,3 +1,4 @@
+import type { Rate } from "./weights/rates";
 // Types shared with the engine, and the binary frame codec. See docs/superpowers/plans/2026-12-13-app.md.
 import type { Tip } from "./render/tips";
 import type { Gradient, Selection } from "./state/selection";
@@ -226,6 +227,8 @@ export type TrainSpec = {
   /** patches: whether every step also looks at the whole canvas; off, only the patches count. */
   whole_canvas: boolean;
   max_steps: number;
+  /** Learning rates by column, neuron or weight, relative to lr; frozen ones do not train. */
+  rates?: Rate[];
   preview_every: number;
   snapshot_every: number;
 };
@@ -341,6 +344,8 @@ export type Command =
   | { op: "set_weights"; id: string; layer: number; neuron: number; input?: number; value?: number; weights?: number[]; bias?: number }
   | { op: "reset_weights"; id: string; to: "seed" | "preset" | "trained" | "start" | "zero" | "original"; layer?: number; neuron?: number; input?: number; bias?: boolean }
   | { op: "scale_weights"; id: string; column: number; neuron?: number; factor: number }
+  | { op: "set_rate"; id: string; column: number; neuron?: number; input?: number; scale?: number; frozen?: boolean }
+  | { op: "reset_rates"; id: string; column?: number; neuron?: number; input?: number }
   | { op: "set_z"; id: string; z: number[] }
   | { op: "add_paint"; above?: string }
   // with `tip`, dabs of that tip (`flow` per dab, `seed` for its random parts); without, the original line brush (`feather`)

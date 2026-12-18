@@ -13,7 +13,8 @@ import { allWeights, useWeights } from "../weights/useWeights";
 import { rulerMax } from "../weights/draws";
 import { bandNames, bandsOfColumn, decodeGrads, difference, gainAt, inkScale, linkShare, neuronShare, percentile, refLabel, smoothShares, spreadLabels, stack, type Grads } from "../weights/live";
 import { Button } from "./controls";
-import { CloseIcon, WeightsIcon } from "./icons";
+import { CloseIcon, RateIcon, WeightsIcon } from "./icons";
+import { rateAfterWheel, rateLabel, rateOf, type Rate } from "../weights/rates";
 import { WeightsHistogram } from "./WeightsHistogram";
 import { latestPoint, RestoreIcons, StatusChip } from "./WeightsStatus";
 
@@ -166,8 +167,10 @@ function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void 
   const [dragging, setDragging] = useState(false);
   const view = useWeights(layer.id, dragging, true);
   const running = useApp((s) => s.training?.status === "running" && s.training.layer === layer.id);
-  const [mode, setMode] = useState<Mode>("w");
+  const mode = useApp((s) => s.weightsMode);
+  const setMode = useApp((s) => s.setWeightsMode);
   const grads = useGrads(layer.id, mode === "g", running);
+  const rates = layer.train?.rates ?? [];
   const [focus, setFocus] = useState<{ col: number; i: number } | null>(null);
   const [hover, setHover] = useState<Neuron | null>(null);
   const [hl, setHl] = useState<Link | null>(null);
@@ -205,6 +208,7 @@ function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void 
           })}
         </span>
         <span className="neuron-gap" />
+        {shownMode === "g" && <RatesChip layer={layer} rates={rates} />}
         {view && <RestoreIcons layer={layer} view={view} onClose={onClose} />}
         {!view && (
           <button type="button" className="restore-icon" aria-label="Close" onClick={onClose}>
@@ -214,8 +218,8 @@ function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void 
       </div>
       {view ? (
         <div className="weights-split">
-          <Network layer={layer} view={view} mode={shownMode} grads={grads} focus={shownFocus} setFocus={setFocus} hover={hover} setHover={setHover} hl={hl} setHl={setHl} draft={draft} setDraft={setDraft} setDragging={setDragging} />
-          <Side layer={layer} view={view} mode={shownMode} grads={grads} focus={shownFocus} setFocus={setFocus} hover={hover} hl={hl} setHl={setHl} draft={draft} setDraft={setDraft} setDragging={setDragging} running={running} />
+          <Network layer={layer} rates={rates} view={view} mode={shownMode} grads={grads} focus={shownFocus} setFocus={setFocus} hover={hover} setHover={setHover} hl={hl} setHl={setHl} draft={draft} setDraft={setDraft} setDragging={setDragging} />
+          <Side layer={layer} rates={rates} view={view} mode={shownMode} grads={grads} focus={shownFocus} setFocus={setFocus} hover={hover} hl={hl} setHl={setHl} draft={draft} setDraft={setDraft} setDragging={setDragging} running={running} />
         </div>
       ) : (
         <div className="weights-empty">Reading the weights…</div>
@@ -226,6 +230,7 @@ function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void 
 
 type Shared = {
   layer: CPPNLayer;
+  rates: Rate[];
   view: WeightsView;
   mode: Mode;
   grads: Grads | null;
@@ -291,6 +296,51 @@ function useEdits(layer: CPPNLayer, view: WeightsView, setDraft: (d: Draft | nul
   };
 }
 
+type Target = { column: number; neuron?: number; input?: number };
+const targetKey = (t: Target) => `${t.column}/${t.neuron ?? ""}/${t.input ?? ""}`;
+const rateKind = (e: Rate | undefined) => (!e ? null : e.frozen ? "frozen" : e.scale > 1 ? "up" : "down");
+const RATE_KEYS = "Scroll: learning rate · Alt-click: freeze · Right-click: reset";
+const RATE_COLOUR = { frozen: "--c-frozen", up: "--c-rate-up", down: "--c-rate-down" } as const;
+
+/** Learning-rate edits in the ∇ view: the wheel scales a rate (one undo step per run of notches), alt-click freezes, right-click resets. */
+function useRateEdits(layer: CPPNLayer, rates: Rate[]) {
+  const sendCmd = useApp((s) => s.sendCmd);
+  const run = useRef<{ key: string; id: string; t: number; scale: number } | null>(null);
+  return {
+    wheel(t: Target, notches: number) {
+      const key = targetKey(t);
+      const now = performance.now();
+      const r = run.current;
+      const fresh = !r || r.key !== key || now - r.t > 700;
+      const from = fresh ? (rateOf(rates, t.column, t.neuron, t.input)?.scale ?? 1) : r!.scale;
+      const scale = rateAfterWheel(from, notches);
+      run.current = { key, id: fresh ? newGestureId() : r!.id, t: now, scale };
+      sendCmd({ op: "set_rate", id: layer.id, ...t, scale }, run.current.id);
+    },
+    freeze(t: Target) {
+      sendCmd({ op: "set_rate", id: layer.id, ...t, frozen: !rateOf(rates, t.column, t.neuron, t.input)?.frozen });
+    },
+    reset(t: Target) {
+      sendCmd({ op: "reset_rates", id: layer.id, ...t });
+    },
+  };
+}
+
+/** In the ∇ view, when rates were set by hand: how many, and a button that puts them all back. */
+function RatesChip({ layer, rates }: { layer: CPPNLayer; rates: Rate[] }) {
+  const sendCmd = useApp((s) => s.sendCmd);
+  if (!rates.length) return <span className="rates-chip" data-none {...helpAttrs("Learning rates", "Each column, neuron and weight can train at its own rate.", RATE_KEYS)}><RateIcon /> Rates</span>;
+  const frozen = rates.filter((e) => e.frozen).length;
+  return (
+    <span className="rates-chip" {...helpAttrs("Custom learning rates", `${rates.length} set by hand${frozen ? `, ${frozen} frozen` : ""}.`, RATE_KEYS)}>
+      <RateIcon /> {rates.length} custom
+      <button type="button" aria-label="Reset learning rates" onClick={() => sendCmd({ op: "reset_rates", id: layer.id })} {...helpAttrs("Reset learning rates", "Every column, neuron and weight back to the layer's rate, none frozen.", "Undo brings them back")}>
+        <CloseIcon />
+      </button>
+    </span>
+  );
+}
+
 function linksOf(f: { col: number; i: number }, sizes: number[]): (Link & { dir: "in" | "out" })[] {
   const out: (Link & { dir: "in" | "out" })[] = [];
   if (f.col > 0) for (let j = 0; j < sizes[f.col - 1]; j++) out.push({ l: f.col - 1, i: f.i, j, dir: "in" });
@@ -298,7 +348,7 @@ function linksOf(f: { col: number; i: number }, sizes: number[]): (Link & { dir:
   return out;
 }
 
-function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, hl, setHl, draft, setDraft, setDragging }: Shared & { hover: Neuron | null; setHover: (n: Neuron | null) => void }) {
+function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setHover, hl, setHl, draft, setDraft, setDragging }: Shared & { hover: Neuron | null; setHover: (n: Neuron | null) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const { w: W, h: H } = useSize(box);
@@ -306,6 +356,7 @@ function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, h
   const bands = view.layers.length;
   const geom = geometry(sizes, W, H);
   const edits = useEdits(layer, view, setDraft, setDragging);
+  const rateEdits = useRateEdits(layer, rates);
   const gainDrag = useRef<{ col: number; i?: number; y: number; moved: boolean } | null>(null);
   const linkDrag = useRef<{ link: Link; y: number; w0: number } | null>(null);
   const [dragCol, setDragCol] = useState<number | null>(null);
@@ -432,6 +483,68 @@ function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, h
         }
       }),
     );
+    if (mode === "g") {
+      // rates set by hand: a column's tinted strip, a neuron's ring (filled when frozen), a weight's diamond
+      for (const e of rates) {
+        const kind = rateKind(e)!;
+        const colour = css(RATE_COLOUR[kind]);
+        const col = geom.pos[e.column];
+        if (!col) continue;
+        if (e.neuron === null || e.neuron === undefined) {
+          const x = geom.xs[e.column];
+          g.globalAlpha = 0.16;
+          g.fillStyle = colour;
+          g.beginPath();
+          g.roundRect(x - 13, col[0][1] - 13, 26, col[col.length - 1][1] - col[0][1] + 26, 13);
+          g.fill();
+          g.globalAlpha = 1;
+          g.strokeStyle = colour;
+          g.lineWidth = 1.5;
+          g.setLineDash(kind === "frozen" ? [3, 3] : []);
+          g.stroke();
+          g.setLineDash([]);
+        } else if (e.input === null || e.input === undefined) {
+          const p = col[e.neuron];
+          if (!p) continue;
+          const rr = radius(sizes[e.column]);
+          g.strokeStyle = colour;
+          g.lineWidth = 2;
+          g.beginPath();
+          g.arc(p[0], p[1], rr + 3.5, 0, 7);
+          g.stroke();
+          if (kind === "frozen") {
+            g.fillStyle = colour;
+            g.beginPath();
+            g.arc(p[0], p[1], rr, 0, 7);
+            g.fill();
+          }
+          if (hover?.col === e.column && hover.i === e.neuron) {
+            g.font = "700 11px system-ui";
+            g.fillStyle = colour;
+            g.textAlign = "left";
+            g.fillText(rateLabel(e), p[0] + rr + 8, p[1] - 6);
+          }
+        } else {
+          const a = geom.pos[e.column - 1]?.[e.input];
+          const b = col[e.neuron];
+          if (!a || !b) continue;
+          const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+          g.fillStyle = colour;
+          g.beginPath();
+          g.moveTo(mx, my - 5);
+          g.lineTo(mx + 5, my);
+          g.lineTo(mx, my + 5);
+          g.lineTo(mx - 5, my);
+          g.closePath();
+          g.fill();
+          if (sameLink(hl, { l: e.column - 1, i: e.neuron, j: e.input })) {
+            g.font = "700 11px system-ui";
+            g.textAlign = "center";
+            g.fillText(rateLabel(e), mx, my - 16);
+          }
+        }
+      }
+    }
     if (hl) {
       const L = shown[hl.l];
       const v = L.w[hl.i * L.cols + hl.j];
@@ -458,7 +571,7 @@ function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, h
       g.fillRect(x - 22, 30, 44, H - 36);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, mode, grads, focus, hover, hl, draft, W, H]);
+  }, [view, mode, grads, focus, hover, hl, draft, rates, W, H]);
 
   const at = (e: React.PointerEvent | React.MouseEvent) => {
     const r = canvas.current!.getBoundingClientRect();
@@ -492,13 +605,40 @@ function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, h
   };
   const weightOf = (k: Link) => now[k.l].w[k.i * now[k.l].cols + k.j];
   const canEdit = mode !== "g";
+  /** What a rate edit at this point acts on: a neuron (not an input) or a picked neuron's weight. */
+  const targetAt = (x: number, y: number): Target | null => {
+    const n = neuronAt(x, y);
+    if (n) return n.col > 0 ? { column: n.col, neuron: n.i } : null;
+    const k = linkAt(x, y);
+    return k ? { column: k.l + 1, neuron: k.i, input: k.j } : null;
+  };
+  // the wheel sets learning rates in the ∇ view (a native listener: React's wheel events cannot stop the page scrolling)
+  const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
+  wheelRef.current = (e: WheelEvent) => {
+    if (mode !== "g") return;
+    const head = (e.target as HTMLElement).closest<HTMLElement>("[data-col]");
+    const r = canvas.current!.getBoundingClientRect();
+    const t: Target | null = head ? (Number(head.dataset.col) > 0 ? { column: Number(head.dataset.col) } : null) : targetAt(e.clientX - r.left, e.clientY - r.top);
+    if (!t) return;
+    e.preventDefault();
+    rateEdits.wheel(t, Math.max(-3, Math.min(3, e.deltaY / 100)));
+  };
+  useEffect(() => {
+    const el = box.current!;
+    const on = (e: WheelEvent) => wheelRef.current(e);
+    el.addEventListener("wheel", on, { passive: false });
+    return () => el.removeEventListener("wheel", on);
+  }, []);
+  const gradHelp = RATE_KEYS;
 
   return (
     <div className="weights-net" ref={box}>
       <canvas
         ref={canvas}
         style={{ width: W, height: H }}
-        {...helpAttrs("Network", "Every weight, orange above zero, blue below. Drag a neuron to scale its weights; click it to edit them one by one.", `Right-click goes back to the ${latestPoint(view)} weights`)}
+        {...(mode === "g"
+          ? helpAttrs("Network", "How hard training pushes each weight. Click a neuron to reach its weights.", gradHelp)
+          : helpAttrs("Network", "Every weight, orange above zero, blue below. Drag a neuron to scale its weights; click it to edit them one by one.", `Right-click goes back to the ${latestPoint(view)} weights`))}
         onPointerMove={(e) => {
           const [x, y] = at(e);
           const ld = linkDrag.current;
@@ -526,6 +666,11 @@ function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, h
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           const [x, y] = at(e);
+          if (e.altKey && mode === "g") {
+            const t = targetAt(x, y);
+            if (t) rateEdits.freeze(t);
+            return;
+          }
           const n = neuronAt(x, y);
           if (n) {
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -556,6 +701,11 @@ function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, h
         onContextMenu={(e) => {
           e.preventDefault();
           const [x, y] = at(e);
+          if (mode === "g") {
+            const t = targetAt(x, y);
+            if (t) rateEdits.reset(t);
+            return;
+          }
           const n = neuronAt(x, y);
           if (n) return edits.restore(n.col, n.i);
           const k = linkAt(x, y);
@@ -567,12 +717,17 @@ function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, h
           key={c}
           className="weights-col-head"
           style={{ left: x }}
+          data-col={c}
           data-drag={dragCol === c || undefined}
-          {...helpAttrs(`${colName(c, bands)} gain`, `Drag up or down: every weight into and out of ${c === 0 ? "the inputs" : c === bands ? "the outputs" : "this layer"} scales together, through zero.`, `Right-click goes back to the ${latestPoint(view)} weights`)}
+          {...(mode === "g" && c > 0 ? helpAttrs(`${colName(c, bands)} learning rate`, "The rate of this column's incoming weights and biases, relative to the layer's.", gradHelp) : helpAttrs(`${colName(c, bands)} gain`, `Drag up or down: every weight into and out of ${c === 0 ? "the inputs" : c === bands ? "the outputs" : "this layer"} scales together, through zero.`, `Right-click goes back to the ${latestPoint(view)} weights`))}
           onPointerEnter={() => !gainDrag.current && setHover({ col: c })}
           onPointerLeave={() => !gainDrag.current && setHover(null)}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
+            if (e.altKey && mode === "g") {
+              if (c > 0) rateEdits.freeze({ column: c });
+              return;
+            }
             e.currentTarget.setPointerCapture(e.pointerId);
             gainDrag.current = { col: c, y: e.clientY, moved: true };
             setDragCol(c);
@@ -589,13 +744,24 @@ function Network({ layer, view, mode, grads, focus, setFocus, hover, setHover, h
           }}
           onContextMenu={(e) => {
             e.preventDefault();
-            edits.restore(c);
+            if (mode !== "g") edits.restore(c);
+            else if (c > 0) rateEdits.reset({ column: c });
           }}
         >
           {colName(c, bands)}
+          {mode === "g" && <ColumnRate rate={rateOf(rates, c)} />}
         </div>
       ))}
     </div>
+  );
+}
+
+function ColumnRate({ rate }: { rate: Rate | undefined }) {
+  if (!rate) return null;
+  return (
+    <i className="rate-tag" data-kind={rateKind(rate)}>
+      {rateLabel(rate)}
+    </i>
   );
 }
 

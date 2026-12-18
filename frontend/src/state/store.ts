@@ -110,6 +110,9 @@ export type AppState = {
   /** The weights drawer under the canvas is open (for the selected CPPN layer). */
   weightsOpen: boolean;
   setWeightsOpen: (open: boolean) => void;
+  /** What the weights drawer shows: the weights, their change, or the gradients. */
+  weightsMode: "w" | "d" | "g";
+  setWeightsMode: (mode: "w" | "d" | "g") => void;
   /** The effect whose settings the Effects tab shows, per layer. */
   selectedEffect: Record<string, string>;
   selectEffect: (layerId: string, effectId: string) => void;
@@ -325,6 +328,8 @@ export const useApp = create<AppState>()((set, get) => ({
   setPanelTab: (panelTab) => set({ panelTab }),
   weightsOpen: false,
   setWeightsOpen: (weightsOpen) => set({ weightsOpen }),
+  weightsMode: "w",
+  setWeightsMode: (weightsMode) => set({ weightsMode }),
   selectedEffect: {},
   selectEffect: (layerId, effectId) => set((state) => ({ selectedEffect: { ...state.selectedEffect, [layerId]: effectId } })),
   showTraining: () =>

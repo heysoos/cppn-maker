@@ -81,6 +81,14 @@ export const ZeroIcon = () => (
     <circle cx="8" cy="8" r="1" />
   </Icon>
 );
+/** Learning rates set by hand: a gauge's needle. */
+export const RateIcon = () => (
+  <Icon>
+    <path d="M2.5 11.5a5.5 5.5 0 0 1 11 0" />
+    <path d="M8 11.5 11 6.5" />
+    <circle cx="8" cy="11.5" r="1" />
+  </Icon>
+);
 /** Back to the values it trained with: a hooked arrow onto a dashed ring. */
 export const SnapBackIcon = () => (
   <Icon>

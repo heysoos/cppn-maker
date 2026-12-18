@@ -474,3 +474,57 @@
 .weights-nread [data-sign="neg"] {
   color: var(--c-series-2);
 }
+
+/* Learning rates set by hand, in the gradients view. */
+.rates-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--c-rate-up);
+  border: 1px solid var(--c-rate-up);
+}
+
+.rates-chip[data-none] {
+  padding-right: 9px;
+  color: var(--c-ink-faint);
+  border-color: var(--c-line);
+  font-weight: 500;
+}
+
+.rates-chip svg {
+  width: 14px;
+  height: 14px;
+}
+
+.rates-chip button {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+
+.rates-chip button:hover {
+  background: var(--c-field);
+}
+
+.rate-tag {
+  margin-left: 5px;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rate-tag[data-kind="up"] { color: var(--c-rate-up); }
+.rate-tag[data-kind="down"] { color: var(--c-rate-down); }
+.rate-tag[data-kind="frozen"] { color: var(--c-frozen); }
