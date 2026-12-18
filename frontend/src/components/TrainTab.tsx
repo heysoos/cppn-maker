@@ -18,7 +18,7 @@ import { maxPoints, othersKey, shownPoints, storedPoints } from "../training";
 import { fromDoc, shapeFrom, type Frac, type Patches } from "../patches";
 import { PatchStrip, usePatches } from "./PatchStrip";
 import { GoalChart } from "./GoalChart";
-import { RatesLink, RatesMark } from "./RatesLink";
+import { KeepColourFixed, RatesLink, RatesMark } from "./RatesLink";
 import { gridDots, samplingHint, type Samples } from "../kit/samples";
 import { afterRemove, selectedGoal } from "../kit/goals";
 import { AnchorIcon, Bars, Block, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
@@ -948,17 +948,20 @@ function LrSchedule({ step, ...input }: LrInput & { step: number }) {
 function LrGroup({ children, chart }: { children: ReactNode; chart: ReactNode }) {
   const [hover, setHover] = useState(false);
   const [drag, setDrag] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!drag) return;
     const up = () => setDrag(false);
     window.addEventListener("pointerup", up);
     return () => window.removeEventListener("pointerup", up);
   }, [drag]);
+  // beside the panel, over the canvas: the settings under the mouse stay in view
+  const r = (hover || drag) && box.current ? box.current.getBoundingClientRect() : null;
   return (
-    <div className="kit-lr-group" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onPointerDown={() => setDrag(true)}>
-      {(hover || drag) && (
-        <div className="kit-lr-pop">
-          <div className="kit-lr-title">Learning rate over the run</div>
+    <div className="kit-lr-group" ref={box} onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onPointerDown={() => setDrag(true)}>
+      {r && (
+        <div className="kit-lr-pop" style={{ top: Math.max(8, Math.min(r.top, window.innerHeight - 180)), right: window.innerWidth - r.left + 16 }}>
+          <div className="kit-lr-title">LR schedule</div>
           {chart}
         </div>
       )}
@@ -1148,7 +1151,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         </LrGroup>
         <RatesLink layer={layer} />
         <Setting spec={TRAIN.optimizer} value={spec.optimizer} onChange={(optimizer) => set({ optimizer: optimizer as TrainSpec["optimizer"] })} />
-        <Setting spec={TRAIN.freeze_readout} value={spec.trainable === "freeze_readout"} onChange={(on) => set({ trainable: on ? "freeze_readout" : "all" })} />
+        <KeepColourFixed layer={layer} />
       </Section>
 
       <Section title="Warmup and gradients" folded>

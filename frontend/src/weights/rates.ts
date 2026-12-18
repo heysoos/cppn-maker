@@ -26,4 +26,15 @@ export function rateAfterWheel(scale: number, notches: number): number {
   return +next.toPrecision(3);
 }
 
-export const rateLabel = (e: Rate) => (e.frozen ? "frozen" : `×${+e.scale.toPrecision(3)}`);
+/** A rate after a vertical drag of `dy` px from `from` (up = faster): about 10% per 20 px, resting on 1 near it. */
+export function rateAfterDrag(from: number, dy: number): number {
+  const next = Math.min(RATE_MAX, Math.max(RATE_MIN, from * 1.1 ** (-dy / 20)));
+  return Math.abs(next - 1) < 0.03 ? 1 : +next.toPrecision(3);
+}
+
+/** The Out column (the colour layer): the inputs are column 0, then one column per hidden layer. */
+export const outColumn = (net: { widths: number[] }) => net.widths.length + 1;
+
+/** A rate's scale, always to two decimals (whole from 10). */
+export const scaleLabel = (scale: number) => `×${scale >= 10 ? Math.round(scale) : scale.toFixed(2)}`;
+export const rateLabel = (e: Rate) => (e.frozen ? "frozen" : scaleLabel(e.scale));
