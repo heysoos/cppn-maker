@@ -9,7 +9,7 @@ import { useMovable } from "../kit/move";
 import type { EffectSpec } from "../protocol";
 import { selectedLayer, useApp } from "../state/store";
 import { filterEffects, hitRange, moveCurrent, opensAllEffects, pins, sideways, usePins, whereLabel } from "./effectList";
-import { Pic, pickerLook, useLayerPicture } from "./EffectsTab";
+import { Pic, pickerLook, pickerPicture, useLayerPicture } from "./EffectsTab";
 import { EffectIcon, Icon } from "./icons";
 
 const MARK: Record<EffectSpec["training"], string> = { exact: "", soft: "≈", skip: "∅" };
@@ -201,7 +201,7 @@ function AllEffects({ onClose }: { onClose: () => void }) {
             {!groups.length && <p className="caption">{specs.length ? `No effect matches “${query.trim()}”.` : "The engine has not sent its effects yet."}</p>}
           </div>
           <div className="allfx-prev">
-            {layer && spec ? <Pic raw={raw} look={pickerLook(layer, spec.kind)} /> : <span className="fx-pic" />}
+            {layer && spec ? <Pic raw={pickerPicture(raw, spec)} look={pickerLook(layer, spec)} /> : <span className="fx-pic" />}
             {spec && (
               <>
                 <div className="allfx-prev-title">

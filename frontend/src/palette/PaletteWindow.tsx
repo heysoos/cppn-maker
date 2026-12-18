@@ -13,17 +13,19 @@ import type { CPPNLayer, GradientStop, NetworkSpec } from "../protocol";
 import { newGestureId, useApp } from "../state/store";
 import { lchToRgb, rgbToHex } from "./colour";
 import {
+  appendStops,
   COSINE_DEFAULT,
   COSINES,
   cosineFrom,
   HARMONIES,
   HARMONY_DEFAULT,
   harmonyHues,
+  harmonyShown,
   harmonyStops,
   paletteCss,
-  pickedStops,
   RAMPS,
   samePalette,
+  usesSpread,
   type CosineSettings,
   type HarmonySettings,
   type Palette,
@@ -164,11 +166,6 @@ export function PaletteWindow({ layer, onClose }: { layer: CPPNLayer; onClose: (
       <div className="pw" role="dialog" aria-label="Palette" aria-modal="true" ref={win.ref} style={win.style}>
         <div className="pw-head" {...win.handle}>
           Palette
-          <button type="button" className="pw-x" aria-label="Close" onClick={cancel} {...helpAttrs("Close", "Puts the palette back as it was.", "Esc closes")}>
-            ×
-          </button>
-        </div>
-        <div className="pw-body">
           <div className="pw-tabs" role="tablist">
             {TABS.map((t) => (
               <button key={t} type="button" role="tab" aria-selected={t === tab} onClick={() => setTab(t)}>
@@ -176,19 +173,26 @@ export function PaletteWindow({ layer, onClose }: { layer: CPPNLayer; onClose: (
               </button>
             ))}
           </div>
+          <button type="button" className="pw-x" aria-label="Close" onClick={cancel} {...helpAttrs("Close", "Puts the palette back as it was.", "Esc closes")}>
+            ×
+          </button>
+        </div>
+        <div className="pw-body">
           <div className="pw-main">
             {tab === "Presets" && <PresetsTab pal={shown} onChange={change} />}
-            {tab === "Harmony" && <HarmonyTab loop={shown.loop} onChange={change} />}
+            {tab === "Harmony" && <HarmonyTab loop={shown.loop} stops={shown.stops} onChange={change} />}
             {tab === "Cosine" && <CosineTab onChange={change} />}
-            {tab === "From image" && <ImageTab layer={layer} onChange={change} />}
+            {tab === "From image" && <ImageTab layer={layer} stops={shown.stops} onChange={change} />}
           </div>
           <div className="pw-prev">
             <div className="pw-pic">
               <Pic raw={raw} look={layer} />
             </div>
-            <PaletteBar pal={shown} />
-            <Stops stops={shown.stops} onChange={(gradient) => change({ gradient })} />
+            <div className="pw-bar">
+              <PaletteBar pal={shown} />
+            </div>
             <WrapMix pal={shown} onChange={change} />
+            <Stops stops={shown.stops} onChange={(gradient) => change({ gradient })} />
           </div>
         </div>
         <div className="pw-foot">
@@ -263,8 +267,9 @@ let cosineMemo: CosineSettings = COSINE_DEFAULT;
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-function HarmonyTab({ loop, onChange }: { loop: boolean; onChange: (p: Props) => void }) {
+function HarmonyTab({ loop, stops, onChange }: { loop: boolean; stops: GradientStop[]; onChange: (p: Props) => void }) {
   const [h, setH] = useState(harmonyMemo);
+  const chosen = harmonyShown(h, loop, stops); // nothing shows as chosen until the palette is this harmony
   const wheel = useRef<HTMLCanvasElement>(null);
   const put = (next: Partial<HarmonySettings>) => {
     const s = { ...h, ...next };
@@ -282,7 +287,7 @@ function HarmonyTab({ loop, onChange }: { loop: boolean; onChange: (p: Props) =>
       <div className="kit-label">Harmony</div>
       <div className="pal-harm" role="listbox" aria-label="Harmony">
         {HARMONIES.map((m) => (
-          <button key={m.key} type="button" role="option" aria-selected={m.key === h.mode} onClick={() => put({ mode: m.key })}>
+          <button key={m.key} type="button" role="option" aria-selected={chosen && m.key === h.mode} onClick={() => put({ mode: m.key })}>
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
               <circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" strokeOpacity=".35" />
               {harmonyHues(m.key, 0, 35).map((a, i) => (
@@ -312,7 +317,7 @@ function HarmonyTab({ loop, onChange }: { loop: boolean; onChange: (p: Props) =>
           {...helpAttrs("Base hue", "Drag the big dot round the wheel; the others follow the harmony. Every dot is equally bright.", "Drag · right-click resets")}
         />
         <div className="pal-wheel-side">
-          <Slider label="Spread" value={h.spread} min={10} max={60} digits={0} suffix="°" resetTo={HARMONY_DEFAULT.spread} help="How far apart neighbouring and split colours sit." onChange={(spread) => put({ spread })} />
+          {usesSpread(h.mode) && <Slider label="Spread" value={h.spread} min={10} max={60} digits={0} suffix="°" resetTo={HARMONY_DEFAULT.spread} help="How far apart neighbouring and split colours sit." onChange={(spread) => put({ spread })} />}
           <Slider label="Colour" value={h.chroma} min={0.02} max={0.3} displayScale={100 / 0.3} digits={0} suffix="%" resetTo={HARMONY_DEFAULT.chroma} help="How vivid the colours are." onChange={(chroma) => put({ chroma })} />
           <div className="kit-label">Value ramp</div>
           <Choice
@@ -408,9 +413,7 @@ function CosineTab({ onChange }: { onChange: (p: Props) => void }) {
   const shift = (k: number) => (v: number) => put({ shift: c.shift.map((s, j) => (j === k ? v : s)) as CosineSettings["shift"] });
   return (
     <>
-      <div className="kit-label">
-        Red, green and blue waves <span className="pal-note">loops by nature</span>
-      </div>
+      <div className="kit-label">R G B waves</div>
       <canvas ref={curves} className="pal-curves" />
       {(["Red", "Green", "Blue"] as const).map((name, k) => (
         <Slider key={name} label={`${name} shift`} value={c.shift[k]} min={0} max={1} digits={2} resetTo={COSINE_DEFAULT.shift[k]} help={`Slides the ${name.toLowerCase()} wave along.`} onChange={shift(k)} />
@@ -423,14 +426,18 @@ function CosineTab({ onChange }: { onChange: (p: Props) => void }) {
 
 const MAX_PICKS = 6;
 
-function ImageTab({ layer, onChange }: { layer: CPPNLayer; onChange: (p: Props) => void }) {
+function ImageTab({ layer, stops, onChange }: { layer: CPPNLayer; stops: GradientStop[]; onChange: (p: Props) => void }) {
   const doc = useApp((s) => s.doc);
   const sources = useMemo(() => (doc ? imageSources(doc, layer.id) : []), [doc, layer.id]);
   const [asset, setAsset] = useState<string | null>(sources[0]?.asset ?? null);
   const [picks, setPicks] = useState<{ x: number; y: number; hex: string }[]>([]);
+  // Picks go after the palette as it was before the first one; `made` is what they last made of it.
+  const base = useRef<GradientStop[]>(stops);
+  const made = useRef<GradientStop[] | null>(null);
   const cv = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     setPicks([]);
+    made.current = null;
     const el = cv.current;
     if (!asset || !el) return;
     const img = new Image();
@@ -442,9 +449,13 @@ function ImageTab({ layer, onChange }: { layer: CPPNLayer; onChange: (p: Props) 
     img.src = `/api/assets/${asset}/thumb?size=256`;
   }, [asset]);
 
+  /** Whether the palette is still what the picks made: if it was changed since, picks start again from it. */
+  const ours = () => !!made.current && samePalette(made.current, stops);
   const take = (next: typeof picks) => {
     setPicks(next);
-    if (next.length) onChange({ gradient: pickedStops(next.map((p) => p.hex)), gradient_loop: false });
+    const gradient = appendStops(base.current, next.map((p) => p.hex));
+    made.current = gradient;
+    onChange({ gradient });
   };
   const pick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const el = e.currentTarget;
@@ -453,18 +464,20 @@ function ImageTab({ layer, onChange }: { layer: CPPNLayer; onChange: (p: Props) 
     const y = (e.clientY - r.top) / r.height;
     const d = el.getContext("2d")?.getImageData(Math.min(el.width - 1, Math.floor(x * el.width)), Math.min(el.height - 1, Math.floor(y * el.height)), 1, 1).data;
     if (!d) return;
-    take([...picks, { x, y, hex: rgbToHex([d[0] / 255, d[1] / 255, d[2] / 255]) }].slice(-MAX_PICKS));
+    const fresh = !ours();
+    if (fresh) base.current = stops;
+    take([...(fresh ? [] : picks), { x, y, hex: rgbToHex([d[0] / 255, d[1] / 255, d[2] / 255]) }].slice(-MAX_PICKS));
   };
+  const drop = (next: typeof picks) => (ours() ? take(next) : setPicks([]));
 
   if (!sources.length) return <p className="caption">No picture to pick from. Add a training target image or an image layer.</p>;
-  const sorted = pickedStops(picks.map((p) => p.hex));
   return (
     <>
       {sources.length > 1 && (
         <Choice label="Picture" value={asset ?? ""} options={sources.map((s) => ({ value: s.asset, label: s.label, picture: `/api/assets/${s.asset}/thumb?size=64` }))} onPick={setAsset} />
       )}
       <div className="kit-label">
-        {sources.find((s) => s.asset === asset)?.label ?? "Picture"} <span className="pal-note">click to add a colour</span>
+        {sources.find((s) => s.asset === asset)?.label ?? "Picture"} <span className="pal-note">click adds a stop</span>
       </div>
       <div className="pal-imgpick">
         <canvas
@@ -472,9 +485,9 @@ function ImageTab({ layer, onChange }: { layer: CPPNLayer; onChange: (p: Props) 
           onClick={pick}
           onContextMenu={(e) => {
             e.preventDefault();
-            take([]);
+            drop([]);
           }}
-          {...helpAttrs("Pick colours", `Click to take the colour under the pointer; up to ${MAX_PICKS}. The stops run dark to light.`, "Click adds · right-click clears")}
+          {...helpAttrs("Pick colours", `Adds the colour under the pointer as a stop after the last; up to ${MAX_PICKS}.`, "Click adds · right-click takes them out")}
         />
         {picks.map((p, i) => (
           <b
@@ -482,16 +495,14 @@ function ImageTab({ layer, onChange }: { layer: CPPNLayer; onChange: (p: Props) 
             style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, background: p.hex }}
             onContextMenu={(e) => {
               e.preventDefault();
-              take(picks.filter((_, j) => j !== i));
+              drop(picks.filter((_, j) => j !== i));
             }}
           />
         ))}
       </div>
-      <div className="kit-label">
-        Picked <span className="pal-note">sorted dark to light</span>
-      </div>
+      <div className="kit-label">Picked</div>
       <div className="pal-picked">
-        {picks.length ? sorted.map(([, c], i) => <span key={i} className="swatch" style={{ background: c }} />) : <span className="caption">None yet</span>}
+        {picks.length ? picks.map((p, i) => <span key={i} className="swatch" style={{ background: p.hex }} />) : <span className="caption">None yet</span>}
       </div>
     </>
   );

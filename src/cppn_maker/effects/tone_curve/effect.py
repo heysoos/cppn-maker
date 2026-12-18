@@ -10,7 +10,8 @@ from ..base import EffectSpec, Param
 
 _T = 1 / 3
 # a gentle S: a little more contrast, so the effect shows when it is added
-S_CURVE = {"all": {"points": [[0.0, 0.0, _T, _T, 0.72, 0.72], [0.25, 0.18, _T, _T, 1.28, 1.28], [0.75, 0.82, _T, _T, 1.28, 1.28], [1.0, 1.0, _T, _T, 0.72, 0.72]]}}
+# the picker's picture: a strong S (the effect itself is added straight, changing nothing)
+S_CURVE = {"all": {"points": [[0.0, 0.0, _T, _T, 0.5, 0.5], [0.25, 0.1, _T, _T, 1.5, 1.5], [0.75, 0.9, _T, _T, 1.5, 1.5], [1.0, 1.0, _T, _T, 0.5, 0.5]]}}
 
 SPEC = EffectSpec(
     kind="tone_curve",
@@ -23,12 +24,13 @@ SPEC = EffectSpec(
             "curves",
             "Curves",
             "A curve for All colours, for R, G and B each, and for A (transparency), with its own levels.",
-            S_CURVE,
+            {},
         ),
     ),
     training="exact",
     local=True,
     picture="curve",
+    preview={"curves": S_CURVE},
 )
 
 REACH = 0

@@ -41,14 +41,18 @@ const COLOUR: Record<CurveChannel, string> = {
 };
 
 const HELP = {
-  curve:
-    "Input across, output up. Click to add a point and drag it; drag a point out of the box or right-click it to remove it; click a point to show its handles. The orange dots are Exposure and Contrast. Right-click the background to straighten this channel's curve.",
-  node: "Drag to move. Drag out of the box or right-click to remove. Its two handles shape the bend. Double-click to switch between a sharp corner and a smooth bend.",
-  tan: "Its direction is the slope through the point; its length is how far the curve keeps that slope. Pull it out for a rounder bend, push it in for a sharper one. Alt-drag to bend only this side.",
-  exposure:
-    "Exposure in stops: drag up to brighten. Same as the Exposure slider. Right-click resets it.",
-  contrast:
-    "Contrast: drag up to steepen the curve around mid grey. Same as the Contrast slider. Right-click resets it.",
+  curve: "Input across, output up. The orange dots are Exposure and Contrast.",
+  node: "A curve point. Its two handles shape the bend.",
+  tan: "Direction: the slope through the point. Length: how far the curve keeps it; longer is rounder.",
+  exposure: "Exposure in stops. Same as the Exposure slider.",
+  contrast: "Contrast: the slope around mid grey. Same as the Contrast slider.",
+};
+
+const KEYS = {
+  curve: "Click adds a point · drag a point out or right-click it to remove · right-click the background straightens",
+  node: "Drag moves · drag out or right-click removes · double-click: sharp corner or smooth bend",
+  tan: "Drag sets the bend · alt-drag bends only this side",
+  knob: "Drag up raises · right-click resets",
 };
 
 type Props = {
@@ -267,7 +271,7 @@ export function CurveEditor({ curves, channel, onPoints, onTone, histogram }: Pr
         onPointerCancel={onUp}
         onContextMenu={onContext}
         onDoubleClick={onDouble}
-        {...helpAttrs("Tone curve", HELP.curve)}
+        {...helpAttrs("Tone curve", HELP.curve, KEYS.curve)}
       >
         <rect className="kit-curve-bg" width={W} height={H} />
         {histogram && (
@@ -312,6 +316,7 @@ export function CurveEditor({ curves, channel, onPoints, onTone, histogram }: Pr
               {...helpAttrs(
                 k === "e" ? "Exposure" : "Contrast",
                 k === "e" ? HELP.exposure : HELP.contrast,
+                KEYS.knob,
               )}
             />
           </g>
@@ -350,7 +355,7 @@ export function CurveEditor({ curves, channel, onPoints, onTone, histogram }: Pr
                   cx={X(gx)}
                   cy={Y(gy)}
                   r={4.5}
-                  {...helpAttrs("Handle", HELP.tan)}
+                  {...helpAttrs("Handle", HELP.tan, KEYS.tan)}
                 />
               </g>
             );
@@ -366,7 +371,7 @@ export function CurveEditor({ curves, channel, onPoints, onTone, histogram }: Pr
             y={Y(p[1]) - 4.5}
             width={9}
             height={9}
-            {...helpAttrs("Tone curve point", HELP.node)}
+            {...helpAttrs("Tone curve point", HELP.node, KEYS.node)}
           />
         ))}
       </svg>

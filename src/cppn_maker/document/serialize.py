@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import json
 import math
@@ -32,7 +33,10 @@ from .model import (
 # 4: a layer's colour settings (`adjust`) are effects: Invert, Tone curve, Hue / saturation (document/colour.py).
 # 5: transparency is a switch (`alpha`) on any colour model; output "rgba" is "rgb" with alpha. Gradient
 #    outputs gain `gradient_loop` and `gradient_space`; "oklab" is a colour model.
-SCHEMA_VERSION = 5
+# 6: adjustment effects (Brightness / contrast, Colour balance, Levels, Hue / saturation, Tone curve)
+#    default to no change, and Edges keeps the layer under its lines: older effects keep the
+#    defaults they were made with (LEGACY_EFFECT_DEFAULTS).
+SCHEMA_VERSION = 6
 
 ACTIVATIONS = ("tanh", "sine", "mfn")
 FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")  # as in net/cppn.py
@@ -140,6 +144,33 @@ def fold_freeze_readout(spec: TrainSpec, net: NetworkSpec) -> None:
 
 _EFFECT_FIELDS = ("id", "kind", "enabled", "params")
 
+_T = 1 / 3
+# Effect defaults before schema 6, by kind: an effect saved then without these settings took them.
+LEGACY_EFFECT_DEFAULTS = {
+    "brightness_contrast": {"brightness": 0.15, "contrast": 0.35},
+    "colour_balance": {"shadows": "#6680b3", "midtones": "#808080", "highlights": "#b39966"},
+    "levels": {"black": 0.08, "white": 0.92, "midtones": 1.3},
+    "hue_saturation": {"saturation": 0.5},
+    "tone_curve": {
+        "curves": {"all": {"points": [[0.0, 0.0, _T, _T, 0.72, 0.72], [0.25, 0.18, _T, _T, 1.28, 1.28], [0.75, 0.82, _T, _T, 1.28, 1.28], [1.0, 1.0, _T, _T, 0.72, 0.72]]}}
+    },
+    "edges": {"keep": "lines"},
+}
+
+
+def _legacy_effect_defaults(d: dict) -> dict:
+    """A layer (a dict) saved before schema 6, its effects given the old defaults they were drawn with."""
+    effects = d.get("effects")
+    if not isinstance(effects, list):
+        return d
+    out = []
+    for e in effects:
+        old = LEGACY_EFFECT_DEFAULTS.get(e.get("kind")) if isinstance(e, dict) else None
+        if old is not None and isinstance(e.get("params", {}), dict):
+            e = {**e, "params": {**copy.deepcopy(old), **e.get("params", {})}}
+        out.append(e)
+    return {**d, "effects": out}
+
 
 def _effects(raw) -> list[Effect]:
     # only the fields this version knows: a file from a newer one may carry more
@@ -169,7 +200,7 @@ def _repaired(effect: Effect) -> Effect:
     return dataclasses.replace(effect, params=params)
 
 
-def _layer(d: dict) -> Layer:
+def _layer(d: dict, schema: int = SCHEMA_VERSION) -> Layer:
     from .colour import migrate_layer
 
     d = {k: v for k, v in d.items() if k != "mask_below"}  # a short-lived earlier form of clipping
@@ -177,6 +208,8 @@ def _layer(d: dict) -> Layer:
         d = migrate_layer(d)  # colour settings from before schema 4 become effects
     except ValueError as e:
         raise DocumentError(f"colour settings: {e}") from e
+    if schema < 6:
+        d = _legacy_effect_defaults(d)
     common = {
         **d,
         "transform": Transform(**d["transform"]),
@@ -206,7 +239,7 @@ def doc_from_json(text: str) -> Document:
             f"document schema {schema} is newer than this version of CPPN Maker supports ({SCHEMA_VERSION})"
         )
     try:
-        return Document(canvas=Canvas(**data["canvas"]), layers=[_layer(d) for d in data["layers"]])
+        return Document(canvas=Canvas(**data["canvas"]), layers=[_layer(d, schema) for d in data["layers"]])
     except (KeyError, TypeError) as e:
         raise DocumentError(f"malformed document: {e}") from e
 

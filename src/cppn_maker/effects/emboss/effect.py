@@ -18,7 +18,7 @@ SPEC = EffectSpec(
             "angle",
             "amount",
             "Light angle",
-            "The direction the light comes from, in radians; 6.28 is one full turn.",
+            "The direction the light comes from.",
             0.785,
             0.0,
             2 * math.pi,
@@ -29,7 +29,7 @@ SPEC = EffectSpec(
             "width",
             "amount",
             "Width",
-            "How far apart the compared pixels are, so how broad the relief is. A share of the canvas's short side.",
+            "How far apart the compared pixels are, so how broad the relief is.",
             0.002,
             0.0005,
             0.02,
@@ -39,6 +39,7 @@ SPEC = EffectSpec(
     training="exact",
     local=False,
     picture="split",
+    preview={"width": 0.008},
 )
 
 REACH = {"param": "width", "factor": 1}

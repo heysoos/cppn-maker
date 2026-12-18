@@ -1,7 +1,7 @@
 // Palettes for the Gradient output: sampling them as the engine does (render/layer.py
 // _gradient_colours), and the ways of making stops: presets, harmonies, cosine waves, picked colours.
 import type { GradientStop } from "../protocol";
-import { clamp01, hexToRgb, labToRgb, lchToRgb, lightness, rgbToHex, rgbToLab, type RGB } from "./colour";
+import { clamp01, hexToRgb, labToRgb, lchToRgb, rgbToHex, rgbToLab, type RGB } from "./colour";
 
 export type Palette = { stops: GradientStop[]; loop: boolean; space: "rgb" | "oklab" };
 
@@ -111,6 +111,9 @@ export function harmonyHues(mode: Harmony, base: number, spread: number): number
   return hues.map((h) => ((h % 360) + 360) % 360);
 }
 
+/** Neighbours and Split are the harmonies whose colours `spread` moves. */
+export const usesSpread = (mode: Harmony) => mode === "neighbours" || mode === "split";
+
 export type HarmonySettings = { mode: Harmony; hue: number; spread: number; chroma: number; ramp: boolean };
 export const HARMONY_DEFAULT: HarmonySettings = { mode: "opposite", hue: 30, spread: 30, chroma: 0.14, ramp: true };
 
@@ -128,16 +131,26 @@ export function harmonyStops(h: HarmonySettings, loop: boolean): GradientStop[] 
   return cols.map((c, i) => [loop ? i / n : n > 1 ? i / (n - 1) : 0, rgbToHex(c)] as GradientStop);
 }
 
+/** Whether the palette is the one this harmony makes, so its tile shows as chosen. */
+export const harmonyShown = (h: HarmonySettings, loop: boolean, stops: GradientStop[]) => samePalette(harmonyStops(h, loop), stops);
+
 export type CosineSettings = { shift: RGB; repeats: number; contrast: number };
 export const COSINE_DEFAULT: CosineSettings = { shift: [0.8, 0.9, 0.3], repeats: 1, contrast: 0.5 };
 
 export const cosineFrom = (c: CosineSettings): GradientStop[] =>
   cosineStops(HALF, [c.contrast, c.contrast, c.contrast], [c.repeats, c.repeats, c.repeats], c.shift, Math.max(8, 6 * c.repeats));
 
-/** Picked colours as stops, dark to light. */
-export function pickedStops(hexes: string[]): GradientStop[] {
-  const sorted = [...hexes].sort((a, b) => lightness(a) - lightness(b));
-  return sorted.length === 1 ? [[0, sorted[0]], [1, sorted[0]]] : sorted.map((h, i) => [i / (sorted.length - 1), h]);
+/** The palette with picked colours added after its last stop, in the order picked. The stops keep their
+ *  proportions and close up to make room: with even stops, the result is even too. */
+export function appendStops(stops: GradientStop[], hexes: string[]): GradientStop[] {
+  if (!hexes.length) return stops;
+  const s = [...stops].sort((a, b) => a[0] - b[0]);
+  const n = s.length;
+  const total = n + hexes.length - 1;
+  const lo = s[0][0];
+  const span = s[n - 1][0] - lo || 1;
+  const head = s.map(([p, c]) => [(((p - lo) / span) * (n - 1)) / total, c] as GradientStop);
+  return [...head, ...hexes.map((c, i) => [(n + i) / total, c] as GradientStop)];
 }
 
 export const samePalette = (a: GradientStop[], b: GradientStop[]) => a.length === b.length && a.every((s, i) => s[0] === b[i][0] && s[1].toLowerCase() === b[i][1].toLowerCase());

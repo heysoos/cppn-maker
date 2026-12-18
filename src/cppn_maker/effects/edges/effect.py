@@ -17,7 +17,7 @@ SPEC = EffectSpec(
             "width",
             "amount",
             "Width",
-            "How far apart the compared pixels are, so how thick the lines are. A share of the canvas's short side.",
+            "How far apart the compared pixels are, so how thick the lines are.",
             0.002,
             0.0005,
             0.02,
@@ -30,13 +30,14 @@ SPEC = EffectSpec(
             "choice",
             "Keep",
             "Draw the lines alone, or over the picture they came from.",
-            "lines",
+            "lines over layer",
             choices=("lines", "lines over layer"),
         ),
     ),
     training="exact",
     local=False,
     picture="split",
+    preview={"width": 0.012, "strength": 3.0},
 )
 
 REACH = {"param": "width", "factor": 1.5}

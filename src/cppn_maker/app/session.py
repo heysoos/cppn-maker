@@ -989,7 +989,8 @@ class Session:
         if not isinstance(layer, CPPNLayer):
             raise CommandError("only CPPN layers have a network")
         apply_net_props(layer, cmd["props"])
-        return "Edit network", None, {}
+        palette = cmd["props"] and set(cmd["props"]) <= {"gradient", "gradient_loop", "gradient_space"}
+        return ("Palette" if palette else "Edit network"), None, {}
 
     def _op_apply_preset(self, doc, cmd):
         """A preset's whole recipe (as the UI merged it with what is locked), its latent and its weights."""

@@ -185,6 +185,7 @@ def catalogue() -> list[dict]:
                 "passes": split_passes((d / "effect.glsl").read_text(encoding="utf-8")),
                 "icon": (d / "icon.svg").read_text(encoding="utf-8"),
                 "example": (d / "example.py").exists(),
+                "preview": s.preview,
             }
         )
     return out

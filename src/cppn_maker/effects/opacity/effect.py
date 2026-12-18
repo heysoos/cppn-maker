@@ -11,7 +11,7 @@ SPEC = EffectSpec(
     label="Opacity",
     group="Alpha",
     help="Makes the picture see-through here in the chain, so later steps see it fainter (the layer's own opacity acts last).",
-    params=(Param("amount", "amount", "Amount", "How solid the picture stays: 1 leaves it, 0 makes it vanish.", 0.5, 0.0, 1.0),),
+    params=(Param("amount", "amount", "Amount", "How solid the picture stays: 1 leaves it, 0 makes it vanish.", 0.5, 0.0, 1.0, icon="opacity"),),
     training="exact",
     local=True,
     picture="split",

@@ -111,10 +111,10 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
       {g.pills.map((p) => {
         const help =
           p.kind === "z"
-            ? helpAttrs("Latent", "Extra values fed to every pixel. Changing them morphs the picture without changing its character. Click to change them.")
+            ? helpAttrs("Latent", "Extra values fed to every pixel; changing them morphs the picture, keeping its character.", "Click edits")
             : p.kind === "image"
-              ? helpAttrs("Image input", "A picture fed in: its brightness, or one of its channels. Click to change it.")
-              : helpAttrs("Input", "A picture made from x, y and r that the network gets as one input. Click to edit its formula.");
+              ? helpAttrs("Image input", "A picture fed in: its brightness, or one of its channels.", "Click edits")
+              : helpAttrs("Input", "A formula over x, y and r, fed to the network as one input.", "Click edits the formula");
         const label = p.kind === "z" ? `latent ×${net.z_dim}` : p.kind === "image" ? `image ${p.index + 1}${p.tag && ` ${p.tag}`}` : net.inputs[p.index];
         const image = p.kind === "image" ? net.image_inputs[p.index] : undefined;
         return (

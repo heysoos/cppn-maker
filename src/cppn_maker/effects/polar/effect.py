@@ -19,7 +19,7 @@ SPEC = EffectSpec(
             "radius",
             "amount",
             "Radius",
-            "How big a circle the square round the centre fills, as a share of the canvas's short side.",
+            "How big a circle the square round the centre fills.",
             0.5,
             0.05,
             2.0,

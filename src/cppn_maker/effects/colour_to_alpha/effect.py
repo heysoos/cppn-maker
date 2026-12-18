@@ -13,12 +13,13 @@ SPEC = EffectSpec(
     help="Makes one colour transparent, like removing a background, and keeps soft edges soft.",
     params=(
         Param("colour", "colour", "Colour", "The colour to remove.", "#ffffff"),
-        Param("range", "amount", "Range", "How far from the colour is still removed completely.", 0.1, 0.0, 1.0),
+        Param("range", "amount", "Range", "How far from the colour is still removed completely.", 0.1, 0.0, 1.0, icon="threshold"),
         Param("falloff", "amount", "Falloff", "How gradually pixels past the range come back.", 0.3, 0.0, 1.0),
     ),
     training="exact",
     local=True,
     picture="split",
+    preview={"range": 0.35, "falloff": 0.4},
 )
 
 REACH = 0

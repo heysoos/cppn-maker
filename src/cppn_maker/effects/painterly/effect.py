@@ -19,7 +19,7 @@ SPEC = EffectSpec(
             "radius",
             "amount",
             "Radius",
-            "How big the patches are, as a share of the canvas's short side.",
+            "How big the patches are.",
             0.01,
             0.002,
             0.05,
@@ -29,6 +29,7 @@ SPEC = EffectSpec(
     training="soft",
     local=False,
     picture="split",
+    preview={"radius": 0.03},
     training_note="Trains through a blend of the four squares weighted by how calm each is, not a pick of the calmest.",
 )
 

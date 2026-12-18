@@ -12,7 +12,7 @@ SPEC = EffectSpec(
     group="Tone",
     help="Turns the picture to black and white, or its transparency to solid and clear, around a level.",
     params=(
-        Param("level", "amount", "Level", "The brightness (or opacity) where the switch happens.", 0.5, 0.0, 1.0),
+        Param("level", "amount", "Level", "The brightness (or opacity) where the switch happens.", 0.5, 0.0, 1.0, icon="threshold"),
         Param("softness", "amount", "Softness", "How gradual the switch is. Zero is a hard edge.", 0.02, 0.0, 0.5),
         Param(
             "channel",

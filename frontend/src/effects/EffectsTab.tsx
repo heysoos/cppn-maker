@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CurveEditor, LevelsRow } from "../components/CurveEditor";
 import { HueWheel } from "../components/HueWheel";
 import { histogram } from "../gl/curves";
-import { Block, helpAttrs, NumberField, Setting } from "../kit";
+import { helpAttrs, Setting } from "../kit";
 import { useWidth } from "../kit/useWidth";
 import { onFrame, send as sendMessage } from "../net/socket";
-import { DEFAULT_TRAIN, type Command, type CurveChannel, type CurvePoint, type Curves, type Effect, type EffectParam, type EffectSpec, type Layer, type Levels, type PlaceExampleMessage } from "../protocol";
+import { DEFAULT_TRAIN, type Command, type CurveChannel, type CurvePoint, type Curves, type Effect, type EffectParam, type EffectSpec, type Layer, type Levels, type PlaceExampleMessage, type Transform } from "../protocol";
 import { drawOwnLook, lookKey, ownLook, rawPicture, stackFor, type Look, type RawPicture } from "../render/ownLook";
 import { LAYER, type Channel } from "../settings/layer";
 import { canvasRect } from "../render/scheduler";
@@ -17,7 +17,7 @@ import { newGestureId, useApp } from "../state/store";
 import { useUi } from "../actions";
 import { pins, usePins } from "./effectList";
 import { settingFor } from "./catalogue";
-import { EffectIcon, Icon, type IconName } from "./icons";
+import { EffectIcon, Icon, isIconName, type IconName } from "./icons";
 
 const STEP_PX = 70; // a step tile and the arrow after it
 const MIN_PER_ROW = 3;
@@ -28,9 +28,57 @@ export function upToStep(layer: Pick<Layer, "effects">, index: number): number {
   return layer.effects.slice(0, index + 1).filter((e) => e.enabled).length;
 }
 
-/** A picker tile's look: the layer as + Effect would leave it, with this effect at its defaults after its steps. */
-export function pickerLook(layer: Layer, kind: string): Look {
-  return { ...layer, effects_on: true, effects: [...stackFor(layer), { id: "picker", kind, enabled: true, params: {} }] };
+/** A picker tile's look: the layer with this effect after its steps, at the effect's preview
+ *  settings (strong enough to show at a tile's size; + Effect adds it at its defaults). */
+export function pickerLook(layer: Layer, spec: Pick<EffectSpec, "kind" | "preview">): Look {
+  return { ...layer, effects_on: true, effects: [...stackFor(layer), { id: "picker", kind: spec.kind, enabled: true, params: structuredClone(spec.preview ?? {}) }] };
+}
+
+/** Whether an effect works on the shape's edge, so its tile needs a layer with one: the Shape effects and Choke / spread. */
+export function cutsOut(spec: Pick<EffectSpec, "kind" | "group">): boolean {
+  return spec.group === "Shape" || spec.kind === "choke";
+}
+
+const cutouts = new WeakMap<RawPicture, RawPicture>();
+
+/** The picture a picker tile starts from: for an effect that works on the shape's edge, an opaque
+ *  layer cut to a sample disc (so there is an edge to act on); otherwise the layer's own picture. */
+export function pickerPicture(raw: RawPicture | null, spec: Pick<EffectSpec, "kind" | "group">): RawPicture | null {
+  if (!raw || !cutsOut(spec)) return raw;
+  const { pixels, width, height } = raw;
+  for (let i = 3; i < pixels.length; i += 4) if (pixels[i] < 250) return raw; // it has a shape of its own
+  const done = cutouts.get(raw);
+  if (done) return done;
+  const out = new Uint8ClampedArray(pixels);
+  const r = 0.36 * Math.min(width, height);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const d = Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2);
+      out[(y * width + x) * 4 + 3] = Math.round(255 * Math.min(1, Math.max(0, r - d + 0.5)));
+    }
+  const cut = { ...raw, pixels: out };
+  cutouts.set(raw, cut);
+  return cut;
+}
+
+type Rect = { x0: number; y0: number; x1: number; y1: number };
+
+/** A layer-space point as a place on the centre pad, (0, 0) top left to (1, 1) bottom right of the canvas `rect`. */
+export function pointToPad(p: number[], t: Transform, rect: Rect): [number, number] {
+  const c = Math.cos(t.rotation);
+  const s = Math.sin(t.rotation);
+  const x = t.tx + t.scale * (c * p[0] - s * p[1]);
+  const y = t.ty + t.scale * (s * p[0] + c * p[1]);
+  return [(x - rect.x0) / (rect.x1 - rect.x0), (y - rect.y0) / (rect.y1 - rect.y0)];
+}
+
+/** A place on the centre pad as the layer-space point under it, to three places. */
+export function padToPoint([u, v]: number[], t: Transform, rect: Rect): number[] {
+  const x = rect.x0 + u * (rect.x1 - rect.x0) - t.tx;
+  const y = rect.y0 + v * (rect.y1 - rect.y0) - t.ty;
+  const c = Math.cos(t.rotation) / t.scale;
+  const s = Math.sin(t.rotation) / t.scale;
+  return [c * x + s * y, -s * x + c * y].map((n) => +n.toFixed(3) || 0);
 }
 
 /** Enter or Space on a step tile picks it; keys pressed on the tile's own buttons are theirs. */
@@ -40,12 +88,18 @@ export function stepKeyDown(e: { key: string; target: unknown; currentTarget: un
   onPick();
 }
 
-/** The icon on a setting's row: what kind of setting it is. */
-export function paramIcon(p: Pick<EffectParam, "name" | "kind" | "unit">): IconName {
+/** The icon on a setting's row: the spec's own when it names one, else what kind of setting it is. */
+export function paramIcon(p: Pick<EffectParam, "name" | "kind" | "unit" | "icon">): IconName {
+  if (isIconName(p.icon)) return p.icon;
   if (p.kind === "point" || p.unit === "point" || /centre|center|point/.test(p.name)) return "centre";
-  if (p.unit === "angle" || /angle/.test(p.name)) return "angle";
+  if (p.unit === "angle" || p.unit === "turn" || /angle/.test(p.name)) return "angle";
+  if (p.kind === "colour") return "swatch";
+  if (p.kind === "choice") return "choice";
+  if (p.kind === "flag") return "flag";
+  if (/soft|smooth|falloff/.test(p.name)) return "soft";
+  if (/levels|black|white|midtones/.test(p.name)) return "levels";
   if (p.unit === "size" || /radius|size|width/.test(p.name)) return "radius";
-  return "fx";
+  return "amount";
 }
 
 /** The layer's own picture, of the whole canvas, as the engine draws it: every tile here is drawn from it. */
@@ -138,6 +192,22 @@ export function TrainingMark({ spec, full }: { spec: EffectSpec; full?: boolean 
     <span className="fx-train-mark" data-soft={soft || undefined} {...helpAttrs(badge.label, badge.help || (soft ? "Training sees a smooth stand-in for this effect." : "Training does not see this effect."))}>
       <Icon name={soft ? "train" : "untrained"} size={12} />
       {full ? badge.label : soft ? "≈" : null}
+    </span>
+  );
+}
+
+/** An effect's marks in a corner of its picture: how training treats it, and (on picker tiles) whether it has an Example. */
+function Marks({ spec, example }: { spec: EffectSpec; example?: boolean }) {
+  const flask = example && spec.example;
+  if (!trainingBadge(spec) && !flask) return null;
+  return (
+    <span className="fx-marks">
+      <TrainingMark spec={spec} />
+      {flask && (
+        <span className="fx-example-mark" {...helpAttrs("Example", "This effect has an Example in its settings: a small scene that shows what it is for.")}>
+          <Icon name="flask" size={12} />
+        </span>
+      )}
     </span>
   );
 }
@@ -290,16 +360,13 @@ function Picker({ layer, raw, onClose }: { layer: Layer; raw: RawPicture | null;
                 }}
                 {...helpAttrs(spec.label, spec.help, "Click adds it after the last step · right-click unpins")}
               >
-                <Pic raw={raw} look={pickerLook(layer, spec.kind)} />
+                <span className="fx-thumb">
+                  <Pic raw={pickerPicture(raw, spec)} look={pickerLook(layer, spec)} />
+                  <Marks spec={spec} example />
+                </span>
                 <span className="fx-picker-name">
                   <EffectIcon svg={spec.icon} />
-                  {spec.label}
-                  <TrainingMark spec={spec} />
-                  {spec.example && (
-                    <span className="fx-example-mark" {...helpAttrs("Example", "This effect has an Example in its settings: a small scene that shows what it is for.")}>
-                      <Icon name="flask" size={12} />
-                    </span>
-                  )}
+                  <span className="fx-name-text">{spec.label}</span>
                 </span>
               </button>
             ))}
@@ -372,7 +439,7 @@ function Chain({ layer, raw, sel, onAdd }: { layer: Layer; raw: RawPicture | nul
             <Pic raw={raw} look={layer} upTo={0} />
             <span className="fx-name">
               <Icon name="layerSrc" />
-              Layer
+              <span className="fx-name-text">Layer</span>
             </span>
             <span className="fx-eye" />
           </div>
@@ -458,11 +525,13 @@ function Step({ layer, raw, index, spec, selected, result, ghost, stepRef, onPic
       {...helpAttrs(label, `Step ${index + 1}. ${spec?.help ?? ""}`.trim(), "Click selects · right-click removes · drag to reorder")}
     >
       <span className="fx-no">{index + 1}</span>
-      <Pic raw={raw} look={layer} upTo={upToStep(layer, index)} />
+      <span className="fx-thumb">
+        <Pic raw={raw} look={layer} upTo={upToStep(layer, index)} />
+        {spec && <Marks spec={spec} />}
+      </span>
       <span className="fx-name">
         {spec && <EffectIcon svg={spec.icon} />}
-        {label}
-        {spec && <TrainingMark spec={spec} />}
+        <span className="fx-name-text">{label}</span>
       </span>
       <button
         type="button"
@@ -557,7 +626,7 @@ function EffectSettings({ layer, raw, effect, index, spec }: { layer: Layer; raw
     if (setting?.kind === "choice") return <Setting spec={setting as ChoiceSpec<string>} value={value(p) as string} onChange={(v) => setParam(p.name, v)} />;
     if (setting?.kind === "flag") return <Setting spec={setting as FlagSpec} value={value(p) as boolean} onChange={(v) => setParam(p.name, v)} />;
     if (p.kind === "colour") return <ColourParam param={p} value={value(p) as string} onChange={(v, g) => setParam(p.name, v, g)} />;
-    if (p.kind === "point") return <PointParam param={p} value={value(p) as number[]} onChange={(v) => setParam(p.name, v)} />;
+    if (p.kind === "point") return <PointPad param={p} value={value(p) as number[]} raw={raw} layer={layer} upTo={upToStep(layer, index - 1)} onChange={(v, g) => setParam(p.name, v, g)} />;
     return null;
   };
   return (
@@ -565,7 +634,9 @@ function EffectSettings({ layer, raw, effect, index, spec }: { layer: Layer; raw
       <div className="fx-title">
         <span className="fx-no">{n}</span>
         <EffectIcon svg={spec.icon} />
-        <span {...helpAttrs(spec.label, spec.help)}>{spec.label}</span>
+        <span className="fx-title-name" {...helpAttrs(spec.label, spec.help)}>
+          {spec.label}
+        </span>
         <TrainingMark spec={spec} full />
         <span className="grow" />
         {spec.example && (
@@ -574,16 +645,15 @@ function EffectSettings({ layer, raw, effect, index, spec }: { layer: Layer; raw
             Example
           </button>
         )}
-      </div>
-      <div className="fx-ba" style={{ "--fx-aspect": aspect } as React.CSSProperties}>
-        <div {...helpAttrs("Into this step", "The layer as this step receives it.")}>
-          <Pic raw={raw} look={layer} upTo={upToStep(layer, index - 1)} />
-          <small>into step {n}</small>
-        </div>
-        <div {...helpAttrs("Out of this step", "The layer after this step.")}>
-          <Pic raw={raw} look={layer} upTo={upToStep(layer, index)} />
-          <small>out of step {n}</small>
-        </div>
+        <span className="fx-ba" style={{ "--fx-aspect": aspect } as React.CSSProperties}>
+          <span {...helpAttrs(`Into step ${n}`, "The layer as this step receives it.")}>
+            <Pic raw={raw} look={layer} upTo={upToStep(layer, index - 1)} />
+          </span>
+          <Icon name="arrow" size={10} />
+          <span {...helpAttrs(`Out of step ${n}`, "The layer after this step.")}>
+            <Pic raw={raw} look={layer} upTo={upToStep(layer, index)} />
+          </span>
+        </span>
       </div>
       {spec.kind === "hue_saturation" && (
         <div className="kit-wheelrow">
@@ -666,15 +736,53 @@ function ColourParam({ param, value, onChange }: { param: EffectParam; value: st
   );
 }
 
-/** A point in layer coordinates, typed for now; handles on the canvas come later. */
-function PointParam({ param, value, onChange }: { param: EffectParam; value: number[]; onChange: (v: number[]) => void }) {
+/**
+ * A point in layer coordinates as a dot on a small picture of the canvas (the layer going into this
+ * step): drag moves it, live, as one undo step; right-click resets it.
+ */
+function PointPad({ param, value, raw, layer, upTo, onChange }: { param: EffectParam; value: number[]; raw: RawPicture | null; layer: Layer; upTo: number; onChange: (v: number[], gesture: string) => void }) {
+  const doc = useApp((s) => s.doc);
+  const gesture = useRef<string | null>(null);
+  if (!doc) return null;
+  const rect = canvasRect(doc);
   const fallback = param.default as number[];
+  const [u, v] = pointToPad(value, layer.transform, rect);
+  const inside = u >= 0 && u <= 1 && v >= 0 && v <= 1;
+  const clamp = (n: number) => Math.min(1, Math.max(0, n));
+  const at = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return padToPoint([clamp((e.clientX - r.left) / r.width), clamp((e.clientY - r.top) / r.height)], layer.transform, rect);
+  };
   return (
-    <Block label={param.label} help={param.help}>
-      <div className="fx-point">
-        <NumberField label="x" value={value[0]} resetTo={fallback[0]} onCommit={(x) => onChange([x, value[1]])} />
-        <NumberField label="y" value={value[1]} resetTo={fallback[1]} onCommit={(y) => onChange([value[0], y])} />
-      </div>
-    </Block>
+    <div className="fx-pad-row">
+      <span className="fx-pad-label">{param.label}</span>
+      <Held>
+        <div
+          className="fx-pad"
+          style={{ "--fx-aspect": (rect.x1 - rect.x0) / (rect.y1 - rect.y0) } as React.CSSProperties}
+          {...helpAttrs(param.label, param.help, "Drag · right-click resets")}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            gesture.current = newGestureId();
+            onChange(at(e), gesture.current);
+          }}
+          onPointerMove={(e) => gesture.current && onChange(at(e), gesture.current)}
+          onPointerUp={() => (gesture.current = null)}
+          onPointerCancel={() => (gesture.current = null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            if (value[0] !== fallback[0] || value[1] !== fallback[1]) onChange([...fallback], newGestureId());
+          }}
+        >
+          <Pic raw={raw} look={layer} upTo={upTo} />
+          <span className="fx-pad-cross" style={{ left: `${clamp(u) * 100}%`, top: `${clamp(v) * 100}%` }} />
+          <span className="fx-pad-dot" data-outside={!inside || undefined} style={{ left: `${clamp(u) * 100}%`, top: `${clamp(v) * 100}%` }} />
+        </div>
+      </Held>
+      <span className="fx-pad-value">
+        {value[0].toFixed(2)}, {value[1].toFixed(2)}
+      </span>
+    </div>
   );
 }

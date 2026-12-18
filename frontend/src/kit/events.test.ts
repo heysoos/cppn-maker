@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventMarks, markHelp, EVENT_KINDS } from "./events";
+import { eventMarks, markHelp, rateSteps, EVENT_KINDS } from "./events";
 import type { TrainEvent } from "../protocol";
 
 const ev = (step: number, kind: TrainEvent["kind"], text: string): TrainEvent => ({ step, kind, key: text, label: text, text });
@@ -36,5 +36,13 @@ describe("markHelp", () => {
 
   it("has a name and a colour for every kind", () => {
     for (const k of Object.values(EVENT_KINDS)) expect(k.name && k.colour.startsWith("var(--c-event-")).toBeTruthy();
+  });
+});
+
+describe("rateSteps", () => {
+  it("lists the steps where the layer's learning rates changed, once each, in order", () => {
+    const rate = (step: number): TrainEvent => ({ step, kind: "train", key: "train.rates", label: "Layer rates changed", text: "Layer rates changed" });
+    expect(rateSteps([rate(40), ev(10, "train", "train.lr"), rate(12), rate(40)])).toEqual([12, 40]);
+    expect(rateSteps([])).toEqual([]);
   });
 });

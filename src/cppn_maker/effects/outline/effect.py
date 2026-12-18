@@ -19,7 +19,7 @@ SPEC = EffectSpec(
             "width",
             "amount",
             "Width",
-            "How far the line reaches out from the edge, as a share of the canvas's short side.",
+            "How far the line reaches out from the edge.",
             0.006,
             0.0,
             0.05,
@@ -29,7 +29,7 @@ SPEC = EffectSpec(
             "smooth",
             "amount",
             "Smooth",
-            "How much the line's corners are rounded, as a share of the canvas's short side.",
+            "How much the line's corners are rounded.",
             0.002,
             0.001,
             0.05,
@@ -39,6 +39,7 @@ SPEC = EffectSpec(
     training="exact",
     local=False,
     picture="split",
+    preview={"width": 0.03, "smooth": 0.006},
 )
 
 REACH = {"param": "smooth", "factor": 3, "plus": "width"}

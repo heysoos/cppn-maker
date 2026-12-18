@@ -122,3 +122,14 @@ def test_the_log_carries_on_when_training_resumes_after_opening(session, tmp_pat
     session.train_start(layer)
     session.apply({"op": "set_train", "id": layer, "props": {"lr": 0.005}})
     assert [e["text"] for e in session.train_history(layer)["events"]] == ["Learning rate 0.001 → 0.004", "Learning rate 0.004 → 0.005"]
+
+
+def test_learning_rate_edits_are_logged_for_the_chart_ticks(session):
+    layer = session.doc.layers[0].id
+    session.train_start(layer)
+    session.train_run(0.05, until_step=2)
+    session.apply({"op": "set_rate", "id": layer, "column": 1, "scale": 0.5})
+    session.apply({"op": "reset_rates", "id": layer})
+    logged = session.train_history(layer)["events"]
+    assert [e["key"] for e in logged] == ["train.rates", "train.rates"]
+    assert all(e["step"] == session.trainer.step for e in logged)
