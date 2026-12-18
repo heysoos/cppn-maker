@@ -90,7 +90,7 @@ any time.
 
 - **+ Effect** opens tiles grouped by kind (Colour, Blur, Edges, Tone, Alpha, Distort, Stylise);
   each tile shows the effect on this layer. Blur, Sharpen, Edges, Threshold, Colour to alpha, Choke,
-  Twirl and Mirror, and in **Colour**: **Tone curve**, **Hue / saturation** and **Invert**.
+  Twirl and Mirror, and in **Colour**: **Tone curve**, **Hue / saturation** and **Invert**, plus **Levels**, **Posterize**, **Gradient map**, **Dither** and **Vignette** (Colour), **Emboss** (Edges) and **Grain**, **Pixelate**, **Halftone** and **Chromatic aberration** (Stylise). Grain, Pixelate, Halftone and Dither lay their pattern on the document, so it holds still when you pan or zoom; Dither is not trained.
 - **+ Effect** shows only your pinned effects (ten to start with); right-click a tile to unpin it.
   **All effects…** at its foot, the square button beside + Effect, or **Tab** over the canvas or
   the Effects tab opens every effect in a window: type to search, arrows move, Enter or a click

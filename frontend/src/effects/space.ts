@@ -80,6 +80,8 @@ export function resolveParams(
     }
     out[`p_${p.name}`] = r;
   }
+  // where the document's (0, 0) falls in the region's pixels: Grain, Pixelate, Halftone and Dither lay their pattern on it
+  out.p_doc_origin = [-region.x0 / dx, -region.y0 / dy];
   return out;
 }
 
