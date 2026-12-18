@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .document.model import Canvas, CPPNLayer, Document, FillLayer, ImageLayer, NetworkSpec, new_id
+from .document.model import Canvas, CPPNLayer, Document, FillLayer, ImageLayer, NetworkSpec, TextLayer, new_id
 from .net.cppn import seeded_z
 from .net.presets import PRESETS
 
@@ -18,6 +18,10 @@ def new_image_layer(name: str, asset: str) -> ImageLayer:
 
 def new_fill_layer(name: str, **fields) -> FillLayer:
     return FillLayer(id=new_id(), name=name, **fields)
+
+
+def new_text_layer(name: str, **fields) -> TextLayer:
+    return TextLayer(id=new_id(), name=name, **fields)
 
 
 def random_document(

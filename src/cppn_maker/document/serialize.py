@@ -22,6 +22,9 @@ from .model import (
     ImageLayer,
     Layer,
     Mask,
+    STROKE_POSITIONS,
+    TEXT_ALIGNS,
+    TextLayer,
     NetworkSpec,
     Objective,
     TrainSpec,
@@ -36,7 +39,8 @@ from .model import (
 # 6: adjustment effects (Brightness / contrast, Colour balance, Levels, Hue / saturation, Tone curve)
 #    default to no change, and Edges keeps the layer under its lines: older effects keep the
 #    defaults they were made with (LEGACY_EFFECT_DEFAULTS).
-SCHEMA_VERSION = 6
+# 7: text layers (kind "text").
+SCHEMA_VERSION = 7
 
 ACTIVATIONS = ("tanh", "sine", "mfn")
 FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")  # as in net/cppn.py
@@ -226,6 +230,8 @@ def _layer(d: dict, schema: int = SCHEMA_VERSION) -> Layer:
         return ImageLayer(**common)
     if d["kind"] == "fill":
         return FillLayer(**{**common, "stops": [(float(pos), str(colour)) for pos, colour in d["stops"]]})
+    if d["kind"] == "text":
+        return TextLayer(**common)
     raise DocumentError(f"unknown layer kind {d['kind']!r}")
 
 
@@ -242,6 +248,47 @@ def doc_from_json(text: str) -> Document:
         return Document(canvas=Canvas(**data["canvas"]), layers=[_layer(d, schema) for d in data["layers"]])
     except (KeyError, TypeError) as e:
         raise DocumentError(f"malformed document: {e}") from e
+
+
+MAX_TEXT = 100_000  # characters in one text layer
+TEXT_SIZE = (0.01, 10_000.0)  # points
+TEXT_SCALE = (0.01, 10.0)
+
+
+def _validate_text(layer: TextLayer, fail) -> None:
+    if not isinstance(layer.text, str) or len(layer.text) > MAX_TEXT:
+        fail(f"text must be a string of at most {MAX_TEXT} characters")
+    if not isinstance(layer.font, str) or not layer.font.strip() or not isinstance(layer.style, str):
+        fail("a text layer needs a font family and style")
+    if not _finite(layer.size) or not TEXT_SIZE[0] <= layer.size <= TEXT_SIZE[1]:
+        fail(f"type size must be between {TEXT_SIZE[0]} and {TEXT_SIZE[1]} points")
+    if layer.leading is not None and (not _finite(layer.leading) or not 0 < layer.leading <= 10 * TEXT_SIZE[1]):
+        fail("leading must be auto (null) or a size in points greater than 0")
+    if not _finite(layer.tracking) or not -1000 <= layer.tracking <= 10_000:
+        fail("tracking must be between -1000 and 10000 thousandths of an em")
+    if not _finite(layer.baseline) or abs(layer.baseline) > 10 * TEXT_SIZE[1]:
+        fail("baseline shift must be a number of points")
+    for name in ("hscale", "vscale"):
+        v = getattr(layer, name)
+        if not _finite(v) or not TEXT_SCALE[0] <= v <= TEXT_SCALE[1]:
+            fail(f"{name} must be between {TEXT_SCALE[0]} and {TEXT_SCALE[1]}")
+    if not _finite(layer.stroke_width) or not 0 <= layer.stroke_width <= 1000:
+        fail("stroke width must be between 0 and 1000 pixels")
+    if layer.align not in TEXT_ALIGNS:
+        fail(f"align must be one of {TEXT_ALIGNS}, got {layer.align!r}")
+    if layer.stroke_position not in STROKE_POSITIONS:
+        fail(f"stroke position must be one of {STROKE_POSITIONS}, got {layer.stroke_position!r}")
+    for name in ("kerning", "caps", "named"):
+        if not isinstance(getattr(layer, name), bool):
+            fail(f"{name} must be true or false")
+    if layer.box is not None:
+        if not isinstance(layer.box, (list, tuple)) or len(layer.box) != 2 or not _finite(*layer.box) or min(layer.box) <= 0:
+            fail("a text box is [width, height] in pixels, both greater than 0")
+    try:
+        parse_hex_alpha(layer.color)
+        parse_hex_alpha(layer.stroke_color)
+    except (ValueError, TypeError) as e:
+        fail(str(e))
 
 
 def _validate_fill(layer: FillLayer, fail) -> None:
@@ -622,6 +669,8 @@ def validate(doc: Document) -> None:
                 fail("a mask needs an image or a layer to be made from")
         if isinstance(layer, FillLayer):
             _validate_fill(layer, fail)
+        if isinstance(layer, TextLayer):
+            _validate_text(layer, fail)
         if isinstance(layer, CPPNLayer):
             _validate_net(layer.net, layer.z, fail)
             if layer.train is not None:
