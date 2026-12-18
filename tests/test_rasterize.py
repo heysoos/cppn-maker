@@ -38,7 +38,8 @@ def test_a_cppn_layer_becomes_pixels_that_look_the_same(session):
     session.apply({"op": "rasterize_layer", "id": layer.id})
     after = session.doc.layers[0]
     assert isinstance(after, ImageLayer) and after.paint
-    assert (after.id, after.name, after.blend, after.opacity, after.adjust.exposure) == (layer.id, "Waves", "screen", 0.7, 0.3)
+    assert (after.id, after.name, after.blend, after.opacity) == (layer.id, "Waves", "screen", 0.7)
+    assert [(e.kind, e.params) for e in after.effects] == [("tone_curve", {"curves": {"all": {"exposure": 0.3}}})]  # still live
     assert after.transform == Transform()
     assert session.ctx.assets.size(after.asset) == (300, 200)  # the canvas's full resolution
     assert torch.allclose(_image(session), before, atol=0.03)

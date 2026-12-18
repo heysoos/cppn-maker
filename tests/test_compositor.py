@@ -8,7 +8,7 @@ import torch
 from PIL import Image
 
 from cppn_maker.composite.compositor import composite_region, flatten, layer_rgba, padded, parse_hex
-from cppn_maker.document.model import Canvas, ColorAdjust, Document, Effect, Mask, Transform
+from cppn_maker.document.model import Canvas, Document, Effect, Mask, Transform
 from cppn_maker.effects import registry
 from cppn_maker.effects.base import EffectSpec
 from cppn_maker.factory import new_cppn_layer, new_image_layer, random_document
@@ -95,9 +95,9 @@ def test_mask_scales_alpha(ctx, tmp_path):
     assert out[20, 20].tolist() == pytest.approx([1.0, 0.0, 0.0, 128 / 255], abs=0.01)
 
 
-def test_colour_adjust_is_applied_before_blending(ctx, tmp_path):
+def test_a_colour_effect_is_applied_before_blending(ctx, tmp_path):
     layer = _flat(ctx, tmp_path, (0, 0, 0))
-    layer.adjust = ColorAdjust(invert=True)
+    layer.effects = [Effect(id="i", kind="invert", params={"amount": 1.0})]
     out = composite_region(Document(CANVAS, [layer]), REGION, ctx)
     assert out[20, 20].tolist() == pytest.approx([1.0, 1.0, 1.0, 1.0], abs=0.01)
 
@@ -250,7 +250,7 @@ def test_clip_uses_base_after_effects(ctx, tmp_path, monkeypatch):
     assert out[20, 30, :3].tolist() == pytest.approx([1.0, 0.0, 0.0], abs=0.01)
 
 
-def test_order_colour_settings_before_effects(ctx, tmp_path, monkeypatch):
+def test_effects_run_in_chain_order(ctx, tmp_path, monkeypatch):
     def threshold(rgba, p, soft=False):
         return torch.cat([(rgba[..., :3] > 0.5).float() * rgba[..., 3:], rgba[..., 3:]], dim=-1)
 
@@ -258,7 +258,8 @@ def test_order_colour_settings_before_effects(ctx, tmp_path, monkeypatch):
     layer = _flat(ctx, tmp_path, (102, 102, 102))  # 0.4 grey
     layer.effects = [Effect(id="t", kind="threshold")]
     assert layer_rgba(layer, CANVAS, REGION, ctx)[20, 20, :3].tolist() == [0.0, 0.0, 0.0]
-    layer.adjust = ColorAdjust(exposure=1.0)  # 0.4 -> 0.8, so the threshold sees white
+    tone = Effect(id="e", kind="tone_curve", params={"curves": {"all": {"exposure": 1.0}}})
+    layer.effects = [tone, Effect(id="t", kind="threshold")]  # 0.4 -> 0.8, so the threshold sees white
     assert layer_rgba(layer, CANVAS, REGION, ctx)[20, 20, :3].tolist() == [1.0, 1.0, 1.0]
 
 
@@ -291,7 +292,7 @@ def test_training_unpremultiply_has_a_bounded_gradient_near_zero_alpha(monkeypat
 
     leaf = torch.tensor([[[1e-7, 2e-7, 0.0, 1e-6], [0.2, 0.1, 0.05, 0.5]]], requires_grad=True)  # premultiplied
     monkeypatch.setattr(compositor_module, "apply_stack", lambda rgba, fx, space, training=False: leaf * 1.0)
-    layer = SimpleNamespace(adjust=ColorAdjust())
+    layer = SimpleNamespace()
     space = Space(Region(-1, -1, 1, 1, 2, 1), Transform())
     exact = compositor_module.effected(torch.zeros(1, 2, 4), layer, [], space)
     out = compositor_module.effected(torch.zeros(1, 2, 4), layer, [], space, training=True)

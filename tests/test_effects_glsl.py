@@ -82,15 +82,56 @@ def run_glsl(ctx, passes: list[str], rgba: np.ndarray, uniforms: dict) -> np.nda
         _set(prog, "uIn", 0)
         _set(prog, "uOrig", 1)
         _set(prog, "uSize", (w, h))
+        luts = []
         for name, value in uniforms.items():
-            _set(prog, name, value)
+            if isinstance(value, np.ndarray):  # a lookup table, on its own texture unit
+                unit = 2 + len(luts)
+                t = ctx.texture((value.shape[1], value.shape[0]), 4, np.ascontiguousarray(value, dtype="f4").tobytes(), dtype="f4")
+                t.filter = (moderngl.LINEAR, moderngl.LINEAR)
+                t.repeat_x = t.repeat_y = False
+                t.use(unit)
+                luts.append(t)
+                _set(prog, name, unit)
+            else:
+                _set(prog, name, value)
         vao.render(moderngl.TRIANGLE_STRIP)
         current = out
     return np.frombuffer(current.read(), dtype="f4").reshape(h, w, 4).copy()
 
 
+def curves_uniforms(name: str, curves: dict) -> dict:
+    """A curves param as the UI sends it: a 257 x 2 lookup table (row 0 the r, g, b, a curves,
+    row 1 the All curve in red) and the exposure, contrast and on/off of each channel."""
+    from cppn_maker.composite.adjust import LUT_SIZE, curve_lut
+
+    lut = np.zeros((2, LUT_SIZE, 4), dtype="f4")
+    lut[1, :, 0] = np.linspace(0, 1, LUT_SIZE)
+    on = [0.0] * 4
+    for i, ch in enumerate("rgba"):
+        c = curves.get(ch) or {}
+        lut[0, :, i] = curve_lut(c.get("points"), levels=c.get("levels"))
+        on[i] = 1.0 if (c.get("points") or c.get("levels")) else 0.0
+    every = curves.get("all") or {}
+    lut[1, :, 0] = curve_lut(every.get("points"), levels=every.get("levels"))
+    return {
+        f"p_{name}": lut,
+        f"p_{name}_all": (2.0 ** every.get("exposure", 0.0), every.get("contrast", 0.0)),
+        f"p_{name}_all_on": 1.0 if (every.get("points") or every.get("levels")) else 0.0,
+        f"p_{name}_exposure": tuple(2.0 ** (curves.get(ch) or {}).get("exposure", 0.0) for ch in "rgba"),
+        f"p_{name}_contrast": tuple(float((curves.get(ch) or {}).get("contrast", 0.0)) for ch in "rgba"),
+        f"p_{name}_on": tuple(on),
+    }
+
+
 def _uniforms(mod, params: dict, space: Space) -> dict:
-    return {f"p_{k}": v for k, v in resolve(mod.SPEC, params, space).items()}
+    kinds = {p.name: p.kind for p in mod.SPEC.params}
+    out = {}
+    for k, v in resolve(mod.SPEC, params, space).items():
+        if kinds.get(k) == "curves":
+            out.update(curves_uniforms(k, v))
+        else:
+            out[f"p_{k}"] = v
+    return out
 
 
 def _max_params(mod) -> dict:
@@ -178,3 +219,15 @@ def test_parity_distort_off_centre(ctx):
     _check(ctx, "twirl", space, {"centre": [0.3, -0.2], "angle": -5.0, "radius": 0.4})
     for segments in (1, 3, 7):
         _check(ctx, "mirror", space, {"centre": [0.3, -0.2], "angle": 0.7, "segments": segments})
+
+
+def test_parity_tone_curve_every_channel(ctx):
+    lift = [[0, 0, 0.3, 0.3, 1, 1], [0.5, 0.7, 0.3, 0.3, 1, 1], [1, 1, 0.3, 0.3, 1, 1]]
+    curves = {
+        "all": {"exposure": 0.3, "contrast": -0.2, "levels": [0.1, 1.3, 0.9, 0.05, 0.95], "points": lift},
+        "r": {"exposure": -0.4, "contrast": 0.3, "points": lift},
+        "g": {"levels": [0.0, 0.7, 1.0, 0.0, 1.0]},
+        "b": {"contrast": 0.5},
+        "a": {"exposure": 0.2, "levels": [0.0, 1.0, 1.0, 0.1, 0.8]},
+    }
+    _check(ctx, "tone_curve", space_for(), {"curves": curves})

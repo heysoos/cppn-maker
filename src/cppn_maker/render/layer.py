@@ -1,4 +1,4 @@
-"""Render one layer over a region: straight-alpha RGBA, before mask, opacity and colour adjustments."""
+"""Render one layer over a region: straight-alpha RGBA, before its effects, mask and opacity."""
 
 from __future__ import annotations
 
@@ -94,8 +94,7 @@ def _image_columns(image_input, lxy: torch.Tensor, ctx: RenderContext, canvas_as
 
 def _looks(source: Layer, canvas: Canvas, region: Region, ctx: RenderContext) -> tuple[torch.Tensor, torch.Tensor]:
     """A layer's colour (H, W, 3) and alpha (H, W) as the canvas shows them before its mask and
-    opacity: colour settings, then its effects (padded by their reach, as `layer_rgba` does)."""
-    from ..composite.adjust import adjust_alpha, apply_adjust
+    opacity: its effects, colour ones included (padded by their reach, as `layer_rgba` does)."""
     from ..composite.compositor import _with_effects
     from ..effects.registry import active_effects
 
@@ -104,7 +103,7 @@ def _looks(source: Layer, canvas: Canvas, region: Region, ctx: RenderContext) ->
         content = _with_effects(source, fx, canvas, region, ctx, None)
         return content[..., :3], content[..., 3]
     rgba = render_layer(source, canvas, region, ctx)
-    return apply_adjust(rgba[..., :3], source.adjust), adjust_alpha(rgba[..., 3], source.adjust)
+    return rgba[..., :3], rgba[..., 3]
 
 
 def _layer_picture(layer_id: str, aspect: float, ctx: RenderContext) -> torch.Tensor | None:
@@ -260,7 +259,7 @@ def render_mask(
 
 
 def _layer_mask(layer: Layer, canvas: Canvas, region: Region, ctx: RenderContext, depth: int) -> torch.Tensor:
-    """A mask read from a layer's picture as it looks: colour settings and effects applied, alpha
+    """A mask read from a layer's picture as it looks: effects applied (colour ones included), alpha
     times its own mask (unless it is the layer being masked). A layer that is gone shows everything."""
     mask = layer.mask
     own = mask.layer == layer.id

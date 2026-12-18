@@ -6,6 +6,7 @@ Each effect folder holds effect.py (SPEC, REACH, apply), effect.glsl and icon.sv
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ import torch.nn.functional as F
 from ..document.model import Canvas, Transform
 from ..net.coords import Region, pixel_size
 
-GROUPS = ("Blur", "Edges", "Tone", "Alpha", "Distort", "Stylise")
+GROUPS = ("Colour", "Blur", "Edges", "Tone", "Alpha", "Distort", "Stylise")
 
 GLSL_PRELUDE = """#version 300 es
 precision highp float;
@@ -35,7 +36,7 @@ void main() { outColor = effect(); }
 @dataclass(frozen=True)
 class Param:
     name: str
-    kind: Literal["amount", "choice", "flag", "colour", "point"]
+    kind: Literal["amount", "choice", "flag", "colour", "point", "curves"]
     label: str
     help: str
     default: Any
@@ -50,7 +51,7 @@ class Param:
 class EffectSpec:
     kind: str
     label: str
-    group: Literal["Blur", "Edges", "Tone", "Alpha", "Distort", "Stylise"]
+    group: Literal["Colour", "Blur", "Edges", "Tone", "Alpha", "Distort", "Stylise"]
     help: str
     params: tuple[Param, ...]
     training: Literal["exact", "soft", "skip"]
@@ -151,7 +152,8 @@ def check_param(p: Param, v):
 
     Amounts must be finite numbers and come back held to their range and step (a value already
     in range keeps its exact form), choices one of the choices, flags true or false, colours
-    "#rrggbb", points two finite numbers (returned as a list).
+    "#rrggbb", points two finite numbers (returned as a list), curves an object by channel (see
+    composite/adjust.check_curves).
     """
     if p.kind == "amount":
         if not _number(v):
@@ -174,6 +176,10 @@ def check_param(p: Param, v):
         if not isinstance(v, (list, tuple)) or len(v) != 2 or not all(_number(c) for c in v):
             raise ValueError(f"{p.name} must be a point of two finite numbers, got {v!r}")
         return [v[0], v[1]]
+    if p.kind == "curves":
+        from ..composite.adjust import check_curves
+
+        return check_curves(v)
     raise ValueError(f"{p.name} has an unknown kind {p.kind!r}")
 
 
@@ -187,7 +193,7 @@ def resolve(spec: EffectSpec, params: dict, space: Space) -> dict:
     """Fill defaults, clamp to ranges and convert by unit, for apply().
 
     Sizes become pixels, angles pixel-grid orientations, points (col, row); a choice becomes its
-    index, a colour "#rrggbb" a float triple, a flag a bool.
+    index, a colour "#rrggbb" a float triple, a flag a bool; curves are passed on (a copy).
     """
     out: dict = {}
     for p in spec.params:
@@ -206,5 +212,7 @@ def resolve(spec: EffectSpec, params: dict, space: Space) -> dict:
             v = _hex_to_rgb(v)
         elif p.kind == "point":
             v = space.point((float(v[0]), float(v[1])))
+        elif p.kind == "curves":
+            v = copy.deepcopy(v) if isinstance(v, dict) else {}
         out[p.name] = v
     return out

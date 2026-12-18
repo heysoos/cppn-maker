@@ -308,7 +308,6 @@ def test_examples_never_open_target_images(session, monkeypatch, kind):
 # ------------------------------------------------------------------ apply effects
 
 from cppn_maker.composite.compositor import layer_rgba
-from cppn_maker.document.model import ColorAdjust
 from cppn_maker.net.coords import canvas_region
 
 
@@ -319,13 +318,13 @@ def _look(s, layer):
 
 
 def test_apply_effects_bakes_a_blurred_layer(session):
-    session.apply({"op": "set_layer", "id": _layer(session).id, "props": {"adjust": {"contrast": 0.3}, "opacity": 0.5}})
+    session.apply({"op": "set_layer", "id": _layer(session).id, "props": {"adjust": {"contrast": 0.3}, "opacity": 0.5}})  # the old command: a Tone curve
     _add(session, params={"radius": 0.03})
     before = _look(session, _layer(session))
     session.apply({"op": "apply_effects", "id": _layer(session).id})
     layer = _layer(session)
     assert isinstance(layer, ImageLayer) and layer.paint
-    assert layer.adjust == ColorAdjust() and layer.effects == []
+    assert layer.effects == []
     assert layer.opacity == 0.5
     assert (_look(session, layer) - before).abs().max() <= 1 / 255 + 1e-6
     assert session.state()["undo"]["undoLabel"] == "Apply effects"

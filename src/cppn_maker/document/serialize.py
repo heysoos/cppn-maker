@@ -12,7 +12,6 @@ from ..net import expr
 from .model import (
     BLEND_MODE_NAMES,
     Canvas,
-    ColorAdjust,
     CPPNLayer,
     Document,
     Effect,
@@ -30,7 +29,8 @@ from .model import (
 
 # 2: CPPN layers carry training settings (`train`) and `trained_steps`.
 # 3: network inputs are expressions (`inputs`, `normalize_inputs`) instead of x/y/r switches and warps.
-SCHEMA_VERSION = 3
+# 4: a layer's colour settings (`adjust`) are effects: Invert, Tone curve, Hue / saturation (document/colour.py).
+SCHEMA_VERSION = 4
 
 ACTIVATIONS = ("tanh", "sine", "mfn")
 FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")  # as in net/cppn.py
@@ -149,12 +149,17 @@ def _repaired(effect: Effect) -> Effect:
 
 
 def _layer(d: dict) -> Layer:
+    from .colour import migrate_layer
+
     d = {k: v for k, v in d.items() if k != "mask_below"}  # a short-lived earlier form of clipping
+    try:
+        d = migrate_layer(d)  # colour settings from before schema 4 become effects
+    except ValueError as e:
+        raise DocumentError(f"colour settings: {e}") from e
     common = {
         **d,
         "transform": Transform(**d["transform"]),
         "mask": _mask(d["mask"]),
-        "adjust": ColorAdjust(**d["adjust"]),
         "effects": _effects(d.get("effects", [])),
     }
     if d["kind"] == "cppn":
@@ -216,53 +221,6 @@ MAX_WIDTH, MAX_DEPTH, MAX_Z_DIM = 4096, 32, 256
 
 def _finite(*values) -> bool:
     return all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values)
-
-
-def _validate_curves(curves, fail) -> None:
-    from ..composite.adjust import CURVE_CHANNELS
-
-    if not isinstance(curves, dict):
-        fail("curves must be an object by channel")
-    for channel, curve in curves.items():
-        if channel not in CURVE_CHANNELS:
-            fail(f"curve channel must be one of {CURVE_CHANNELS}, got {channel!r}")
-        if not isinstance(curve, dict):
-            fail(f"the {channel} curve must be an object")
-        unknown = set(curve) - {"exposure", "contrast", "points", "levels"}
-        if unknown:
-            fail(f"unknown curve setting {sorted(unknown)[0]!r}")
-        exposure, contrast = curve.get("exposure", 0.0), curve.get("contrast", 0.0)
-        if not _finite(exposure, contrast):
-            fail("curve exposure and contrast must be finite numbers")
-        if channel == "all" and (exposure or contrast):
-            fail("the All curve takes the layer's own exposure and contrast")
-        levels = curve.get("levels")
-        if levels is not None:
-            if not isinstance(levels, (list, tuple)) or len(levels) != 5 or not _finite(*levels):
-                fail("curve levels are [in black, grey, in white, out black, out white], all finite numbers")
-            ib, grey, iw, ob, ow = levels
-            if not all(0.0 <= v <= 1.0 for v in (ib, iw, ob, ow)):
-                fail("levels' blacks and whites must be between 0 and 1")
-            if iw - ib < 0.01:
-                fail("levels' in black must sit below its in white")
-            if not 0.1 <= grey <= 10.0:
-                fail("levels' grey must be between 0.1 and 10")
-        points = curve.get("points") or []
-        if not isinstance(points, list):
-            fail("curve points must be a list")
-        if not points:
-            continue
-        if len(points) < 2:
-            fail("a curve needs at least two points")
-        for p in points:
-            if not isinstance(p, (list, tuple)) or len(p) != 6 or not _finite(*p):
-                fail("a curve point is [x, y, l, r, ml, mr], all finite numbers")
-            if not (0.0 <= p[0] <= 1.0 and 0.0 <= p[1] <= 1.0):
-                fail("curve points must lie between 0 and 1")
-            if not (0.0 <= p[2] <= 1.0 and 0.0 <= p[3] <= 1.0):
-                fail("curve handle lengths must be between 0 and 1")
-        if any(b[0] <= a[0] for a, b in zip(points, points[1:])):
-            fail("curve points must run left to right")
 
 
 def _validate_transform(t: Transform, what: str, fail) -> None:
@@ -546,10 +504,6 @@ def validate(doc: Document) -> None:
         if layer.blend not in BLEND_MODE_NAMES:
             fail(f"unknown blend mode {layer.blend!r}")
         _validate_transform(layer.transform, "transform", fail)
-        a = layer.adjust
-        if not _finite(a.exposure, a.contrast, a.saturation, a.hue):
-            fail("colour adjustments must be finite numbers")
-        _validate_curves(a.curves, fail)
         _validate_effects(layer, fail)
         if layer.mask is not None:
             _validate_transform(layer.mask.transform, "mask transform", fail)

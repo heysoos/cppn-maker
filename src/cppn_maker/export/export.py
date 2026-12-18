@@ -154,7 +154,7 @@ def export_layers(
 ) -> list[Path]:
     """Export each visible layer as its own RGBA file, plus manifest.json, for restacking elsewhere.
 
-    Baked in: the layer's transform, colour adjustments and mask (as alpha). Not baked: opacity
+    Baked in: the layer's transform, effects and mask (as alpha). Not baked: opacity
     and blend mode, which are recorded in the file name and the manifest.
     """
     opts = dataclasses.replace(opts, alpha=True)

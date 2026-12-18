@@ -55,7 +55,7 @@ def trained_effects(layer: CPPNLayer) -> list:
 
 
 def through(layer: CPPNLayer) -> bool:
-    """Whether training compares the layer after its colour settings and effects."""
+    """Whether training compares the layer after its effects (colour ones included)."""
     return bool(layer.train and layer.train.through_effects and trained_effects(layer))
 
 
@@ -72,7 +72,7 @@ def sampling_of(layer: CPPNLayer) -> str:
 
 
 def through_effects(rgba: torch.Tensor, layer: CPPNLayer, region: Region, crop: tuple[int, int, int, int] = (0, 0, 0, 0), *, canvas) -> torch.Tensor:
-    """Straight-alpha (H, W, 4) pixels on `region` as the canvas shows the layer: its colour settings, then its
+    """Straight-alpha (H, W, 4) pixels on `region` as the canvas shows the layer: its
     effects (see compositor.effected), in their training form; then cut back by `crop` (left, top, right, bottom)
     pixels, when `region` was padded for effects that read around them. Straight alpha in and out. `canvas` sets
     what effect sizes are shares of (its short side)."""
@@ -262,7 +262,7 @@ class Trainer:
             return (json.dumps(dataclasses.asdict(other) if other else None, sort_keys=True, default=str), weights)
         if o.source == "original":  # the layer's kept weights, seen through its current settings
             layer = s["layer"]
-            settings = json.dumps([dataclasses.asdict(layer.net), layer.z, dataclasses.asdict(layer.transform), layer.effects_on, [dataclasses.asdict(e) for e in layer.effects], dataclasses.asdict(layer.adjust), layer.train.through_effects], sort_keys=True, default=str)
+            settings = json.dumps([dataclasses.asdict(layer.net), layer.z, dataclasses.asdict(layer.transform), layer.effects_on, [dataclasses.asdict(e) for e in layer.effects], layer.train.through_effects], sort_keys=True, default=str)
             return (self.ctx.nets.anchor_version(layer), settings)
         return (o.asset, o.fit)
 

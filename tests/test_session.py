@@ -57,8 +57,11 @@ def test_compositor_only_edits_keep_the_render_key(session, props):
     session.apply({"op": "set_layer", "id": layer_id, "props": props})
     assert session.state()["renderKeys"][layer_id] == key
     for name, value in props.items():
-        got = getattr(_first(session), name)
-        assert (got.hue == 30.0) if name == "adjust" else (got == value)
+        got = getattr(_first(session), name, None)
+        if name == "adjust":  # the old colour command: a Hue / saturation effect
+            assert [(e.kind, e.params["hue"]) for e in _first(session).effects] == [("hue_saturation", 30.0)]
+        else:
+            assert got == value
     assert session.dirty and session.state()["undo"]["canUndo"]
 
 

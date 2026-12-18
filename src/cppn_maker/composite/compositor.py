@@ -7,7 +7,8 @@ must produce the same result. For each visible layer, bottom first, with backdro
     ao = as + ab * (1 - as)
     Co = (as * Cm + (1 - as) * ab * Cb) / ao        (Co = 0 where ao = 0)
 
-where Cs is the layer colour after its colour adjustments and as = layer alpha * mask * opacity.
+where Cs is the layer colour after its effects (colour settings are effects too) and as = layer
+alpha * mask * opacity.
 
 Layers marked `clip` form a clipping group with the first unmarked layer below them (the base):
 each is drawn like any layer, but its alpha is multiplied by the base's alpha (mask and opacity
@@ -28,7 +29,6 @@ from ..effects.base import Space, short_side
 from ..effects.registry import active_effects, apply_stack, stack_reach
 from ..net.coords import Region, canvas_region
 from ..render.layer import RenderContext, render_layer, render_mask
-from .adjust import adjust_alpha, apply_adjust
 from .blend import BLEND_FUNCS
 
 __all__ = ["composite_region", "flatten", "groups", "layer_rgba", "padded", "parse_hex"]
@@ -95,13 +95,12 @@ TRAIN_ALPHA_FLOOR = 1e-3  # training's unpremultiply takes its gradients as if a
 
 
 def effected(rgba: torch.Tensor, layer: Layer, fx: list, space: Space, training: bool = False) -> torch.Tensor:
-    """(H, W, 4) straight-alpha pixels after the layer's colour adjustments and the effects `fx`.
+    """(H, W, 4) straight-alpha pixels after the effects `fx`.
 
-    The one place the canvas and training share: adjust, premultiply, the stack, unpremultiply.
+    The one place the canvas and training share: premultiply, the stack, unpremultiply.
     With `training` the soft effects use their smooth stand-in and the "skip" ones are left out."""
-    rgb = apply_adjust(rgba[..., :3], layer.adjust)
-    alpha = adjust_alpha(rgba[..., 3], layer.adjust).unsqueeze(-1)
-    out = apply_stack(torch.cat([rgb * alpha, alpha], dim=-1), fx, space, training=training)
+    alpha = rgba[..., 3:4]
+    out = apply_stack(torch.cat([rgba[..., :3] * alpha, alpha], dim=-1), fx, space, training=training)
     a = out[..., 3:4]
     straight = out[..., :3] / a.clamp_min(1e-8)
     if training:
@@ -120,7 +119,7 @@ def _with_effects(
     ctx: RenderContext,
     should_cancel: Callable[[], bool] | None,
 ) -> torch.Tensor:
-    """(H, W, 4) straight-alpha content after colour adjustments and effects, on `region`, before mask and opacity."""
+    """(H, W, 4) straight-alpha content after its effects, on `region`, before mask and opacity."""
     # Pixel sizes are in canvas units, so a scaled layer reaches `scale` times as far.
     reach = stack_reach(fx) * layer.transform.scale
     big, crop = padded(region, reach, canvas)
@@ -157,7 +156,7 @@ def layer_rgba(
     bake_opacity: bool = True,
     should_cancel: Callable[[], bool] | None = None,
 ) -> torch.Tensor:
-    """(H, W, 4) straight alpha: colour after adjustments and effects; alpha = layer alpha * mask (* opacity when bake_opacity).
+    """(H, W, 4) straight alpha: colour after effects; alpha = layer alpha * mask (* opacity when bake_opacity).
 
     Effects run on a region padded by their reach so tiles and viewports show no seams; the mask and
     opacity come after them.
@@ -168,8 +167,7 @@ def layer_rgba(
         rgb, alpha = content[..., :3], content[..., 3]
     else:
         rgba = render_layer(layer, canvas, region, ctx, should_cancel)
-        rgb = apply_adjust(rgba[..., :3], layer.adjust)
-        alpha = adjust_alpha(rgba[..., 3], layer.adjust)
+        rgb, alpha = rgba[..., :3], rgba[..., 3]
     mask = render_mask(layer, canvas, region, ctx)
     if mask is not None:
         alpha = alpha * mask

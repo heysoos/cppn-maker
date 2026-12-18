@@ -3,9 +3,9 @@ import pytest
 from cppn_maker.document.model import (
     BLEND_MODE_NAMES,
     Canvas,
-    ColorAdjust,
     CPPNLayer,
     Document,
+    Effect,
     ImageInputSpec,
     ImageLayer,
     Mask,
@@ -42,7 +42,7 @@ def _doc_with_cppn_and_image_and_mask() -> Document:
     )
     cppn.mask = Mask(asset="m1", transform=Transform(tx=0.25, rotation=0.5), invert=True, channel="luma")
     cppn.transform = Transform(tx=0.1, ty=-0.2, rotation=1.0, scale=1.5)
-    cppn.adjust = ColorAdjust(exposure=0.5, hue=30.0, invert=True)
+    cppn.effects = [Effect(id="fx-1", kind="hue_saturation", params={"hue": 30.0, "saturation": 0.0})]
     cppn.blend = "screen"
     cppn.opacity = 0.6
     image = ImageLayer(id=new_id(), name="photo", asset="img1", visible=False)
@@ -56,9 +56,9 @@ def test_json_roundtrip_is_lossless():
 
 def test_schema_newer_than_supported_is_rejected():
     text = doc_to_json(_doc())
-    assert '"schema": 3' in text
+    assert '"schema": 4' in text
     with pytest.raises(ProjectVersionError):
-        doc_from_json(text.replace('"schema": 3', '"schema": 99'))
+        doc_from_json(text.replace('"schema": 4', '"schema": 99'))
 
 
 def test_defaults_are_not_shared_between_instances():

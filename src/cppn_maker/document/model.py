@@ -53,20 +53,6 @@ class Transform:
 
 
 @dataclass
-class ColorAdjust:
-    exposure: float = 0.0  # stops
-    contrast: float = 0.0  # -1..1
-    saturation: float = 0.0  # -1..1
-    hue: float = 0.0  # degrees
-    invert: bool = False
-    # Point curves by channel ("all", "r", "g", "b", "a"), each {"exposure", "contrast", "levels",
-    # "points"}; a missing channel or key is unchanged. "all" takes the exposure and contrast above.
-    # Levels are [in black, grey, in white, out black, out white] and points [x, y, l, r, ml, mr]:
-    # see composite/adjust.py.
-    curves: dict[str, dict] = field(default_factory=dict)
-
-
-@dataclass
 class Mask:
     asset: str = ""  # the image the mask is read from, when `layer` is empty
     transform: Transform = field(default_factory=Transform)
@@ -240,7 +226,6 @@ class CPPNLayer:
     blend: str = "normal"
     transform: Transform = field(default_factory=Transform)
     mask: Mask | None = None
-    adjust: ColorAdjust = field(default_factory=ColorAdjust)
     target: bool = False  # part of the training target, not of the picture
     clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
     effects: list[Effect] = field(default_factory=list)  # applied in order, after the layer is drawn
@@ -260,7 +245,6 @@ class ImageLayer:
     blend: str = "normal"
     transform: Transform = field(default_factory=Transform)
     mask: Mask | None = None
-    adjust: ColorAdjust = field(default_factory=ColorAdjust)
     target: bool = False  # part of the training target, not of the picture
     paint: bool = False  # made in the app to draw on: its raster is redrawn to cover the canvas when a stroke needs room
     clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
@@ -290,7 +274,6 @@ class FillLayer:
     blend: str = "normal"
     transform: Transform = field(default_factory=Transform)
     mask: Mask | None = None
-    adjust: ColorAdjust = field(default_factory=ColorAdjust)
     target: bool = False  # part of the training target, not of the picture
     clip: bool = False  # clipped to the layer below: it shows only where that layer does (a clipping mask)
     effects: list[Effect] = field(default_factory=list)  # applied in order, after the layer is drawn

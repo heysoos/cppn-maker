@@ -28,12 +28,10 @@ from ..assets.sample import image_extent
 from ..assets.store import AssetStore, decode_image
 from ..color import parse_hex, parse_hex_alpha
 from ..device import limit_memory, release
-from ..composite.adjust import apply_adjust
 from ..composite.compositor import effected, layer_rgba, thumbnail
 from ..effects.base import Space, check_params, short_side
 from ..document.model import (
     Canvas,
-    ColorAdjust,
     CPPNLayer,
     Document,
     Effect,
@@ -49,6 +47,7 @@ from ..document.model import (
     ImageLayer,
 )
 from ..effects import registry as effect_registry
+from ..document.colour import apply_adjust_props
 from ..document.serialize import DocumentError, doc_from_json, doc_to_json, referenced_assets, validate
 from ..factory import new_cppn_layer, new_image_layer
 from ..net.cppn import CPPNNet, NetRegistry, load_matching, seeded_z, shape_signature
@@ -93,7 +92,7 @@ def _shape(canvas: Canvas | None) -> list | None:
 
 
 def render_key(layer: Layer, weights_version: int, canvas: Canvas | None = None) -> str:
-    """Changes exactly when the layer's raster (before mask, opacity and adjustments) would change."""
+    """Changes exactly when the layer's raster (before effects, mask and opacity) would change."""
     transform = dataclasses.asdict(layer.transform)
     if isinstance(layer, CPPNLayer):
         return _digest(["cppn", dataclasses.asdict(layer.net), layer.z, transform, weights_version, _shape(canvas)])
@@ -249,7 +248,7 @@ class Session:
 
     def mask_key(self, layer: Layer, depth: int = 0) -> str | None:
         """Changes exactly when the layer's mask raster would: for a mask made from a layer, when
-        that layer's picture, colour settings or own mask change."""
+        that layer's picture, effects or own mask change."""
         mask = layer.mask
         if mask is None or not mask.layer:
             return mask_key(layer, self.doc.canvas)
@@ -257,7 +256,7 @@ class Session:
         parts: list = [mask.layer, mask.channel, _shape(self.doc.canvas)]
         if source is not None and depth < MAX_MASK_DEPTH:
             below = None if source is layer else self.mask_key(source, depth + 1)
-            parts += [self.state_key(source), dataclasses.asdict(source.adjust), _effects_key(source), below]
+            parts += [self.state_key(source), _effects_key(source), below]
         return _digest(parts)
 
     def state_key(self, layer: Layer, depth: int = 0) -> str:
@@ -272,10 +271,10 @@ class Session:
         return _digest([key, [self.picture_key(self.find_layer(s), depth + 1) for s in sources]])
 
     def picture_key(self, layer: Layer | None, depth: int = 0) -> str | None:
-        """Changes exactly when the layer's picture as it looks (colour settings and mask) would."""
+        """Changes exactly when the layer's picture as it looks (effects and mask) would."""
         if layer is None:
             return None
-        return _digest([self.state_key(layer, depth), dataclasses.asdict(layer.adjust), _effects_key(layer), self.mask_key(layer, depth)])
+        return _digest([self.state_key(layer, depth), _effects_key(layer), self.mask_key(layer, depth)])
 
     def new_history(self) -> None:
         """Forget undo/redo and mark the document clean."""
@@ -552,8 +551,8 @@ class Session:
         self.dirty = True
 
     def original_image(self, layer_id: str, long_side: int = 160) -> np.ndarray | None:
-        """(h, w, 3) uint8: the layer drawn with its kept original weights and its colour settings,
-        as it would look on the canvas; None when no original is kept."""
+        """(h, w, 3) uint8: the layer drawn with its kept original weights, as training compares it
+        (after its effects when training goes through them); None when no original is kept."""
         layer = self._layer_by_id(layer_id)
         anchor = self.ctx.nets.anchor(layer) if isinstance(layer, CPPNLayer) else None
         if anchor is None:
@@ -572,7 +571,7 @@ class Session:
         if through(layer):  # what training compares the layer's original with: the layer as the canvas shows it
             rgb = effected(rgba, layer, trained_effects(layer), Space(region, layer.transform, short_side(canvas)))[..., :3].clamp(0, 1)
         else:
-            rgb = apply_adjust(rgba[..., :3], layer.adjust)
+            rgb = rgba[..., :3]
         return (rgb * 255).round().to(torch.uint8).reshape(region.height, region.width, 3).cpu().numpy()
 
     def objective_aim(self, layer_id: str, objective_id: str, long_side: int = 160, outside: str | None = None) -> np.ndarray:
@@ -787,7 +786,12 @@ class Session:
                 raise CommandError(f"unknown layer property {key!r}")
             if key == "clip" and value and doc.layers.index(layer) == 0:
                 raise CommandError("there is no layer below this one to clip to")
-            if key in ("transform", "adjust"):
+            if key == "adjust":  # the old colour settings: now effects at the start of the chain
+                try:
+                    apply_adjust_props(layer, value, lambda kind, params: self._checked_params(effect_registry.effects()[kind], params))
+                except ValueError as e:
+                    raise CommandError(str(e)) from e
+            elif key == "transform":
                 _merge(getattr(layer, key), value)
             else:
                 setattr(layer, key, value)
@@ -1159,7 +1163,7 @@ class Session:
     def _op_apply_mask(self, doc, cmd):
         """Freeze the layer's mask into its pixels' alpha and remove it; the picture does not change.
         A layer of pixels that covers the canvas keeps its pixels (and everything else); any other
-        live layer is rasterized first, as Rasterize does. Effects and colour settings stay live."""
+        live layer is rasterized first, as Rasterize does. Effects stay live."""
         layer = _find(doc, cmd["id"])
         if layer.mask is None:
             raise CommandError("this layer has no mask")
@@ -1184,7 +1188,7 @@ class Session:
         return "Apply mask", None, {}
 
     def _op_apply_effects(self, doc, cmd):
-        """Bake the layer's colour settings and effects into pixels covering the canvas, as Rasterize
+        """Bake the layer's effects into pixels covering the canvas, as Rasterize
         does. The mask, opacity, blend and clip stay as they are, so the picture does not change."""
         layer = _find(doc, cmd["id"])
         if not effect_registry.active_effects(layer):
@@ -1194,12 +1198,12 @@ class Session:
         unmasked = dataclasses.replace(layer, mask=None)  # the mask is applied again on top of the pixels
         rgba = layer_rgba(unmasked, canvas, region, self.ctx, bake_opacity=False)
         pixels = self._rasterized(doc, layer, rgba)
-        pixels.adjust, pixels.effects, pixels.effects_on = ColorAdjust(), [], True
+        pixels.effects, pixels.effects_on = [], True
         doc.layers[doc.layers.index(layer)] = pixels
         return "Apply effects", None, {}
 
     def _drawn(self, doc: Document, layer: Layer) -> torch.Tensor:
-        """The layer's own pixels over the whole canvas at full resolution, before colour settings, effects and mask."""
+        """The layer's own pixels over the whole canvas at full resolution, before effects and mask."""
         canvas = doc.canvas
         return render_layer(layer, canvas, canvas_region(canvas, canvas.width_px, canvas.height_px), self.ctx)
 
@@ -1211,7 +1215,7 @@ class Session:
             mask.transform = compose(layer.transform, mask.transform)  # the mask stays where it is
         pixels = ImageLayer(
             id=layer.id, name=layer.name, asset=asset, visible=layer.visible, opacity=layer.opacity, blend=layer.blend,
-            transform=Transform(), mask=mask, adjust=layer.adjust, target=layer.target, paint=True, clip=layer.clip,
+            transform=Transform(), mask=mask, target=layer.target, paint=True, clip=layer.clip,
             effects=[effect_registry.rebase_params(e, layer.transform) for e in layer.effects], effects_on=layer.effects_on,
         )
         return pixels

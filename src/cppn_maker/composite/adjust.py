@@ -1,4 +1,7 @@
-"""Per-layer colour adjustments. The order below is the written spec the WebGL compositor also follows.
+"""Colour maths for the Colour effects (effects/tone_curve, hue_saturation, invert).
+
+The order a layer's colour settings were applied in before they became effects, and the order
+older documents' settings are turned into effects (document/colour.py):
 
 1. invert      c = 1 - c
 2. exposure    c = c * 2**e                      (e in stops)
@@ -8,7 +11,7 @@
 6. saturation  c = lum + (c - lum) * (1 + s)     (s in [-1, 1])
 7. hue         rotate c by h degrees about the grey axis (1, 1, 1) / sqrt(3)
 8. clamp to [0, 1]
-Alpha, before the mask and opacity: the "a" curve's exposure, contrast, levels and points, then clamp.
+Alpha: the "a" curve's exposure, contrast, levels and points, then clamp.
 
 Levels are [in black, grey, in white, out black, out white]: the input range [in black, in white]
 is stretched to [0, 1], raised to 1 / grey (a gamma: above 1 lightens the middle) and laid onto
@@ -23,17 +26,16 @@ tests/fixtures/curves.json holds both to it.
 
 from __future__ import annotations
 
+import copy
 import math
 from functools import lru_cache
 
 import torch
 
-from ..document.model import ColorAdjust
 from .blend import lum
 
 CURVE_CHANNELS = ("all", "r", "g", "b", "a")
 LUT_SIZE = 257
-_IDENTITY = ColorAdjust()
 
 
 def _hue_matrix(degrees: float, like: torch.Tensor) -> torch.Tensor:
@@ -121,28 +123,76 @@ def _channel(v: torch.Tensor, curve: dict) -> torch.Tensor:
     return _tone(v, curve.get("exposure", 0.0), curve.get("contrast", 0.0), curve.get("points"), curve.get("levels"))
 
 
-def apply_adjust(rgb: torch.Tensor, adj: ColorAdjust) -> torch.Tensor:
-    """(..., 3) -> (..., 3); returns the input untouched when every field is at its default."""
-    if adj == _IDENTITY:
-        return rgb
+def tone(rgb: torch.Tensor, alpha: torch.Tensor, curves: dict) -> tuple[torch.Tensor, torch.Tensor]:
+    """Steps 2-5 and 8 on straight colour (..., 3) and alpha (...): the Tone curve effect."""
+    every = curves.get("all") or {}
+    c = _channel(rgb, every)
+    if any(curves.get(k) for k in "rgb"):
+        c = torch.stack([_channel(c[..., i], curves[k]) if curves.get(k) else c[..., i] for i, k in enumerate("rgb")], dim=-1)
+    if curves.get("a"):
+        alpha = _channel(alpha, curves["a"]).clamp(0.0, 1.0)
+    return c.clamp(0.0, 1.0), alpha
+
+
+def hue_saturation(rgb: torch.Tensor, hue: float, saturation: float) -> torch.Tensor:
+    """Steps 6-8 on straight colour (..., 3): the Hue / saturation effect."""
     c = rgb
-    if adj.invert:
-        c = 1.0 - c
-    every = adj.curves.get("all", {})
-    c = _tone(c, adj.exposure, adj.contrast, every.get("points"), every.get("levels"))
-    if any(adj.curves.get(k) for k in "rgb"):
-        c = torch.stack([_channel(c[..., i], adj.curves[k]) if adj.curves.get(k) else c[..., i] for i, k in enumerate("rgb")], dim=-1)
-    if adj.saturation != 0.0:
+    if saturation != 0.0:
         grey = lum(c)
-        c = grey + (c - grey) * (1.0 + adj.saturation)
-    if adj.hue != 0.0:
-        c = c @ _hue_matrix(adj.hue, c).T
+        c = grey + (c - grey) * (1.0 + saturation)
+    if hue != 0.0:
+        c = c @ _hue_matrix(hue, c).T
     return c.clamp(0.0, 1.0)
 
 
-def adjust_alpha(alpha: torch.Tensor, adj: ColorAdjust) -> torch.Tensor:
-    """(...) -> (...): the alpha curve; the input untouched when there is none."""
-    curve = adj.curves.get("a")
-    if not curve:
-        return alpha
-    return _channel(alpha, curve).clamp(0.0, 1.0)
+def _finite(*values) -> bool:
+    return all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values)
+
+
+def check_curves(curves) -> dict:
+    """Curves by channel as they are stored (a copy), or ValueError naming what is wrong.
+
+    {channel: {"exposure", "contrast", "levels", "points"}} for channels all, r, g, b, a; any key
+    may be left out. Levels are [in black, grey, in white, out black, out white] and points
+    [x, y, l, r, ml, mr], x rising, at least two.
+    """
+    if not isinstance(curves, dict):
+        raise ValueError("curves must be an object by channel")
+    for channel, curve in curves.items():
+        if channel not in CURVE_CHANNELS:
+            raise ValueError(f"curve channel must be one of {CURVE_CHANNELS}, got {channel!r}")
+        if not isinstance(curve, dict):
+            raise ValueError(f"the {channel} curve must be an object")
+        unknown = set(curve) - {"exposure", "contrast", "points", "levels"}
+        if unknown:
+            raise ValueError(f"unknown curve setting {sorted(unknown)[0]!r}")
+        if not _finite(curve.get("exposure", 0.0), curve.get("contrast", 0.0)):
+            raise ValueError("curve exposure and contrast must be finite numbers")
+        levels = curve.get("levels")
+        if levels is not None:
+            if not isinstance(levels, (list, tuple)) or len(levels) != 5 or not _finite(*levels):
+                raise ValueError("curve levels are [in black, grey, in white, out black, out white], all finite numbers")
+            ib, grey, iw, ob, ow = levels
+            if not all(0.0 <= v <= 1.0 for v in (ib, iw, ob, ow)):
+                raise ValueError("levels' blacks and whites must be between 0 and 1")
+            if iw - ib < 0.01:
+                raise ValueError("levels' in black must sit below its in white")
+            if not 0.1 <= grey <= 10.0:
+                raise ValueError("levels' grey must be between 0.1 and 10")
+        points = curve.get("points") or []
+        if not isinstance(points, list):
+            raise ValueError("curve points must be a list")
+        if not points:
+            continue
+        if len(points) < 2:
+            raise ValueError("a curve needs at least two points")
+        for p in points:
+            if not isinstance(p, (list, tuple)) or len(p) != 6 or not _finite(*p):
+                raise ValueError("a curve point is [x, y, l, r, ml, mr], all finite numbers")
+            if not (0.0 <= p[0] <= 1.0 and 0.0 <= p[1] <= 1.0):
+                raise ValueError("curve points must lie between 0 and 1")
+            if not (0.0 <= p[2] <= 1.0 and 0.0 <= p[3] <= 1.0):
+                raise ValueError("curve handle lengths must be between 0 and 1")
+        if any(b[0] <= a[0] for a, b in zip(points, points[1:])):
+            raise ValueError("curve points must run left to right")
+    return copy.deepcopy(curves)

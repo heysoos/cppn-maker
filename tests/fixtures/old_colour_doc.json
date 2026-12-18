@@ -1,0 +1,350 @@
+{
+ "schema": 3,
+ "canvas": {
+  "width_px": 48,
+  "height_px": 32,
+  "dpi": 300.0,
+  "background": null
+ },
+ "layers": [
+  {
+   "id": "grad",
+   "name": "Gradient",
+   "fill": "linear",
+   "color": "#808080",
+   "stops": [
+    [
+     0.0,
+     "#2040c0"
+    ],
+    [
+     0.5,
+     "#e0a030"
+    ],
+    [
+     1.0,
+     "#30c070"
+    ]
+   ],
+   "kind": "fill",
+   "visible": true,
+   "opacity": 1.0,
+   "blend": "normal",
+   "transform": {
+    "tx": 0.0,
+    "ty": 0.0,
+    "rotation": 0.0,
+    "scale": 1.0
+   },
+   "mask": null,
+   "adjust": {
+    "exposure": 0.4,
+    "contrast": 0.3,
+    "saturation": 0.4,
+    "hue": 40.0,
+    "invert": true,
+    "curves": {
+     "all": {
+      "points": [
+       [
+        0,
+        0,
+        0.3333333333333333,
+        0.3333333333333333,
+        1,
+        1
+       ],
+       [
+        0.5,
+        0.75,
+        0.3333333333333333,
+        0.3333333333333333,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0.3333333333333333,
+        0.3333333333333333,
+        1,
+        1
+       ]
+      ],
+      "levels": [
+       0.05,
+       1.2,
+       0.95,
+       0.0,
+       1.0
+      ]
+     },
+     "r": {
+      "exposure": 0.5,
+      "contrast": -0.2,
+      "points": [
+       [
+        0,
+        0,
+        0.3333333333333333,
+        0.3333333333333333,
+        1,
+        1
+       ],
+       [
+        0.4,
+        0.25,
+        0.3333333333333333,
+        0.3333333333333333,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0.3333333333333333,
+        0.3333333333333333,
+        1,
+        1
+       ]
+      ]
+     },
+     "g": {
+      "levels": [
+       0.0,
+       0.8,
+       1.0,
+       0.1,
+       0.9
+      ]
+     },
+     "a": {
+      "levels": [
+       0.0,
+       1.0,
+       1.0,
+       0.0,
+       0.7
+      ]
+     }
+    }
+   },
+   "target": false,
+   "clip": false,
+   "effects": [
+    {
+     "id": "fx-blur",
+     "kind": "blur",
+     "enabled": true,
+     "params": {
+      "radius": 0.03
+     }
+    }
+   ],
+   "effects_on": true
+  },
+  {
+   "id": "net",
+   "name": "Net",
+   "net": {
+    "widths": [
+     8,
+     8
+    ],
+    "activation": "tanh",
+    "activations": [],
+    "first_omega0": 15.0,
+    "hidden_omega0": 30.0,
+    "fourier": false,
+    "fourier_dim": 128,
+    "fourier_scale": 3.0,
+    "fourier_mode": "classic",
+    "inputs": [
+     "x",
+     "y",
+     "r"
+    ],
+    "normalize_inputs": false,
+    "image_inputs": [],
+    "coord_scale": 2.0,
+    "z_dim": 16,
+    "z_scale": 1.0,
+    "output": "rgb",
+    "gradient": [
+     [
+      0.0,
+      "#000000"
+     ],
+     [
+      1.0,
+      "#ffffff"
+     ]
+    ],
+    "seed": 7
+   },
+   "z": [
+    -1.1892017126083374,
+    1.3932348489761353,
+    2.105897903442383,
+    -0.3545673191547394,
+    0.3709896504878998,
+    1.0956830978393555,
+    2.1414225101470947,
+    0.13168704509735107,
+    -0.6387829780578613,
+    1.3384251594543457,
+    -1.1907936334609985,
+    -0.7600940465927124,
+    1.1422104835510254,
+    0.9311668276786804,
+    0.026217162609100342,
+    -0.1050548404455185
+   ],
+   "kind": "cppn",
+   "visible": true,
+   "opacity": 0.8,
+   "blend": "screen",
+   "transform": {
+    "tx": 0.0,
+    "ty": 0.0,
+    "rotation": 0.0,
+    "scale": 1.0
+   },
+   "mask": null,
+   "adjust": {
+    "exposure": 0.0,
+    "contrast": 0.0,
+    "saturation": -0.3,
+    "hue": -70.0,
+    "invert": false,
+    "curves": {}
+   },
+   "target": false,
+   "clip": false,
+   "effects": [
+    {
+     "id": "fx-th",
+     "kind": "threshold",
+     "enabled": true,
+     "params": {
+      "level": 0.4
+     }
+    }
+   ],
+   "effects_on": false,
+   "train": null,
+   "trained_steps": 0
+  },
+  {
+   "id": "glow",
+   "name": "Glow",
+   "fill": "radial",
+   "color": "#808080",
+   "stops": [
+    [
+     0.0,
+     "#ffffffc0"
+    ],
+    [
+     1.0,
+     "#ff000020"
+    ]
+   ],
+   "kind": "fill",
+   "visible": true,
+   "opacity": 1.0,
+   "blend": "normal",
+   "transform": {
+    "tx": 0.2,
+    "ty": 0.0,
+    "rotation": 0.0,
+    "scale": 0.8
+   },
+   "mask": null,
+   "adjust": {
+    "exposure": 0.0,
+    "contrast": 0.0,
+    "saturation": 0.0,
+    "hue": 0.0,
+    "invert": true,
+    "curves": {
+     "a": {
+      "points": [
+       [
+        0,
+        0,
+        0.3333333333333333,
+        0.3333333333333333,
+        1,
+        1
+       ],
+       [
+        0.5,
+        0.75,
+        0.3333333333333333,
+        0.3333333333333333,
+        1,
+        1
+       ],
+       [
+        1,
+        1,
+        0.3333333333333333,
+        0.3333333333333333,
+        1,
+        1
+       ]
+      ],
+      "exposure": 0.2
+     },
+     "b": {
+      "contrast": 0.5
+     }
+    }
+   },
+   "target": false,
+   "clip": false,
+   "effects": [],
+   "effects_on": true
+  },
+  {
+   "id": "plain",
+   "name": "Plain",
+   "fill": "solid",
+   "color": "#336699",
+   "stops": [
+    [
+     0.0,
+     "#000000"
+    ],
+    [
+     1.0,
+     "#ffffff"
+    ]
+   ],
+   "kind": "fill",
+   "visible": true,
+   "opacity": 0.5,
+   "blend": "normal",
+   "transform": {
+    "tx": 0.0,
+    "ty": 0.0,
+    "rotation": 0.0,
+    "scale": 1.0
+   },
+   "mask": null,
+   "adjust": {
+    "exposure": 0.0,
+    "contrast": 0.0,
+    "saturation": 0.0,
+    "hue": 0.0,
+    "invert": false,
+    "curves": {}
+   },
+   "target": false,
+   "clip": false,
+   "effects": [],
+   "effects_on": true
+  }
+ ]
+}
