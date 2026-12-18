@@ -181,3 +181,26 @@ export const FadeIcon = () => (
     <circle cx="8" cy="8" r="6" strokeDasharray="1.5 2" />
   </Icon>
 );
+/** A network's weights: three nodes on the left wired to two on the right. */
+export const WeightsIcon = () => (
+  <Icon>
+    <circle cx="3" cy="3.500" r="1.300" />
+    <circle cx="3" cy="8" r="1.300" />
+    <circle cx="3" cy="12.500" r="1.300" />
+    <circle cx="13" cy="5.500" r="1.300" />
+    <circle cx="13" cy="10.500" r="1.300" />
+    <path d="M4.300 3.700 11.700 5.300M4.300 8 11.700 5.700M4.300 8l7.400 2.300M4.300 12.300l7.400-1.600" />
+  </Icon>
+);
+/** Close a drawer or panel. */
+export const CloseIcon = () => (
+  <Icon>
+    <path d="M4 4l8 8M12 4l-8 8" />
+  </Icon>
+);
+/** The previous or next one. */
+export const StepIcon = ({ back }: { back?: boolean }) => (
+  <Icon>
+    <path d={back ? "M10 3.500 5.500 8 10 12.500" : "M6 3.500 10.500 8 6 12.500"} />
+  </Icon>
+);

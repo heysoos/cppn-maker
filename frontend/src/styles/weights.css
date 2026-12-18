@@ -1,0 +1,297 @@
+/* Starting weights (Network tab) and the weights drawer under the canvas. */
+
+.weights-drawer .button,
+.starting-weights .button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.init-glyph {
+  width: 48px;
+  height: 22px;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+
+.init-glyph line {
+  stroke: var(--c-ink-faint);
+}
+
+.weights-note {
+  margin: 0 0 var(--s-2);
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+}
+
+/* σw across, σb up. Each axis named on its own side. */
+.scale-pad {
+  display: flex;
+  gap: var(--s-1);
+  margin: var(--s-2) 0;
+}
+
+.scale-pad[data-disabled] {
+  opacity: 0.45;
+}
+
+.scale-pad-y {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  text-align: center;
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+}
+
+.scale-pad-plot {
+  position: relative;
+  flex: 1;
+  padding-left: 18px;
+}
+
+.scale-pad-tick {
+  position: absolute;
+  left: 0;
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+}
+
+.scale-pad-tick-top {
+  top: 0;
+}
+
+.scale-pad-tick-bottom {
+  top: 104px;
+}
+
+.scale-pad-area {
+  position: relative;
+  height: 116px;
+  background: var(--c-well);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-1);
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.scale-pad[data-disabled] .scale-pad-area {
+  cursor: not-allowed;
+}
+
+.scale-pad-cross {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.scale-pad-cross::before,
+.scale-pad-cross::after {
+  content: "";
+  position: absolute;
+  background: var(--c-line);
+}
+
+.scale-pad-dot {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--c-accent);
+  border: 2px solid var(--c-accent-ink);
+  pointer-events: none;
+}
+
+.scale-pad-value {
+  position: absolute;
+  right: var(--s-1);
+  bottom: 2px;
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+  pointer-events: none;
+}
+
+.scale-pad-x {
+  display: flex;
+  justify-content: space-between;
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+}
+
+.scale-pad-x span:first-child,
+.scale-pad-x span:last-child {
+  color: var(--c-ink-faint);
+}
+
+/* The drawer: a row of the window under the canvas. */
+.weights-drawer {
+  grid-area: drawer;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--c-bench);
+  border-top: 1px solid var(--c-line);
+}
+
+.weights-resize {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: ns-resize;
+  z-index: 2;
+}
+
+.weights-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.weights-bar,
+.neuron-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-1) var(--s-2);
+}
+
+.weights-bar {
+  border-bottom: 1px solid var(--c-line-soft);
+}
+
+.weights-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+
+.neuron-gap {
+  flex: 1;
+}
+
+.weights-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  flex: 1;
+  color: var(--c-ink-dim);
+}
+
+.weights-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr);
+}
+
+.weights-links {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--c-well);
+}
+
+.weights-links canvas {
+  display: block;
+  cursor: pointer;
+}
+
+.weights-hover {
+  position: absolute;
+  left: var(--s-2);
+  bottom: var(--s-1);
+  color: var(--c-ink);
+  font-size: var(--fs-small);
+  pointer-events: none;
+}
+
+.neuron-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--c-line-soft);
+}
+
+.neuron-head {
+  border-bottom: 1px solid var(--c-line-soft);
+  flex-wrap: wrap;
+}
+
+.neuron-name {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.neuron-rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--s-1) var(--s-2);
+}
+
+.weight-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: var(--s-2);
+  height: 18px;
+}
+
+.weight-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+}
+
+.weight-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-small);
+}
+
+.weight-track {
+  position: relative;
+  height: 12px;
+  background: var(--c-well);
+  border-radius: var(--r-1);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.weight-track::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--c-line);
+}
+
+.weight-row:hover .weight-track,
+.weight-track[data-dragging] {
+  outline: 1px solid var(--c-line);
+}
+
+.weight-fill {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 2px;
+  background: var(--c-accent);
+}
+
+.weight-fill[data-sign="neg"] {
+  background: var(--c-series-2);
+}

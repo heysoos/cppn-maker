@@ -138,3 +138,14 @@ def test_sine_and_mfn_networks_have_views_too(session):
         assert view["layers"][0]["cols"] == 4 and view["layers"][-1]["rows"] == 3
         session.apply({"op": "set_weights", "id": lid, "layer": 0, "neuron": 0, "input": 0, "value": 0.25})
         assert _matrices(session.weights(lid))[0][0][0, 0] == pytest.approx(0.25)
+
+
+def test_reset_only_a_neurons_bias(session):
+    lid = _lid(session)
+    start = _matrices(session.weights(lid))
+    session.apply({"op": "set_weights", "id": lid, "layer": 1, "neuron": 2, "weights": [0.5] * 8, "bias": 3.0})
+    session.apply({"op": "reset_weights", "id": lid, "to": "start", "layer": 1, "neuron": 2, "bias": True})
+    m = _matrices(session.weights(lid))
+    assert m[1][1][2] == start[1][1][2] and np.allclose(m[1][0][2], 0.5)
+    with pytest.raises(CommandError):
+        session.apply({"op": "reset_weights", "id": lid, "to": "start", "layer": 0, "neuron": 2, "bias": True})

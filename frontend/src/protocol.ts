@@ -45,8 +45,19 @@ export type NetworkSpec = {
   z_scale: number;
   output: "rgb" | "mono" | "hsv" | "rgba";
   gradient: GradientStop[];
+  /** tanh networks: how the starting weights are drawn from the seed (net/cppn.py). Classic: the original draw. */
+  init?: InitScheme;
+  /** σw: each weight's spread, times 1/√(inputs it has). */
+  init_weight?: number;
+  /** σb: the hidden biases' spread. */
+  init_bias?: number;
+  /** Student‑t degrees of freedom. */
+  init_nu?: number;
+  /** Sparse: non-zero inputs per neuron. */
+  init_k?: number;
   seed: number;
 };
+export type InitScheme = "classic" | "normal" | "orthogonal" | "student_t" | "sparse";
 
 /** The engine's defaults for a new network: what right-click reset goes back to. */
 export const DEFAULT_NET = {
@@ -57,6 +68,10 @@ export const DEFAULT_NET = {
   coord_scale: 2,
   z_dim: 16,
   z_scale: 1,
+  init_weight: 2,
+  init_bias: 0.5,
+  init_nu: 3,
+  init_k: 3,
 } as const;
 
 type LayerBase = {
@@ -317,6 +332,8 @@ export type Command =
   | { op: "set_net"; id: string; props: Partial<Omit<NetworkSpec, "seed">> }
   | { op: "set_train"; id: string; props: Partial<TrainSpec> }
   | { op: "reseed"; id: string; seed: number }
+  | { op: "set_weights"; id: string; layer: number; neuron: number; input?: number; value?: number; weights?: number[]; bias?: number }
+  | { op: "reset_weights"; id: string; to: "start" | "zero" | "original"; layer?: number; neuron?: number; input?: number; bias?: boolean }
   | { op: "set_z"; id: string; z: number[] }
   | { op: "add_paint"; above?: string }
   // with `tip`, dabs of that tip (`flow` per dab, `seed` for its random parts); without, the original line brush (`feather`)

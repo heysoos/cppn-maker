@@ -985,7 +985,7 @@ class Session:
 
     def _op_reset_weights(self, doc, cmd):
         """Put back the weights `to` "start" (as seeded), "zero" or "original" (from before training):
-        all of them, or one `layer`, `neuron` (its bias too) or `input`."""
+        all of them, or one `layer`, `neuron` (its bias too; with `bias` true, its bias only) or `input`."""
         layer, net = self._editable(doc, cmd)
         to = cmd["to"]
         if to == "start":
@@ -1000,6 +1000,9 @@ class Session:
             raise CommandError(f"reset weights to 'start', 'zero' or 'original', not {to!r}")
         chain = wview.chain(net)
         i, j, k = self._where(chain, cmd)
+        only_bias = bool(cmd.get("bias"))
+        if only_bias and (j is None or k is not None or chain[i][1] is None):
+            raise CommandError("name a neuron that has a bias, and no input")
         with torch.inference_mode(False):
             other = CPPNNet(layer.net)
             if source is not None:
@@ -1019,6 +1022,8 @@ class Session:
                         w = sw.clone()
                         if bias is not None:
                             bias.copy_(sb)
+                    elif only_bias:
+                        bias[j] = sb[j]
                     elif k is None:
                         w[j] = sw[j]
                         if bias is not None:

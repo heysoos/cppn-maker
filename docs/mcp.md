@@ -71,7 +71,7 @@ Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight
 | `set_net` | `id`, `props`: `widths`, `activation`, `activations`, `inputs`, `coord_scale`, `z_dim`, `z_scale`, `output`, `gradient`, `normalize_inputs`, `fourier`, `fourier_dim`, `fourier_scale`, `fourier_mode` (classic, gaussian, uniform, grid, octaves), `init` (tanh starting weights: classic, normal, orthogonal, student_t, sparse) with `init_weight` (σw, spread times 1/√fan-in), `init_bias` (σb), `init_nu` (Student‑t degrees of freedom), `init_k` (sparse: non-zero inputs per neuron), `image_inputs` (each `{asset, gain, layer, channels}`: an imported image, or `layer` (an id, `asset` empty) for another layer's picture as it looks; `channels` grey, rgb or rgba adds 1, 3 or 4 inputs) |
 | `reseed` | `id`, `seed` |
 | `set_weights` | `id`, `layer` (0 is the first layer of neurons), `neuron`, then `input` and `value` for one weight, or `weights` (all its inputs) and/or `bias`. The weights are a chain of matrices: tanh's first reads the inputs then the latent (no bias), its readout has no bias. Training carries on from them |
-| `reset_weights` | `id`, `to` (`start` as seeded, `zero`, or `original` from before training); optional `layer`, `neuron`, `input` narrow it down |
+| `reset_weights` | `id`, `to` (`start` as seeded, `zero`, or `original` from before training); optional `layer`, `neuron`, `input` narrow it down; `bias: true` with a neuron puts back its bias only |
 | `set_z` | `id`, `z` (list of numbers, `z_dim` long) |
 | `add_cppn` | `preset?` (a shape preset), `seed?`, `id?` (name the new layer, so later commands in a batch can refer to it) |
 | `add_image` | `asset`, `id?` (as for `add_cppn`) |
