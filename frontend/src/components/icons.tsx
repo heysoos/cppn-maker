@@ -391,3 +391,18 @@ export const ExpandIcon = () => (
     <path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" />
   </Icon>
 );
+/** The Type tool: a T. */
+export const TypeIcon = () => (
+  <Icon>
+    <path d="M3 4V2.5h10V4M8 2.5v11M6 13.5h4" />
+  </Icon>
+);
+/** Paragraph alignment: lines pushed left, centred, right, or spread to both edges. */
+export const AlignIcon = ({ align }: { align: "left" | "center" | "right" | "justify" }) => {
+  const rows: [number, number][] = align === "left" ? [[2.5, 13.5], [2.5, 10], [2.5, 12], [2.5, 8.5]] : align === "center" ? [[2.5, 13.5], [4.5, 11.5], [3.5, 12.5], [5.5, 10.5]] : align === "right" ? [[2.5, 13.5], [6, 13.5], [4, 13.5], [7.5, 13.5]] : [[2.5, 13.5], [2.5, 13.5], [2.5, 13.5], [2.5, 9]];
+  return (
+    <Icon>
+      <path d={rows.map(([a, b], i) => `M${a} ${3.5 + i * 3}H${b}`).join("")} />
+    </Icon>
+  );
+};
