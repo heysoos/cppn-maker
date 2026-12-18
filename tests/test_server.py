@@ -715,3 +715,27 @@ def test_a_layers_weights_can_be_fetched(served):
     got = client.get(f"/api/layers/{layer.id}/weights").json()
     assert got["layers"][0]["cols"] == len(got["inputs"]) and got["outputs"] == ["r", "g", "b"]
     assert client.get("/api/layers/nope/weights").status_code == 404
+
+
+def test_starting_weight_previews_draw_each_way_from_the_layers_seed(served):
+    client, session, _ = served
+    layer_id = session.doc.layers[0].id
+    before = session.doc.layers[0].net.init
+    items = [
+        {"name": "classic", "net": {"init": "classic"}},
+        {"name": "normal", "net": {"init": "normal", "init_weight": 4.0, "init_bias": 1.0}},
+        {"name": "sparse", "net": {"init": "sparse", "init_k": 2}},
+        {"name": "bad", "net": {"widths": [3]}},  # only starting-weight settings are drawn
+    ]
+    with client.websocket_connect("/ws") as ws:
+        ws.send_json({"type": "variations", "layer": layer_id, "mode": "init", "size": 24, "req": 9, "items": items})
+        info = recv_json(ws, "variations")
+        assert info["names"] == ["classic", "normal", "sparse", "bad"]
+        assert info["items"][3] is None and all(item is not None for item in info["items"][:3])
+        frames = {}
+        while len(frames) < 3:
+            msg = recv(ws)
+            if msg[0] == "frame" and msg[1]["kind"] == "variation":
+                frames[msg[1]["index"]] = msg[2]
+        assert frames[0] != frames[1] != frames[2]
+    assert session.doc.layers[0].net.init == before
