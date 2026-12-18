@@ -10,6 +10,7 @@ import { helpAttrs } from "../kit/help";
 import { Block } from "../kit/Card";
 import { Setting } from "../kit/Setting";
 import { onFrame, onMessage, send } from "../net/socket";
+import { Paced, PictureTargets } from "../render/livePictures";
 import { drawOwnLook, lookKey, rawPicture, type RawPicture } from "../render/ownLook";
 import { NETWORK } from "../settings/network";
 import { useApp } from "../state/store";
@@ -46,52 +47,90 @@ export function InitGlyph({ scheme }: { scheme: InitScheme }) {
 }
 
 const PREVIEW_PX = 112; // the long side of each preview, drawn by the engine
-const SETTLE_MS = 60; // a dragged pad asks for new pictures when it pauses
+const SETTLE_MS = 60; // the tiles are asked for again shortly after a change
+const STUCK_MS = 1500; // a drag picture that never comes back stops holding up the next
 let initReq = 4_000_000;
 
-/** What a draw would look like on this layer: each way's picture, at the given scales. */
-function useInitPictures(layer: CPPNLayer, props: InitProps): (name: string) => (el: HTMLCanvasElement | null) => void {
-  const canvases = useRef(new Map<string, Set<HTMLCanvasElement>>());
+/** What a draw would look like on this layer: each way's picture at the set scales, and while the pad
+ *  is dragged, the chosen way's picture at the dragged scales, as fast as the engine draws it. */
+function useInitPictures(layer: CPPNLayer, scheme: InitScheme, props: InitProps, drag: InitProps | null): (name: string) => (el: HTMLCanvasElement | null) => void {
+  const targets = useRef(new PictureTargets<HTMLCanvasElement>((el) => el.isConnected));
   const raws = useRef(new Map<string, RawPicture>());
+  const latest = useRef({ req: 0, order: [] as string[] });
   const current = useRef(layer);
   current.current = layer;
   const canvas = useApp((s) => s.doc!.canvas);
   const look = lookKey(layer);
-  const items = NETWORK.init.options.map(({ value }) => ({ name: value, net: FIXED.includes(value) ? { init: value } : { ...props, init: value } }));
-  const payload = JSON.stringify(items);
+  const itemsFor = (p: InitProps, only?: InitScheme) =>
+    NETWORK.init.options.filter((o) => !only || o.value === only).map(({ value }) => ({ name: value, net: FIXED.includes(value) ? { init: value } : { ...p, init: value } }));
+  const payload = JSON.stringify(itemsFor(props));
+  const dragPayload = drag ? JSON.stringify(itemsFor(drag, scheme)) : null;
   const own = JSON.stringify([layer.net, layer.z, canvas.width_px, canvas.height_px]);
-  const draw = (name: string) => canvases.current.get(name)?.forEach((el) => drawOwnLook(el, raws.current.get(name), current.current));
+  const draw = (name: string) => targets.current.targets(name).forEach((el) => drawOwnLook(el, raws.current.get(name), current.current));
+  const ask = (items: string) => {
+    latest.current = { req: ++initReq, order: [] };
+    send({ type: "variations", layer: current.current.id, mode: "init", size: PREVIEW_PX, req: latest.current.req, items: JSON.parse(items) });
+    return latest.current.req;
+  };
+  const stuck = useRef<ReturnType<typeof setTimeout>>();
+  const dragReq = useRef(0);
+  const paced = useRef<Paced<string>>();
+  const pacer = () =>
+    new Paced<string>((items) => {
+      dragReq.current = ask(items);
+      clearTimeout(stuck.current);
+      stuck.current = setTimeout(() => paced.current?.done(), STUCK_MS);
+    });
 
+  // only the newest request's pictures are drawn: an older one finishing late never paints over it
   useEffect(() => {
-    const req = ++initReq;
-    let order: string[] = [];
     const offMessage = onMessage((message) => {
-      if (message.type === "variations" && message.req === req) order = message.names ?? [];
+      if (message.type === "variations" && message.req === latest.current.req) latest.current.order = message.names ?? [];
     });
     const offFrame = onFrame("variation", (frame) => {
-      const name = order[frame.header.index ?? -1];
-      if (frame.header.req !== req || name === undefined) return;
+      if (frame.header.req !== latest.current.req) return;
+      const name = latest.current.order[frame.header.index ?? -1];
+      if (name === undefined) return;
       raws.current.set(name, rawPicture(frame));
       draw(name);
+      if (frame.header.req === dragReq.current) {
+        clearTimeout(stuck.current);
+        paced.current?.done();
+      }
     });
-    const timer = setTimeout(() => send({ type: "variations", layer: layer.id, mode: "init", size: PREVIEW_PX, req, items: JSON.parse(payload) }), SETTLE_MS);
     return () => {
-      clearTimeout(timer);
       offMessage();
       offFrame();
+      clearTimeout(stuck.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // every tile, at the scales that are set
+  useEffect(() => {
+    const timer = setTimeout(() => ask(payload), SETTLE_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layer.id, own, payload]);
+
+  // the chosen way, following the pad
+  useEffect(() => {
+    if (dragPayload === null) {
+      paced.current = undefined;
+      return;
+    }
+    paced.current ??= pacer();
+    paced.current.ask(dragPayload);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragPayload]);
+
   // the layer's effects changed: the pictures follow, as the canvas does
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => raws.current.forEach((_, name) => draw(name)), [look]);
 
   return (name) => (el) => {
     if (!el) return;
-    const set = canvases.current.get(name) ?? new Set();
-    set.forEach((old) => !old.isConnected && set.delete(old));
-    set.add(el);
-    canvases.current.set(name, set);
+    targets.current.attach(el, name);
     if (raws.current.has(name)) drawOwnLook(el, raws.current.get(name), current.current);
   };
 }
@@ -163,8 +202,9 @@ export function StartingWeights({ layer, restart, reseed }: { layer: CPPNLayer; 
   const tanh = net.activation === "tanh";
   const scheme = net.init ?? "classic";
   const [drag, setDrag] = useState<[number, number] | null>(null);
-  const [w, b] = drag ?? [net.init_weight ?? DEFAULT_NET.init_weight, net.init_bias ?? DEFAULT_NET.init_bias];
-  const picture = useInitPictures(layer, { init_weight: w, init_bias: b, init_nu: net.init_nu ?? DEFAULT_NET.init_nu, init_k: net.init_k ?? DEFAULT_NET.init_k });
+  const others = { init_nu: net.init_nu ?? DEFAULT_NET.init_nu, init_k: net.init_k ?? DEFAULT_NET.init_k };
+  const set = { init_weight: net.init_weight ?? DEFAULT_NET.init_weight, init_bias: net.init_bias ?? DEFAULT_NET.init_bias, ...others };
+  const picture = useInitPictures(layer, scheme, set, drag && { init_weight: drag[0], init_bias: drag[1], ...others });
   return (
     <div className="starting-weights">
       {tanh ? (
