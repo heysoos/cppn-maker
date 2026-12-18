@@ -1,9 +1,9 @@
-// The Network tab's "Starting weights": how a tanh network's weights are drawn from its seed (a tile
-// per way, each showing the picture that draw gives this layer, and a small chart of its spread of
-// values), the weight and bias scales on one pad beside a larger picture of the chosen draw, and the
-// button that opens the weights drawer under the canvas. While the pad is dragged the pictures
-// follow it; the network itself changes when the drag ends.
-import { useEffect, useRef, useState } from "react";
+// The Network tab's "Weights": how a tanh network's weights are drawn from its seed (a tile per way,
+// each showing the picture that draw gives this layer and the shape of its spread), the weight and
+// bias scales on one pad beside a larger picture of the chosen draw, a histogram of every weight,
+// and the button that opens the weights drawer under the canvas. While the pad is dragged the
+// picture and the histogram follow it; the network changes when the drag ends.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CPPNLayer, InitScheme, NetworkSpec } from "../protocol";
 import { DEFAULT_NET } from "../protocol";
 import { helpAttrs } from "../kit/help";
@@ -14,36 +14,115 @@ import { Paced, PictureTargets } from "../render/livePictures";
 import { drawOwnLook, lookKey, rawPicture, type RawPicture } from "../render/ownLook";
 import { NETWORK } from "../settings/network";
 import { useApp } from "../state/store";
+import { glyphSample, rulerMax, sampleWeights } from "../weights/draws";
+import { allWeights, useWeights } from "../weights/useWeights";
 import { Button } from "./controls";
 import { DiceIcon, WeightsIcon } from "./icons";
+import { WeightsHistogram } from "./WeightsHistogram";
+import { RestoreIcons, StatusChip } from "./WeightsStatus";
 
 type InitProps = Partial<Pick<NetworkSpec, "init" | "init_weight" | "init_bias" | "init_nu" | "init_k">>;
 
-/** A small histogram of each way's spread of weights. */
-const GLYPH_BARS: Record<InitScheme, number[]> = {
-  classic: [0.1, 0.55, 0.55, 0.55, 0.55, 0.55, 0.55, 0.1], // the first layer's flat spread
-  normal: [0.05, 0.15, 0.45, 0.9, 0.9, 0.45, 0.15, 0.05],
-  orthogonal: [0.1, 0.3, 0.6, 0.8, 0.8, 0.6, 0.3, 0.1],
-  student_t: [0.25, 0.12, 0.25, 1, 1, 0.25, 0.12, 0.25],
-  sparse: [0.08, 0.1, 0.12, 1, 1, 0.12, 0.1, 0.08],
-  xavier: [0.05, 0.12, 0.4, 0.85, 0.85, 0.4, 0.12, 0.05],
-  kaiming: [0.04, 0.15, 0.42, 0.8, 0.8, 0.42, 0.15, 0.04],
-};
-
 /** Draws with their own fixed spreads: the pad does not apply to them. */
 const FIXED: InitScheme[] = ["classic", "xavier", "kaiming"];
+const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-export function InitGlyph({ scheme }: { scheme: InitScheme }) {
-  const bars = GLYPH_BARS[scheme];
-  return (
-    <svg className="init-glyph" viewBox="0 0 48 22" aria-hidden>
-      <line x1="2" y1="20.500" x2="46" y2="20.500" />
-      {bars.map((h, i) => (
-        <rect key={i} x={4 + i * 5.2} y={20 - h * 17} width="4" height={h * 17} rx="0.6" />
-      ))}
-      {scheme === "orthogonal" && <path d="M38 3l7 0M41.500 0v6" />}
-    </svg>
+/** A canvas drawn at its laid-out size whenever that size or `deps` change. */
+function useCanvas(draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, deps: unknown[]) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const observer = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    const c = ref.current!;
+    if (!size.w || !size.h) return;
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(size.w * dpr);
+    c.height = Math.round(size.h * dpr);
+    const g = c.getContext("2d")!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, size.w, size.h);
+    draw(g, size.w, size.h);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size, ...deps]);
+  return ref;
+}
+
+const npdf = (x: number) => Math.exp((-x * x) / 2) / Math.sqrt(2 * Math.PI);
+
+/** The shape of a draw's spread: its bars and their outline, against a dashed unit normal. */
+export function InitGlyph({ scheme, on }: { scheme: InitScheme; on: boolean }) {
+  const ref = useCanvas(
+    (g, W, H) => {
+      const vals = glyphSample(scheme);
+      const bins = 17;
+      const lo = -3.4;
+      const hi = 3.4;
+      const counts = new Array<number>(bins).fill(0);
+      let zeros = 0;
+      for (const v of vals) {
+        if (v === 0) {
+          zeros++;
+          continue;
+        }
+        const b = Math.floor(((v - lo) / (hi - lo)) * bins);
+        if (b >= 0 && b < bins) counts[b]++;
+      }
+      const bw = (hi - lo) / bins;
+      const dens = counts.map((c) => c / vals.length / bw);
+      const X = (x: number) => 4 + ((x - lo) / (hi - lo)) * (W - 8);
+      const Y = (p: number) => H - 3 - (Math.min(p, 0.62) / 0.62) * (H - 6);
+      const ink = css(on ? "--c-accent" : "--c-ink-dim");
+      g.fillStyle = ink;
+      g.globalAlpha = 0.32;
+      dens.forEach((p, i) => {
+        const x0 = X(lo + i * bw) + 0.5;
+        const x1 = X(lo + (i + 1) * bw) - 0.5;
+        g.fillRect(x0, Y(p), x1 - x0, H - 3 - Y(p));
+      });
+      g.globalAlpha = 1;
+      g.setLineDash([2, 2]);
+      g.strokeStyle = css("--c-ink-faint");
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let x = lo; x <= hi; x += 0.05) (x === lo ? g.moveTo : g.lineTo).call(g, X(x), Y(npdf(x)));
+      g.stroke();
+      g.setLineDash([]);
+      g.strokeStyle = ink;
+      g.lineWidth = 1.8;
+      g.beginPath();
+      dens
+        .map((p, i) => (dens[i - 1] ?? p) * 0.25 + p * 0.5 + (dens[i + 1] ?? p) * 0.25)
+        .forEach((p, i) => (i ? g.lineTo : g.moveTo).call(g, X(lo + (i + 0.5) * bw), Y(p)));
+      g.stroke();
+      if (zeros / vals.length > 0.2) {
+        g.fillStyle = ink;
+        g.fillRect(X(0) - 1.5, 3, 3, H - 6); // sparse: the spike at zero
+      }
+      if (scheme === "orthogonal") {
+        g.strokeStyle = ink;
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.moveTo(W - 14, 4);
+        g.lineTo(W - 14, 14);
+        g.lineTo(W - 4, 14);
+        g.stroke();
+        g.strokeRect(W - 14, 11, 3, 3);
+      }
+      g.strokeStyle = css("--c-line");
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(2, H - 2.5);
+      g.lineTo(W - 2, H - 2.5);
+      g.stroke();
+    },
+    [scheme, on],
   );
+  return <canvas ref={ref} className="init-glyph" aria-hidden />;
 }
 
 const PREVIEW_PX = 112; // the long side of each preview, drawn by the engine
@@ -135,63 +214,139 @@ function useInitPictures(layer: CPPNLayer, scheme: InitScheme, props: InitProps,
   };
 }
 
+
 const W_MIN = 0.25;
 const W_MAX = 16;
 const B_MAX = 2;
+const PAD = { l: 48, r: 16, t: 14, b: 44 };
 const toX = (w: number) => Math.log(w / W_MIN) / Math.log(W_MAX / W_MIN);
 const fromX = (x: number) => W_MIN * (W_MAX / W_MIN) ** Math.min(1, Math.max(0, x));
 
+/** A symbol with its subscript: σ large, the letter small and lowered. */
+function symbol(g: CanvasRenderingContext2D, sub: string, x: number, y: number, centre: boolean) {
+  const big = "italic 700 19px Georgia, serif";
+  const small = "italic 700 13px Georgia, serif";
+  g.font = big;
+  const bw = g.measureText("σ").width;
+  g.font = small;
+  const sw = g.measureText(sub).width;
+  const x0 = centre ? x - (bw + sw + 1) / 2 : x;
+  g.textAlign = "left";
+  g.font = big;
+  g.fillText("σ", x0, y);
+  g.font = small;
+  g.fillText(sub, x0 + bw + 1, y + 5);
+}
+
 /** σw across (log), σb up: one dot, dragged; the change is sent when the drag ends. */
 function ScalePad({ weight, bias, disabled, onCommit, onDrag }: { weight: number; bias: number; disabled: boolean; onCommit: (w: number, b: number) => void; onDrag: (at: [number, number] | null) => void }) {
-  const box = useRef<HTMLDivElement>(null);
   const [drag, setDragState] = useState<[number, number] | null>(null);
   const setDrag = (at: [number, number] | null) => {
     setDragState(at);
     onDrag(at);
   };
   const [w, b] = drag ?? [weight, bias];
-  const at = (e: { clientX: number; clientY: number }): [number, number] => {
-    const r = box.current!.getBoundingClientRect();
-    const fine = (v: number, d: number) => +v.toFixed(d);
-    return [fine(fromX((e.clientX - r.left) / r.width), 2), fine(B_MAX * Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height)), 2)];
+  const ref = useCanvas(
+    (g, W, H) => {
+      const iw = W - PAD.l - PAD.r;
+      const ih = H - PAD.t - PAD.b;
+      g.font = "600 13px system-ui, sans-serif";
+      g.fillStyle = css("--c-ink-dim");
+      g.strokeStyle = css("--c-line-soft");
+      g.lineWidth = 1;
+      for (const v of [0.25, 1, 4, 16]) {
+        const x = PAD.l + toX(v) * iw;
+        g.beginPath();
+        g.moveTo(x + 0.5, PAD.t);
+        g.lineTo(x + 0.5, PAD.t + ih);
+        g.stroke();
+        g.textAlign = v === 0.25 ? "left" : v === 16 ? "right" : "center";
+        g.fillText(String(v), x + (v === 0.25 ? -2 : v === 16 ? 2 : 0), PAD.t + ih + 17);
+      }
+      for (const v of [0, 1, 2]) {
+        const y = PAD.t + (1 - v / B_MAX) * ih;
+        g.beginPath();
+        g.moveTo(PAD.l, y + 0.5);
+        g.lineTo(PAD.l + iw, y + 0.5);
+        g.stroke();
+        g.textAlign = "right";
+        g.fillText(String(v), PAD.l - 8, y + (v === 2 ? 9 : v === 0 ? 0 : 4));
+      }
+      g.fillStyle = css("--c-ink");
+      symbol(g, "w", PAD.l + iw / 2, H - 11, true);
+      symbol(g, "b", 6, PAD.t + ih * 0.5 - 12, false);
+      const x = PAD.l + toX(w) * iw;
+      const y = PAD.t + (1 - b / B_MAX) * ih;
+      const accent = css("--c-accent");
+      g.strokeStyle = accent;
+      g.globalAlpha = 0.35;
+      g.setLineDash([3, 3]);
+      g.beginPath();
+      g.moveTo(x, PAD.t + ih);
+      g.lineTo(x, y);
+      g.lineTo(PAD.l, y);
+      g.stroke();
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+      g.fillStyle = accent;
+      g.beginPath();
+      g.arc(x, y, 7, 0, 2 * Math.PI);
+      g.fill();
+      g.font = "700 14px system-ui, sans-serif";
+      const label = `${w.toFixed(2)}, ${b.toFixed(2)}`;
+      const tw = g.measureText(label).width;
+      const lx = Math.min(Math.max(x - tw / 2, PAD.l + 2), PAD.l + iw - tw - 2);
+      const ly = y < PAD.t + 24 ? y + 24 : y - 12;
+      g.fillStyle = css("--c-scrim");
+      g.fillRect(lx - 4, ly - 14, tw + 8, 19);
+      g.fillStyle = css("--c-ink");
+      g.textAlign = "left";
+      g.fillText(label, lx, ly);
+    },
+    [w, b],
+  );
+  const at = (e: { clientX: number; clientY: number; currentTarget: Element }): [number, number] => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const iw = r.width - PAD.l - PAD.r;
+    const ih = r.height - PAD.t - PAD.b;
+    return [+fromX((e.clientX - r.left - PAD.l) / iw).toFixed(2), +(B_MAX * Math.min(1, Math.max(0, 1 - (e.clientY - r.top - PAD.t) / ih))).toFixed(2)];
   };
   return (
-    <div className="scale-pad" data-disabled={disabled || undefined} {...helpAttrs("Weight and bias scales", disabled ? "This draw has its own fixed spreads. Pick Normal, Orthogonal, Student‑t or Sparse to set these." : "Across: σw, each weight's spread. Up: σb, the biases' spread.", disabled ? undefined : "Drag · right-click resets both · ⟲ starts the network again")}>
-      <span className="scale-pad-y">Bias scale σb</span>
-      <div className="scale-pad-plot">
-        <span className="scale-pad-tick scale-pad-tick-top">{B_MAX}</span>
-        <span className="scale-pad-tick scale-pad-tick-bottom">0</span>
-        <div
-          ref={box}
-          className="scale-pad-area"
-          onPointerDown={(e) => {
-            if (disabled || e.button !== 0) return;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            setDrag(at(e));
-          }}
-          onPointerMove={(e) => drag && setDrag(at(e))}
-          onPointerUp={() => {
-            if (!drag) return;
-            setDrag(null);
-            if (drag[0] !== weight || drag[1] !== bias) onCommit(drag[0], drag[1]);
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            if (!disabled) onCommit(DEFAULT_NET.init_weight, DEFAULT_NET.init_bias);
-          }}
-        >
-          <div className="scale-pad-dot" style={{ left: `${toX(w) * 100}%`, top: `${(1 - b / B_MAX) * 100}%` }} />
-          <span className="scale-pad-value">
-            σw {w.toFixed(2)} · σb {b.toFixed(2)}
-          </span>
-        </div>
-        <div className="scale-pad-x">
-          <span>{W_MIN}</span>
-          <span>Weight scale σw</span>
-          <span>{W_MAX}</span>
-        </div>
-      </div>
+    <div
+      className="scale-pad"
+      data-disabled={disabled || undefined}
+      {...helpAttrs("Weight and bias scales", disabled ? "This draw has its own fixed spreads. Pick Normal, Orthogonal, Student‑t or Sparse to set these." : "Across: σw, each weight's spread. Up: σb, the biases' spread.", disabled ? undefined : "Drag · right-click resets both")}
+      onPointerDown={(e) => {
+        if (disabled || e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDrag(at(e));
+      }}
+      onPointerMove={(e) => drag && setDrag(at(e))}
+      onPointerUp={() => {
+        if (!drag) return;
+        setDrag(null);
+        if (drag[0] !== weight || drag[1] !== bias) onCommit(drag[0], drag[1]);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (!disabled) onCommit(DEFAULT_NET.init_weight, DEFAULT_NET.init_bias);
+      }}
+    >
+      <canvas ref={ref} />
     </div>
+  );
+}
+
+/** The Weights section's header: where the weights stand, and the buttons that put them back. */
+export function WeightsActions({ layer }: { layer: CPPNLayer }) {
+  const view = useWeights(layer.id);
+  if (!view) return null;
+  return (
+    <>
+      <StatusChip layer={layer} view={view} />
+      <span className="section-gap" />
+      <RestoreIcons layer={layer} view={view} />
+    </>
   );
 }
 
@@ -204,44 +359,51 @@ export function StartingWeights({ layer, restart, reseed }: { layer: CPPNLayer; 
   const [drag, setDrag] = useState<[number, number] | null>(null);
   const others = { init_nu: net.init_nu ?? DEFAULT_NET.init_nu, init_k: net.init_k ?? DEFAULT_NET.init_k };
   const set = { init_weight: net.init_weight ?? DEFAULT_NET.init_weight, init_bias: net.init_bias ?? DEFAULT_NET.init_bias, ...others };
-  const picture = useInitPictures(layer, scheme, set, drag && { init_weight: drag[0], init_bias: drag[1], ...others });
+  const dragged = drag && { init_weight: drag[0], init_bias: drag[1], ...others };
+  const picture = useInitPictures(layer, scheme, set, dragged);
+  const view = useWeights(layer.id, drag !== null);
+  const values = dragged ? sampleWeights(net, { init: scheme, ...dragged }) : view && allWeights(view);
   return (
     <div className="starting-weights">
       {tanh ? (
         <>
           <Block label={NETWORK.init.label} help={NETWORK.init.help}>
-          <div
-            className="init-tiles"
-            role="radiogroup"
-            aria-label={NETWORK.init.label}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              if (scheme !== "classic") restart({ init: "classic" });
-            }}
-          >
-            {NETWORK.init.options.map((o) => (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={scheme === o.value}
-                className="init-tile"
-                data-on={scheme === o.value || undefined}
-                onClick={() => scheme !== o.value && restart({ init: o.value })}
-                {...helpAttrs(o.label, o.help, "Click to draw this way · right-click goes back to Classic")}
-              >
-                <canvas ref={picture(o.value)} />
-                <InitGlyph scheme={o.value} />
-                <span>{o.label}</span>
-              </button>
-            ))}
-          </div>
+            <div
+              className="init-tiles"
+              role="radiogroup"
+              aria-label={NETWORK.init.label}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                if (scheme !== "classic") restart({ init: "classic" });
+              }}
+            >
+              {NETWORK.init.options.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={scheme === o.value}
+                  className="init-tile"
+                  data-on={scheme === o.value || undefined}
+                  onClick={() => scheme !== o.value && restart({ init: o.value })}
+                  {...helpAttrs(o.label, o.help, "Click to draw this way · right-click goes back to Classic")}
+                >
+                  <canvas ref={picture(o.value)} />
+                  <InitGlyph scheme={o.value} on={scheme === o.value} />
+                  <span>{o.label}</span>
+                </button>
+              ))}
+            </div>
           </Block>
           <div className="init-pad-row">
-            <ScalePad weight={net.init_weight ?? DEFAULT_NET.init_weight} bias={net.init_bias ?? DEFAULT_NET.init_bias} disabled={FIXED.includes(scheme)} onDrag={setDrag} onCommit={(init_weight, init_bias) => restart({ init_weight, init_bias })} />
-            <div className="init-preview" {...helpAttrs("Preview", "This layer drawn the chosen way at these scales, before any training. It follows the pad as you drag.")}>
+            <ScalePad weight={set.init_weight} bias={set.init_bias} disabled={FIXED.includes(scheme)} onDrag={setDrag} onCommit={(init_weight, init_bias) => restart({ init_weight, init_bias })} />
+            <div className="init-preview" {...helpAttrs("Preview", "This layer drawn the chosen way at these scales, before any training. Follows the pad live.")}>
               <canvas ref={picture(scheme)} />
+              <span>as drawn, before training</span>
             </div>
+          </div>
+          <div {...helpAttrs("Weights now", "Every weight in this network, blue below zero, orange above. Follows the pad, training and your edits.")}>
+            <WeightsHistogram values={values} ruler={rulerMax(net)} title={`${(values?.length ?? 0).toLocaleString()} weights`} />
           </div>
           {scheme === "student_t" && <Setting spec={NETWORK.init_nu} value={net.init_nu ?? DEFAULT_NET.init_nu} onChange={(init_nu) => restart({ init_nu })} />}
           {scheme === "sparse" && <Setting spec={NETWORK.init_k} value={net.init_k ?? DEFAULT_NET.init_k} onChange={(init_k) => restart({ init_k: Math.max(1, Math.round(init_k)) })} />}

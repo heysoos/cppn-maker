@@ -5,8 +5,21 @@
 /** Where weights can be put back to: the seed's draw, what a preset loaded, where training stopped. */
 export type RestorePoint = "seed" | "preset" | "trained";
 export type WeightLayer = { rows: number; cols: number; w: Float32Array; b: Float32Array | null };
-export type WeightsView = { layers: WeightLayer[]; inputs: string[]; outputs: string[]; version: number; original: boolean; restore: RestorePoint[] };
-type Raw = { layers: { rows: number; cols: number; w: string; b: string | null }[]; inputs: string[]; outputs: string[]; version: number; original: boolean; restore?: RestorePoint[] };
+/** Where the weights stand: as a restore point left them, changed by hand, or being trained. */
+export type WeightsStatus = RestorePoint | "edited" | "training";
+type RawLayer = { rows: number; cols: number; w: string; b: string | null };
+export type WeightsView = {
+  layers: WeightLayer[];
+  inputs: string[];
+  outputs: string[];
+  version: number;
+  original: boolean;
+  restore: RestorePoint[];
+  status: WeightsStatus;
+  /** What the change view compares with (asked for with ?ref=1): "original" is from before training. */
+  ref: { name: RestorePoint | "original"; layers: WeightLayer[] } | null;
+};
+type Raw = { layers: RawLayer[]; inputs: string[]; outputs: string[]; version: number; original: boolean; restore?: RestorePoint[]; status?: WeightsStatus; ref?: { name: RestorePoint | "original"; layers: RawLayer[] } | null };
 
 const floats = (b64: string) => {
   const s = atob(b64);
@@ -15,8 +28,10 @@ const floats = (b64: string) => {
   return new Float32Array(bytes.buffer);
 };
 
+const layers = (raw: RawLayer[]): WeightLayer[] => raw.map((l) => ({ rows: l.rows, cols: l.cols, w: floats(l.w), b: l.b === null ? null : floats(l.b) }));
+
 export function decode(raw: Raw): WeightsView {
-  return { ...raw, restore: raw.restore ?? ["seed"], layers: raw.layers.map((l) => ({ rows: l.rows, cols: l.cols, w: floats(l.w), b: l.b === null ? null : floats(l.b) })) };
+  return { ...raw, restore: raw.restore ?? ["seed"], status: raw.status ?? "seed", layers: layers(raw.layers), ref: raw.ref ? { name: raw.ref.name, layers: layers(raw.ref.layers) } : null };
 }
 
 export const weight = (l: WeightLayer, neuron: number, input: number) => l.w[neuron * l.cols + input];

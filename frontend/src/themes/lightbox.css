@@ -31,6 +31,18 @@
   --c-group-dynamic: #3f8a3d;
   --c-group-smooth: #b85a1c;
   --c-group-discrete: #2a70a8;
+  /* the weights view: the ruler under a histogram, and where the weights stand */
+  --c-ruler: #1f8a7f;
+  --c-st-seed: #1f8a7f;
+  --c-st-preset: #6a4bb8;
+  --c-st-trained: #2f8a3a;
+  --c-st-edited: #a07800;
+  --c-chip-ink: #ffffff;
+  --c-glow: rgba(200, 120, 20, 0.16);
+  --c-band-1: #1f8a7f;
+  --c-band-2: #6a4bb8;
+  --c-band-3: #a07800;
+  --c-band-4: #b4466e;
   --c-input-formula: #1f8a7a; /* network inputs: formulas and images, in lists and the diagram */
   --c-input-image: #c04466;
   --c-chan-r: #c8382d;

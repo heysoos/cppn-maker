@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { bandNames, bandsOfColumn, difference, gainAt, linkShare, neuronShare, percentile, smoothShares, stack } from "./live";
+import type { WeightLayer } from "./view";
+
+const layer = (rows: number, cols: number, w: number[], b: number[] | null = null): WeightLayer => ({ rows, cols, w: Float32Array.from(w), b: b && Float32Array.from(b) });
+
+describe("live weights", () => {
+  it("takes one chain from another, weight by weight and bias by bias", () => {
+    const d = difference([layer(1, 2, [3, 1], [2])], [layer(1, 2, [1, 1], [0.5])]);
+    expect(Array.from(d[0].w)).toEqual([2, 0]);
+    expect(Array.from(d[0].b!)).toEqual([1.5]);
+  });
+
+  it("reads a percentile of sizes", () => {
+    expect(percentile([1, -2, 3, -4, 5], 0.5)).toBe(3);
+    expect(percentile([], 0.9)).toBe(0);
+  });
+
+  it("names each band by the columns it joins", () => {
+    expect(bandNames(3)).toEqual(["Inputs → L1", "L1 → L2", "L2 → Out"]);
+    expect(bandNames(1)).toEqual(["Inputs → Out"]);
+  });
+
+  it("smooths the shares and stacks them into bands", () => {
+    const s = smoothShares(
+      [
+        [1, 0],
+        [0, 1],
+      ],
+      0.5,
+    );
+    expect(s[1]).toEqual([0.5, 0.5]);
+    expect(stack([0.25, 0.75])).toEqual([
+      [0, 0.25],
+      [0.25, 1],
+    ]);
+  });
+
+  it("finds the bands a column touches: the weights into it and out of it", () => {
+    expect(bandsOfColumn(0, 3)).toEqual([0]);
+    expect(bandsOfColumn(1, 3)).toEqual([0, 1]);
+    expect(bandsOfColumn(3, 3)).toEqual([2]);
+  });
+
+  it("gives a neuron's part of each band it touches, by gradient energy", () => {
+    // band 0: 2 neurons x 1 input; band 1: 1 output x 2 neurons
+    const push = [layer(2, 1, [3, 4]), layer(1, 2, [0, 2])];
+    const parts = neuronShare(push, 1, 1);
+    expect(parts[0]).toBeCloseTo(16 / 25);
+    expect(parts[1]).toBeCloseTo(1);
+    expect(linkShare(push, 0, 0, 0)).toBeCloseTo(9 / 25);
+  });
+
+  it("drags a gain through zero to negative: 80 px up adds 1", () => {
+    expect(gainAt(0)).toBe(1);
+    expect(gainAt(-80)).toBe(2);
+    expect(gainAt(160)).toBe(-1);
+  });
+});

@@ -23,7 +23,7 @@ import { PresetGrid } from "./PresetGrid";
 import { NetDiagram } from "./NetDiagram";
 import { ActivationGlyph, defaultAct, nextAct, ShapeRows } from "./ShapeRows";
 import { Variations } from "./Variations";
-import { StartingWeights } from "./StartingWeights";
+import { StartingWeights, WeightsActions } from "./StartingWeights";
 import { FourierPicture, WaveMix } from "../kit/FourierPicture";
 import { setFold } from "../kit/fold";
 import { sectionFor } from "../kit/netEdit";
@@ -211,7 +211,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         )}
       </Section>
 
-      <Section title="Starting weights">
+      <Section title="Weights" actions={<WeightsActions layer={layer} />}>
         <StartingWeights layer={layer} restart={(props) => void restart(props)} reseed={() => void reseed(newSeed())} />
       </Section>
 

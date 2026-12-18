@@ -334,6 +334,7 @@ export type Command =
   | { op: "reseed"; id: string; seed: number }
   | { op: "set_weights"; id: string; layer: number; neuron: number; input?: number; value?: number; weights?: number[]; bias?: number }
   | { op: "reset_weights"; id: string; to: "seed" | "preset" | "trained" | "start" | "zero" | "original"; layer?: number; neuron?: number; input?: number; bias?: boolean }
+  | { op: "scale_weights"; id: string; column: number; neuron?: number; factor: number }
   | { op: "set_z"; id: string; z: number[] }
   | { op: "add_paint"; above?: string }
   // with `tip`, dabs of that tip (`flow` per dab, `seed` for its random parts); without, the original line brush (`feather`)

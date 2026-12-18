@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { chainShapes, histRange, niceStep, rulerMax, sampleWeights, spread } from "./draws";
+
+const net = { widths: [16, 16], inputs: ["x", "y", "r"], image_inputs: [], z_dim: 2, fourier: false, fourier_dim: 8, output: "rgb" as const, seed: 3 };
+
+describe("weight draws", () => {
+  it("lays out the chain as the engine does: inputs and latent, the hidden layers, the readout", () => {
+    expect(chainShapes(net)).toEqual([
+      { rows: 16, cols: 5 },
+      { rows: 16, cols: 16 },
+      { rows: 3, cols: 16 },
+    ]);
+    expect(chainShapes({ ...net, fourier: true })[0]).toEqual({ rows: 16, cols: 18 });
+  });
+
+  it("draws as many weights as the network has, the same for the same seed", () => {
+    const a = sampleWeights(net, { init: "normal", init_weight: 2 });
+    expect(a.length).toBe(16 * 5 + 16 * 16 + 3 * 16);
+    expect(Array.from(sampleWeights(net, { init: "normal", init_weight: 2 }))).toEqual(Array.from(a));
+  });
+
+  it("spreads each weight σw / √(inputs): a wider pad, wider weights", () => {
+    const narrow = spread(sampleWeights({ ...net, widths: [64, 64] }, { init: "normal", init_weight: 1 }));
+    const wide = spread(sampleWeights({ ...net, widths: [64, 64] }, { init: "normal", init_weight: 4 }));
+    expect(wide / narrow).toBeGreaterThan(3.5);
+    expect(wide / narrow).toBeLessThan(4.5);
+  });
+
+  it("keeps sparse rows to k non-zero inputs", () => {
+    const w = sampleWeights({ ...net, widths: [8] }, { init: "sparse", init_k: 2 });
+    const first = Array.from(w.slice(0, 8 * 5));
+    expect(first.filter((v) => v !== 0).length).toBe(8 * 2);
+  });
+
+  it("puts nice ticks and a ruler at least as long as any draw", () => {
+    expect(niceStep(3.2)).toBe(1);
+    expect(niceStep(0.9)).toBe(0.5);
+    expect(histRange([0.1, -0.2, 0.3])).toBeCloseTo(0.5 * 1.05);
+    const r = rulerMax(net);
+    expect(r % 5).toBe(0);
+    expect(r).toBeGreaterThanOrEqual(histRange(Array.from(sampleWeights(net, { init: "normal", init_weight: 16 }))));
+  });
+});
+
+describe("draw glyphs", () => {
+  it("brings scalable draws to unit spread and keeps the fixed ones' own", async () => {
+    const { glyphSample } = await import("./draws");
+    expect(spread(glyphSample("normal"))).toBeCloseTo(1, 1);
+    expect(spread(glyphSample("kaiming"))).toBeGreaterThan(1.4);
+    expect(glyphSample("sparse").filter((v) => v === 0).length).toBeGreaterThan(glyphSample("sparse").length / 2);
+  });
+});
