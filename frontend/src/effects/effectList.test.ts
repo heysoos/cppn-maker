@@ -135,7 +135,7 @@ describe("sideways", () => {
 
 describe("opensAllEffects", () => {
   const key = { key: "Tab", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
-  const where = { focused: { tag: "BODY" }, keyboardFocus: false, inDialog: false, dialogOpen: false, over: true };
+  const where = { focused: { tag: "BODY" }, inDialog: false, dialogOpen: false, over: true };
   it("opens on Tab over the Effects tab or the canvas", () => {
     expect(opensAllEffects(key, where)).toBe(true);
     expect(opensAllEffects(key, { ...where, over: false })).toBe(false);
@@ -145,16 +145,15 @@ describe("opensAllEffects", () => {
     expect(opensAllEffects(key, { ...where, focused: { tag: "TEXTAREA" } })).toBe(false);
     expect(opensAllEffects(key, { ...where, focused: { tag: "DIV", editable: true } })).toBe(false);
   });
-  it("leaves Tab to focus moves: in dialogs, while moving by keyboard, and with Shift or a modifier", () => {
+  it("leaves Tab to focus moves: in dialogs, and with Shift or a modifier", () => {
     expect(opensAllEffects(key, { ...where, inDialog: true })).toBe(false);
     expect(opensAllEffects(key, { ...where, dialogOpen: true })).toBe(false);
-    expect(opensAllEffects(key, { ...where, focused: { tag: "BUTTON" }, keyboardFocus: true })).toBe(false);
     expect(opensAllEffects({ ...key, shiftKey: true }, where)).toBe(false);
     expect(opensAllEffects({ ...key, ctrlKey: true }, where)).toBe(false);
     expect(opensAllEffects({ ...key, key: "a" }, where)).toBe(false);
   });
-  it("opens after a click on a button, which leaves focus there", () => {
-    expect(opensAllEffects(key, { ...where, focused: { tag: "BUTTON" }, keyboardFocus: false })).toBe(true);
+  it("opens wherever focus sits on a button, even after earlier Tab presses moved it", () => {
+    expect(opensAllEffects(key, { ...where, focused: { tag: "BUTTON" } })).toBe(true);
   });
 });
 

@@ -42,7 +42,7 @@ def test_registered(kind):
 def test_groups_and_marks():
     fx = registry.effects()
     assert {k: fx[k].SPEC.group for k in NEW} == {
-        "painterly": "Blur", "outline": "Alpha", "drop_shadow": "Alpha", "glow": "Alpha",
+        "painterly": "Blur", "outline": "Shape", "drop_shadow": "Shape", "glow": "Shape",
         "ripple": "Distort", "polar": "Distort", "repeat": "Distort",
     }
     assert fx["painterly"].SPEC.training == "soft" and fx["painterly"].SPEC.training_note

@@ -1,4 +1,4 @@
-"""Outline: a line of colour round the shape's edge (its transparency), laid under the layer."""
+"""Stroke (kind "outline"): a line of colour round the shape's edge (its transparency), laid under the layer."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from ..choke.effect import BAND, MIN_WINDOW, level_for, sigma_for
 
 SPEC = EffectSpec(
     kind="outline",
-    label="Outline",
-    group="Alpha",
+    label="Stroke",
+    group="Shape",
     help="Draws a line of colour round the outside of the shape, following its transparent edge.",
     params=(
         Param("colour", "colour", "Colour", "The colour of the line.", "#ffbf40"),

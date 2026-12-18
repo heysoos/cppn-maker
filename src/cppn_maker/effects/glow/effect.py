@@ -10,7 +10,7 @@ from ..blur.effect import gaussian
 SPEC = EffectSpec(
     kind="glow",
     label="Glow",
-    group="Alpha",
+    group="Shape",
     help="Lets the bright parts of the picture bleed light around them, past the shape's edge too.",
     params=(
         Param("colour", "colour", "Colour", "Tints the light. White keeps the colours of the bright parts.", "#ffffff"),

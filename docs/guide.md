@@ -88,12 +88,17 @@ The **Effects** tab (after Layer) is for every kind of layer. Effects change how
 what training aims for, and never touch the layer's own pixels, so you can edit or remove them at
 any time.
 
-- **+ Effect** opens tiles grouped by kind (Colour, Blur, Edges, Tone, Alpha, Distort, Stylise);
-  each tile shows the effect on this layer. Blur, Sharpen, Edges, Threshold, Colour to alpha, Choke,
-  Twirl and Mirror, and in **Colour**: **Tone curve**, **Hue / saturation** and **Invert**, plus **Levels**, **Posterize**, **Gradient map**, **Dither** and **Vignette** (Colour), **Painterly** (Blur), **Emboss** (Edges), **Outline**, **Drop shadow** and **Glow** (Alpha), **Ripple**, **Polar** and **Repeat** (Distort), and **Grain**, **Pixelate**, **Halftone** and **Chromatic aberration** (Stylise). Grain, Pixelate, Halftone and Dither lay their pattern on the document, so it holds still when you pan or zoom; Dither is not trained.
+- **+ Effect** opens tiles grouped by kind; each tile shows the effect on this layer. The kinds:
+  **Colour** (Brightness / contrast, Colour balance, Dither, Gradient map, Hue / saturation, Invert,
+  Levels, Posterize, Tone curve, Vignette), **Blur** (Blur, Painterly, Sharpen), **Edges** (Edges,
+  Emboss), **Tone** (Threshold), **Alpha** (Choke / spread, Colour to alpha, Opacity), **Shape**
+  (Stroke, Fill, Drop shadow, Glow: built from the layer's shape), **Distort** (Mirror, Polar,
+  Repeat, Ripple, Twirl) and **Stylise** (Chromatic aberration, Grain, Halftone, Pixelate). Grain,
+  Pixelate, Halftone and Dither lay their pattern on the document, so it holds still when you pan or
+  zoom; Dither is not trained.
 - **+ Effect** shows only your pinned effects (ten to start with); right-click a tile to unpin it.
-  **All effects…** at its foot, the square button beside + Effect, or **Tab** over the canvas or
-  the Effects tab opens every effect in a window: type to search, arrows move, Enter or a click
+  **All effects…** at its top, the square button beside + Effect, or **Tab** (while the Effects tab
+  shows, or over the canvas) opens every effect in a window: type to search, arrows move, Enter or a click
   adds, Shift-click adds and keeps it open, Esc closes. The pin on a row puts it in + Effect;
   right-click a pin to go back to the default pins. Pins belong to the app, not the project.
 - **Colour** is done with effects, so it can sit anywhere in the chain (before a Threshold, after

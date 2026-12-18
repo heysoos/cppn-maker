@@ -18,13 +18,6 @@ const MARK_TEXT: Record<EffectSpec["training"], string> = {
   skip: "∅ Not trained: training sees the picture before it.",
 };
 
-function matches(el: Element, selector: string): boolean {
-  try {
-    return el.matches(selector);
-  } catch {
-    return false;
-  }
-}
 
 /** Tab over the canvas or the Effects tab opens the window; the window itself while it is open. */
 export function AllEffectsHost() {
@@ -36,10 +29,9 @@ export function AllEffectsHost() {
       const active = document.activeElement;
       const where = {
         focused: describe(active),
-        keyboardFocus: !!active && active !== document.body && matches(active, ":focus-visible"),
         inDialog: !!active?.closest('[role="dialog"], .dialog'),
         dialogOpen: !!ui.dialog || !!ui.confirm || !!app.recovery || !app.doc,
-        over: !!document.querySelector(".stage:hover") || (app.panelTab === "effects" && !!document.querySelector(".properties:hover")) || !!active?.closest(".fx-tab"),
+        over: app.panelTab === "effects" || !!document.querySelector(".stage:hover"),
       };
       if (!opensAllEffects(e, where)) return;
       e.preventDefault();

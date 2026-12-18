@@ -221,7 +221,7 @@ function ThroughSwitch({ layer }: { layer: Extract<Layer, { kind: "cppn" }> }) {
   );
 }
 
-/** + Effect: the pinned effects, grouped, each tile a picture of this layer with that effect added; then the way to all of them. */
+/** + Effect: the way to all effects first, then the pinned effects, grouped, each tile a picture of this layer with that effect added. */
 function Picker({ layer, raw, onClose }: { layer: Layer; raw: RawPicture | null; onClose: () => void }) {
   const catalogue = useApp((s) => s.effectCatalogue);
   const sendCmd = useApp((s) => s.sendCmd);
@@ -256,6 +256,20 @@ function Picker({ layer, raw, onClose }: { layer: Layer; raw: RawPicture | null;
   for (const spec of Object.values(catalogue)) if (pinned.has(spec.kind)) groups.set(spec.group, [...(groups.get(spec.group) ?? []), spec]);
   return (
     <div ref={box} className="fx-picker" role="menu" aria-label="Effects">
+      <button
+        type="button"
+        className="fx-all-row"
+        onClick={() => {
+          onClose();
+          useUi.getState().open("effects");
+        }}
+        {...helpAttrs("All effects", "Every effect in a window, with search. Pin effects there to choose what + Effect shows.", "Click or Tab opens it")}
+      >
+        <Icon name="all" />
+        All effects…
+        <span className="fx-all-n">{Object.keys(catalogue).length}</span>
+        <kbd>Tab</kbd>
+      </button>
       {[...groups].map(([group, specs]) => (
         <div key={group} className="fx-picker-group">
           <div className="kit-label">{group}</div>
@@ -300,20 +314,6 @@ function Picker({ layer, raw, onClose }: { layer: Layer; raw: RawPicture | null;
           has an example
         </p>
       )}
-      <button
-        type="button"
-        className="fx-all-row"
-        onClick={() => {
-          onClose();
-          useUi.getState().open("effects");
-        }}
-        {...helpAttrs("All effects", "Every effect in a window, with search. Pin effects there to choose what + Effect shows.", "Click or Tab opens it")}
-      >
-        <Icon name="all" />
-        All effects…
-        <span className="fx-all-n">{Object.keys(catalogue).length}</span>
-        <kbd>Tab</kbd>
-      </button>
     </div>
   );
 }

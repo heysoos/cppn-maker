@@ -109,7 +109,7 @@ export type EffectParam = {
 export type EffectSpec = {
   kind: string;
   label: string;
-  group: "Colour" | "Blur" | "Edges" | "Tone" | "Alpha" | "Distort" | "Stylise";
+  group: "Colour" | "Blur" | "Edges" | "Tone" | "Alpha" | "Shape" | "Distort" | "Stylise";
   help: string;
   training: "exact" | "soft" | "skip";
   training_note: string;

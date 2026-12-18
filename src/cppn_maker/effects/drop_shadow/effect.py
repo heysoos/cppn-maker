@@ -11,7 +11,7 @@ from ..outline.effect import under
 SPEC = EffectSpec(
     kind="drop_shadow",
     label="Drop shadow",
-    group="Alpha",
+    group="Shape",
     help="Casts a soft shadow of the shape, moved off to one side, under the layer.",
     params=(
         Param("colour", "colour", "Colour", "The colour of the shadow.", "#000000"),

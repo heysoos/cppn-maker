@@ -111,22 +111,19 @@ type KeyLike = { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boole
 export type TabContext = {
   /** The focused element. */
   focused: Focused | null;
-  /** Whether that focus came from the keyboard (:focus-visible): Tab is then moving through controls. */
-  keyboardFocus: boolean;
   /** Whether focus is inside a dialog. */
   inDialog: boolean;
   /** Whether a dialog (or this window) is already open. */
   dialogOpen: boolean;
-  /** Whether the mouse is over the canvas or the Effects tab, or focus is in the Effects tab. */
+  /** Whether the Effects tab is showing, or the mouse is over the canvas. */
   over: boolean;
 };
 
-/** Whether this key press opens All effects: a plain Tab over the Effects tab or the canvas, never one that moves focus. */
+/** Whether this key press opens All effects: a plain Tab while the Effects tab shows or over the canvas, unless typing or in a dialog. */
 export function opensAllEffects(e: KeyLike, where: TabContext): boolean {
   if (e.key !== "Tab" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return false;
   if (where.dialogOpen || where.inDialog || !where.over) return false;
-  if (where.focused && isTextEntry(where.focused)) return false;
-  return !where.keyboardFocus;
+  return !(where.focused && isTextEntry(where.focused));
 }
 
 /** Where the window adds an effect, or that it needs a layer. */

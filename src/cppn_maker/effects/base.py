@@ -24,7 +24,7 @@ import torch.nn.functional as F
 from ..document.model import Canvas, Transform
 from ..net.coords import Region, pixel_size
 
-GROUPS = ("Colour", "Blur", "Edges", "Tone", "Alpha", "Distort", "Stylise")
+GROUPS = ("Colour", "Blur", "Edges", "Tone", "Alpha", "Shape", "Distort", "Stylise")
 
 GLSL_PRELUDE = """#version 300 es
 precision highp float;
@@ -57,7 +57,7 @@ class Param:
 class EffectSpec:
     kind: str
     label: str
-    group: Literal["Colour", "Blur", "Edges", "Tone", "Alpha", "Distort", "Stylise"]
+    group: Literal["Colour", "Blur", "Edges", "Tone", "Alpha", "Shape", "Distort", "Stylise"]
     help: str
     params: tuple[Param, ...]
     training: Literal["exact", "soft", "skip"]
