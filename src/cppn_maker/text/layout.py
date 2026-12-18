@@ -4,7 +4,8 @@ where one unit is one canvas pixel, x to the right, y down, the origin at the la
 Point text starts on its first baseline at the origin (left aligned), is centred on it, or ends
 at it. Paragraph text fills a box whose top-left corner is the origin: lines wrap at spaces (a word
 too long for the box breaks between letters), spaces at the end of a line hang outside it, and
-lines that do not fit in the box are not drawn.
+lines that do not fit in the box are not drawn (they stay in the text: the layout overflows, and
+shows them again when the box grows to `fit`).
 
 The UI lays text out with the same rules (frontend/src/text/layout.ts): keep the two in step.
 """
@@ -47,6 +48,8 @@ class Layout:
     ascent: float  # above the baseline, pixels
     descent: float  # below it, pixels (positive)
     bounds: tuple[float, float, float, float]  # x0, y0, x1, y1
+    overflow: bool = False  # a paragraph box too short for its text: some lines are hidden
+    fit: float = 0.0  # the box height that shows every line
 
 
 def pixels(pt: float, dpi: float) -> float:
@@ -139,7 +142,9 @@ def layout(
         x0 = min(l.x for l in lines)
         x1 = max(l.x + l.width for l in lines)
         bounds = (x0, -ascent - max(shift, 0.0), x1, lines[-1].y + descent - min(shift, 0.0))
-    return Layout(glyphs, lines, size_px, ascent, descent, bounds)
+    overflow = any(not l.visible for l in lines)
+    fit = lines[-1].y - lines[0].y + ascent + descent
+    return Layout(glyphs, lines, size_px, ascent, descent, bounds, overflow, fit)
 
 
 def _break(chars, adv, a: int, b: int, width: float | None, place) -> list[tuple[int, int, bool]]:

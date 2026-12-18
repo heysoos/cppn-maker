@@ -143,6 +143,17 @@ def test_lines_that_do_not_fit_the_box_are_not_drawn(index):
     assert {g.index for g in out.glyphs} == set(range(0, 7)) - {3}
 
 
+def test_a_box_too_short_for_its_text_overflows_and_fit_shows_every_line(index):
+    out = lay(index, "one\ntwo\nthree", box=[1000, 250])
+    assert out.overflow
+    assert out.fit == pytest.approx(out.lines[-1].y + out.descent)
+    grown = lay(index, "one\ntwo\nthree", box=[1000, out.fit])
+    assert not grown.overflow and all(l.visible for l in grown.lines)
+    assert {g.index for g in grown.glyphs} == set(range(13)) - {3, 7}  # the hidden text comes back
+    assert not lay(index, "one\ntwo").overflow  # point text never overflows
+    assert lay(index, "one\ntwo").fit == pytest.approx(lay(index, "one\ntwo", box=[1000, 1000]).fit)
+
+
 def test_all_caps_draws_capitals_and_keeps_the_text(index):
     out = lay(index, "abc", caps=True)
     assert [g.ch for g in out.glyphs] == ["A", "B", "C"]
@@ -424,7 +435,7 @@ def test_layout_matches_the_cases_the_ui_is_held_to(case):
     from dataclasses import asdict
 
     lay = layout(case["text"], CASES["metrics"], CASES["dpi"], **case["opts"])
-    got = {"glyphs": [asdict(g) for g in lay.glyphs], "lines": [asdict(l) for l in lay.lines], "size": lay.size, "ascent": lay.ascent, "descent": lay.descent, "bounds": list(lay.bounds)}
+    got = {"glyphs": [asdict(g) for g in lay.glyphs], "lines": [asdict(l) for l in lay.lines], "size": lay.size, "ascent": lay.ascent, "descent": lay.descent, "bounds": list(lay.bounds), "overflow": lay.overflow, "fit": lay.fit}
     assert json.dumps(got, sort_keys=True) == json.dumps(case["expected"], sort_keys=True)
 
 

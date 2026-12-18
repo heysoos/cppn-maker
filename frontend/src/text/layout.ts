@@ -21,7 +21,18 @@ export type KernSubtable = { pairs: Record<string, number> } | { left: Record<st
 
 export type Glyph = { index: number; ch: string; x: number; y: number; advance: number };
 export type Line = { start: number; end: number; y: number; x: number; width: number; carets: number[]; visible: boolean };
-export type Layout = { glyphs: Glyph[]; lines: Line[]; size: number; ascent: number; descent: number; bounds: [number, number, number, number] };
+export type Layout = {
+  glyphs: Glyph[];
+  lines: Line[];
+  size: number;
+  ascent: number;
+  descent: number;
+  bounds: [number, number, number, number];
+  /** A paragraph box too short for its text: some lines are hidden (they stay in the text). */
+  overflow: boolean;
+  /** The box height that shows every line. */
+  fit: number;
+};
 
 export type LayoutOptions = {
   size: number;
@@ -151,7 +162,9 @@ export function layout(text: string, m: Metrics, dpi: number, o: LayoutOptions):
     const x1 = Math.max(...lines.map((l) => l.x + l.width));
     bounds = [x0, -ascent - Math.max(shift, 0), x1, lines[lines.length - 1].y + descent - Math.min(shift, 0)];
   }
-  return { glyphs, lines, size: sizePx, ascent, descent, bounds };
+  const overflow = lines.some((l) => !l.visible);
+  const fit = lines[lines.length - 1].y - lines[0].y + ascent + descent;
+  return { glyphs, lines, size: sizePx, ascent, descent, bounds, overflow, fit };
 }
 
 function breakLines(chars: string[], adv: number[], a: number, b: number, width: number | null, place: (s: number, e: number) => number[]): [number, number, boolean][] {
