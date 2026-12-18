@@ -108,9 +108,12 @@ export type EffectParam = {
   min: number | null;
   max: number | null;
   choices: string[];
-  unit: "size" | "angle" | "point" | null;
+  /** size: a share of the canvas's short side; angle: a direction; turn: an amount of turning (radians); point: a layer-space point. */
+  unit: "size" | "angle" | "turn" | "point" | null;
   /** Amounts snap to multiples of this from the minimum (1: a whole number). */
   step?: number | null;
+  /** The icon on the setting's row, when its kind and name do not pick a fitting one. */
+  icon?: string | null;
 };
 /** What the engine says about one kind of effect (the catalogue in its meta message). */
 export type EffectSpec = {
@@ -132,6 +135,8 @@ export type EffectSpec = {
   /** The icon's SVG text. */
   icon: string;
   example: boolean;
+  /** Settings for the picker's picture of the effect, strong enough to show at a thumbnail's size. */
+  preview?: Effect["params"];
 };
 export type EffectReach = 0 | "inf" | { param: string; factor: number; plus?: string };
 export type Effect = { id: string; kind: string; enabled: boolean; params: Record<string, number | string | boolean | number[] | Curves> };

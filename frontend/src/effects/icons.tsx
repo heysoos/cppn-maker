@@ -23,6 +23,22 @@ const PATHS = {
   angle: '<path d="M3 13h10"/><path d="M3 13l8-7"/><path d="M8 13a5 5 0 0 0-1.4-3.5"/>',
   radius: '<circle cx="8" cy="8" r="6"/><path d="M8 8h6"/><circle cx="8" cy="8" r=".9" fill="currentColor"/>',
   centre: '<rect x="2" y="2" width="12" height="12" rx="1.5"/><path d="M8 5.5v5M5.5 8h5"/>',
+  // the icon on a setting's row, by its kind or (Param.icon in the engine's spec) by what it does
+  swatch: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><rect x="5.5" y="5.5" width="5" height="5" rx="1" fill="currentColor"/>',
+  choice: '<circle cx="4" cy="5" r="1.6"/><circle cx="4" cy="11" r="1.6" fill="currentColor"/><path d="M8 5h6M8 11h6"/>',
+  flag: '<rect x="1.5" y="4.5" width="13" height="7" rx="3.5"/><circle cx="11" cy="8" r="2" fill="currentColor"/>',
+  amount: '<path d="M2 12.5L14 4v8.5z"/>',
+  soft: '<circle cx="8" cy="8" r="2.4" fill="currentColor"/><circle cx="8" cy="8" r="5.8" stroke-dasharray="1.4 1.8"/>',
+  levels: '<path d="M2 13.5h12"/><path d="M4 13.5v-3M6.7 13.5V5M9.3 13.5V7.5M12 13.5v-5"/>',
+  opacity: '<circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="currentColor" opacity=".45"/>',
+  threshold: '<path d="M2 12.5h6v-9h6"/>',
+  shift: '<circle cx="3.5" cy="8" r="1.6"/><path d="M6.5 8H14M11 5l3 3-3 3"/>',
+  contrast: '<circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="currentColor"/>',
+  brightness: '<circle cx="8" cy="8" r="2.6"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/>',
+  wave: '<path d="M1.5 8c1.6-4.5 3.4-4.5 4.4 0s2.9 4.5 4.3 0 2.8-4.5 4.3 0"/>',
+  grid: '<rect x="2" y="2" width="12" height="12" rx="1"/><path d="M2 8h12M8 2v12"/>',
+  wedges: '<circle cx="8" cy="8" r="6"/><path d="M8 2v12M2.8 5l10.4 6M2.8 11l10.4-6"/>',
+  arrow: '<path d="M3 8h10M10 5l3 3-3 3"/>',
   hand: '<path d="M5.5 8V3.5a1 1 0 0 1 2 0V7"/><path d="M7.5 7V2.8a1 1 0 0 1 2 0V7"/><path d="M9.5 7V3.6a1 1 0 0 1 2 0V9c0 3-1.5 5-4 5S4 13 3 11l-1-2a1 1 0 0 1 1.7-1L5.5 10"/>',
   keep: '<circle cx="8" cy="8" r="6"/><path d="M5 8h6"/>',
   swirl: '<path d="M8 8a1.4 1.4 0 0 1 1.4 1.4A2.8 2.8 0 0 1 6.6 12.2 4.2 4.2 0 0 1 2.4 8 5.6 5.6 0 0 1 8 2.4 7 7 0 0 1 15 9.4"/>',
@@ -56,4 +72,9 @@ export function Icon({ name, size = 14 }: { name: IconName; size?: number }) {
 /** An effect's own icon, from the SVG text the engine sends with its catalogue entry. */
 export function EffectIcon({ svg }: { svg: string }) {
   return <span className="effect-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+/** Whether a name (from the engine's spec) is one of these icons. */
+export function isIconName(name: unknown): name is IconName {
+  return typeof name === "string" && Object.prototype.hasOwnProperty.call(PATHS, name);
 }
