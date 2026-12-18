@@ -1135,7 +1135,6 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
             Total {fmt(status?.losses.total)}
           </span>
           {status && <span>Learning rate {fmt(status.lr)}</span>}
-          <RatesMark layer={layer} />
         </div>
       </Section>
 

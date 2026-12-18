@@ -4,8 +4,8 @@ import { DEFAULT_NET, type NetworkSpec } from "../protocol";
 import { amount, choice, flag } from "./spec";
 
 export const NETWORK = {
-  zoom: amount({ label: "Input scale", help: "How far the input coordinates reach. Higher shows more of the pattern, in smaller repeats.", min: 0.05, max: 40, log: true, suffix: "×", default: DEFAULT_NET.coord_scale }),
-  z_scale: amount({ label: "Strength", help: "How strongly the latent values push the picture. 0 switches the latent off.", min: 0, max: 6, default: DEFAULT_NET.z_scale }),
+  zoom: amount({ label: "Input scale", icon: "scale", help: "How far the input coordinates reach. Higher shows more of the pattern, in smaller repeats.", min: 0.05, max: 40, log: true, suffix: "×", default: DEFAULT_NET.coord_scale }),
+  z_scale: amount({ label: "Strength", icon: "scale", help: "How strongly the latent values push the picture. 0 switches the latent off.", min: 0, max: 6, default: DEFAULT_NET.z_scale }),
   first_omega0: amount({ label: "First ω₀", help: "How fast the first layer's sines wiggle. Higher gives finer detail.", min: 1, max: 300, log: true, digits: 1, rebuilds: true, default: DEFAULT_NET.first_omega0 }),
   mfn_omega: amount({ label: "Frequency", help: "How fast the filters' waves wiggle, all layers together. Higher gives finer detail.", min: 1, max: 300, log: true, digits: 1, rebuilds: true, default: DEFAULT_NET.first_omega0 }),
   hidden_omega0: amount({ label: "Hidden ω₀", help: "How fast the later layers' sines wiggle.", min: 1, max: 100, log: true, digits: 1, rebuilds: true, default: DEFAULT_NET.hidden_omega0 }),
@@ -24,7 +24,7 @@ export const NETWORK = {
       { value: "octaves", label: "Octaves", help: "Every direction, as many waves at each octave up to the scale: natural texture." },
     ],
   }),
-  fourier_scale: amount({ label: "Feature scale", help: "How fine the Fourier waves get: outside Classic, in cycles across the canvas.", min: 0.1, max: 20, log: true, rebuilds: true, default: DEFAULT_NET.fourier_scale }),
+  fourier_scale: amount({ label: "Feature scale", icon: "scale", help: "How fine the Fourier waves get: outside Classic, in cycles across the canvas.", min: 0.1, max: 20, log: true, rebuilds: true, default: DEFAULT_NET.fourier_scale }),
   fourier_dim: amount({ label: "Feature count", help: "How many Fourier waves are fed in.", min: 4, max: 512, step: 1, digits: 0, log: true, rebuilds: true, default: DEFAULT_NET.fourier_dim }),
   init: choice<NonNullable<NetworkSpec["init"]>>({
     label: "Draw",

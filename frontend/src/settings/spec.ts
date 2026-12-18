@@ -30,6 +30,8 @@ export type AmountSpec = {
   rebuilds?: boolean;
   /** A CSS background drawn along the bottom of the row: what each value looks like. */
   strip?: string;
+  /** An icon beside the row (effects/icons.tsx), for settings the canvas tools also change. */
+  icon?: string;
 };
 
 /** One of a few values: chips (short labels or colours) or tiles (pictures). */
