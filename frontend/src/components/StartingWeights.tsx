@@ -1,11 +1,16 @@
 // The Network tab's "Starting weights": how a tanh network's weights are drawn from its seed (a tile
-// per way, each with a picture of its spread of values), the weight and bias scales on one pad,
-// and the button that opens the weights drawer under the canvas.
-import { useRef, useState } from "react";
+// per way, each showing the picture that draw gives this layer, and a small chart of its spread of
+// values), the weight and bias scales on one pad beside a larger picture of the chosen draw, and the
+// button that opens the weights drawer under the canvas. While the pad is dragged the pictures
+// follow it; the network itself changes when the drag ends.
+import { useEffect, useRef, useState } from "react";
 import type { CPPNLayer, InitScheme, NetworkSpec } from "../protocol";
 import { DEFAULT_NET } from "../protocol";
 import { helpAttrs } from "../kit/help";
+import { Block } from "../kit/Card";
 import { Setting } from "../kit/Setting";
+import { onFrame, onMessage, send } from "../net/socket";
+import { drawOwnLook, lookKey, rawPicture, type RawPicture } from "../render/ownLook";
 import { NETWORK } from "../settings/network";
 import { useApp } from "../state/store";
 import { Button } from "./controls";
@@ -20,7 +25,12 @@ const GLYPH_BARS: Record<InitScheme, number[]> = {
   orthogonal: [0.1, 0.3, 0.6, 0.8, 0.8, 0.6, 0.3, 0.1],
   student_t: [0.25, 0.12, 0.25, 1, 1, 0.25, 0.12, 0.25],
   sparse: [0.08, 0.1, 0.12, 1, 1, 0.12, 0.1, 0.08],
+  xavier: [0.05, 0.12, 0.4, 0.85, 0.85, 0.4, 0.12, 0.05],
+  kaiming: [0.04, 0.15, 0.42, 0.8, 0.8, 0.42, 0.15, 0.04],
 };
+
+/** Draws with their own fixed spreads: the pad does not apply to them. */
+const FIXED: InitScheme[] = ["classic", "xavier", "kaiming"];
 
 export function InitGlyph({ scheme }: { scheme: InitScheme }) {
   const bars = GLYPH_BARS[scheme];
@@ -35,6 +45,57 @@ export function InitGlyph({ scheme }: { scheme: InitScheme }) {
   );
 }
 
+const PREVIEW_PX = 112; // the long side of each preview, drawn by the engine
+const SETTLE_MS = 60; // a dragged pad asks for new pictures when it pauses
+let initReq = 4_000_000;
+
+/** What a draw would look like on this layer: each way's picture, at the given scales. */
+function useInitPictures(layer: CPPNLayer, props: InitProps): (name: string) => (el: HTMLCanvasElement | null) => void {
+  const canvases = useRef(new Map<string, Set<HTMLCanvasElement>>());
+  const raws = useRef(new Map<string, RawPicture>());
+  const current = useRef(layer);
+  current.current = layer;
+  const canvas = useApp((s) => s.doc!.canvas);
+  const look = lookKey(layer);
+  const items = NETWORK.init.options.map(({ value }) => ({ name: value, net: FIXED.includes(value) ? { init: value } : { ...props, init: value } }));
+  const payload = JSON.stringify(items);
+  const own = JSON.stringify([layer.net, layer.z, canvas.width_px, canvas.height_px]);
+  const draw = (name: string) => canvases.current.get(name)?.forEach((el) => drawOwnLook(el, raws.current.get(name), current.current));
+
+  useEffect(() => {
+    const req = ++initReq;
+    let order: string[] = [];
+    const offMessage = onMessage((message) => {
+      if (message.type === "variations" && message.req === req) order = message.names ?? [];
+    });
+    const offFrame = onFrame("variation", (frame) => {
+      const name = order[frame.header.index ?? -1];
+      if (frame.header.req !== req || name === undefined) return;
+      raws.current.set(name, rawPicture(frame));
+      draw(name);
+    });
+    const timer = setTimeout(() => send({ type: "variations", layer: layer.id, mode: "init", size: PREVIEW_PX, req, items: JSON.parse(payload) }), SETTLE_MS);
+    return () => {
+      clearTimeout(timer);
+      offMessage();
+      offFrame();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layer.id, own, payload]);
+  // the layer's effects changed: the pictures follow, as the canvas does
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => raws.current.forEach((_, name) => draw(name)), [look]);
+
+  return (name) => (el) => {
+    if (!el) return;
+    const set = canvases.current.get(name) ?? new Set();
+    set.forEach((old) => !old.isConnected && set.delete(old));
+    set.add(el);
+    canvases.current.set(name, set);
+    if (raws.current.has(name)) drawOwnLook(el, raws.current.get(name), current.current);
+  };
+}
+
 const W_MIN = 0.25;
 const W_MAX = 16;
 const B_MAX = 2;
@@ -42,9 +103,13 @@ const toX = (w: number) => Math.log(w / W_MIN) / Math.log(W_MAX / W_MIN);
 const fromX = (x: number) => W_MIN * (W_MAX / W_MIN) ** Math.min(1, Math.max(0, x));
 
 /** σw across (log), σb up: one dot, dragged; the change is sent when the drag ends. */
-function ScalePad({ weight, bias, disabled, onCommit }: { weight: number; bias: number; disabled: boolean; onCommit: (w: number, b: number) => void }) {
+function ScalePad({ weight, bias, disabled, onCommit, onDrag }: { weight: number; bias: number; disabled: boolean; onCommit: (w: number, b: number) => void; onDrag: (at: [number, number] | null) => void }) {
   const box = useRef<HTMLDivElement>(null);
-  const [drag, setDrag] = useState<[number, number] | null>(null);
+  const [drag, setDragState] = useState<[number, number] | null>(null);
+  const setDrag = (at: [number, number] | null) => {
+    setDragState(at);
+    onDrag(at);
+  };
   const [w, b] = drag ?? [weight, bias];
   const at = (e: { clientX: number; clientY: number }): [number, number] => {
     const r = box.current!.getBoundingClientRect();
@@ -52,7 +117,7 @@ function ScalePad({ weight, bias, disabled, onCommit }: { weight: number; bias: 
     return [fine(fromX((e.clientX - r.left) / r.width), 2), fine(B_MAX * Math.min(1, Math.max(0, 1 - (e.clientY - r.top) / r.height)), 2)];
   };
   return (
-    <div className="scale-pad" data-disabled={disabled || undefined} {...helpAttrs("Weight and bias scales", disabled ? "Classic has its own spreads. Pick another way above to set these." : "Across: σw, each weight's spread. Up: σb, the biases' spread.", disabled ? undefined : "Drag · right-click resets both · ⟲ starts the network again")}>
+    <div className="scale-pad" data-disabled={disabled || undefined} {...helpAttrs("Weight and bias scales", disabled ? "This draw has its own fixed spreads. Pick Normal, Orthogonal, Student‑t or Sparse to set these." : "Across: σw, each weight's spread. Up: σb, the biases' spread.", disabled ? undefined : "Drag · right-click resets both · ⟲ starts the network again")}>
       <span className="scale-pad-y">Bias scale σb</span>
       <div className="scale-pad-plot">
         <span className="scale-pad-tick scale-pad-tick-top">{B_MAX}</span>
@@ -76,7 +141,6 @@ function ScalePad({ weight, bias, disabled, onCommit }: { weight: number; bias: 
             if (!disabled) onCommit(DEFAULT_NET.init_weight, DEFAULT_NET.init_bias);
           }}
         >
-          <div className="scale-pad-cross" style={{ left: `${toX(w) * 100}%`, top: `${(1 - b / B_MAX) * 100}%` }} />
           <div className="scale-pad-dot" style={{ left: `${toX(w) * 100}%`, top: `${(1 - b / B_MAX) * 100}%` }} />
           <span className="scale-pad-value">
             σw {w.toFixed(2)} · σb {b.toFixed(2)}
@@ -98,12 +162,47 @@ export function StartingWeights({ layer, restart, reseed }: { layer: CPPNLayer; 
   const setOpen = useApp((s) => s.setWeightsOpen);
   const tanh = net.activation === "tanh";
   const scheme = net.init ?? "classic";
+  const [drag, setDrag] = useState<[number, number] | null>(null);
+  const [w, b] = drag ?? [net.init_weight ?? DEFAULT_NET.init_weight, net.init_bias ?? DEFAULT_NET.init_bias];
+  const picture = useInitPictures(layer, { init_weight: w, init_bias: b, init_nu: net.init_nu ?? DEFAULT_NET.init_nu, init_k: net.init_k ?? DEFAULT_NET.init_k });
   return (
     <div className="starting-weights">
       {tanh ? (
         <>
-          <Setting spec={NETWORK.init} value={scheme} columns={5} options={NETWORK.init.options.map((o) => ({ ...o, icon: <InitGlyph scheme={o.value} /> }))} onChange={(init) => restart({ init })} />
-          <ScalePad weight={net.init_weight ?? DEFAULT_NET.init_weight} bias={net.init_bias ?? DEFAULT_NET.init_bias} disabled={scheme === "classic"} onCommit={(init_weight, init_bias) => restart({ init_weight, init_bias })} />
+          <Block label={NETWORK.init.label} help={NETWORK.init.help}>
+          <div
+            className="init-tiles"
+            role="radiogroup"
+            aria-label={NETWORK.init.label}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              if (scheme !== "classic") restart({ init: "classic" });
+            }}
+          >
+            {NETWORK.init.options.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={scheme === o.value}
+                className="init-tile"
+                data-on={scheme === o.value || undefined}
+                onClick={() => scheme !== o.value && restart({ init: o.value })}
+                {...helpAttrs(o.label, o.help, "Click to draw this way · right-click goes back to Classic")}
+              >
+                <canvas ref={picture(o.value)} />
+                <InitGlyph scheme={o.value} />
+                <span>{o.label}</span>
+              </button>
+            ))}
+          </div>
+          </Block>
+          <div className="init-pad-row">
+            <ScalePad weight={net.init_weight ?? DEFAULT_NET.init_weight} bias={net.init_bias ?? DEFAULT_NET.init_bias} disabled={FIXED.includes(scheme)} onDrag={setDrag} onCommit={(init_weight, init_bias) => restart({ init_weight, init_bias })} />
+            <div className="init-preview" {...helpAttrs("Preview", "This layer drawn the chosen way at these scales, before any training. It follows the pad as you drag.")}>
+              <canvas ref={picture(scheme)} />
+            </div>
+          </div>
           {scheme === "student_t" && <Setting spec={NETWORK.init_nu} value={net.init_nu ?? DEFAULT_NET.init_nu} onChange={(init_nu) => restart({ init_nu })} />}
           {scheme === "sparse" && <Setting spec={NETWORK.init_k} value={net.init_k ?? DEFAULT_NET.init_k} onChange={(init_k) => restart({ init_k: Math.max(1, Math.round(init_k)) })} />}
         </>

@@ -38,6 +38,8 @@ export const NETWORK = {
       { value: "orthogonal", label: "Orthogonal", help: "Each layer a rotation, times σw: keeps detail alive through deep networks." },
       { value: "student_t", label: "Student‑t", help: "Heavy tails: most weights small, a few large. Fewer degrees of freedom, wilder." },
       { value: "sparse", label: "Sparse", help: "Each neuron reads only a few inputs: blockier, more separate shapes." },
+      { value: "xavier", label: "Xavier", help: "Glorot's draw for tanh, zero biases: steady signals for training. The pad does not apply." },
+      { value: "kaiming", label: "Kaiming", help: "He's draw (fan-in) for tanh, zero biases: a standard training start. The pad does not apply." },
     ],
   }),
   init_weight: amount({ label: "Weight scale σw", help: "Each weight's spread, times 1/√(its neuron's inputs). Higher: busier, sharper.", min: 0.25, max: 16, log: true, rebuilds: true, default: DEFAULT_NET.init_weight }),

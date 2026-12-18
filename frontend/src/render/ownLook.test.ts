@@ -44,7 +44,7 @@ describe("every small picture of a layer", () => {
 
   it("goes through the layer's effects", () => {
     const drawers = Object.entries(sources).filter(([, text]) => /onFrame\("(thumb|variation)"/.test(text));
-    expect(drawers.map(([path]) => path.split("/").pop()).sort()).toEqual(["EffectsTab.tsx", "LayersPanel.tsx", "PresetGrid.tsx", "Variations.tsx"]);
+    expect(drawers.map(([path]) => path.split("/").pop()).sort()).toEqual(["EffectsTab.tsx", "LayersPanel.tsx", "PresetGrid.tsx", "StartingWeights.tsx", "Variations.tsx"]);
     for (const [path, text] of drawers) {
       expect(/drawOwnLook\(/.test(text), `${path} draws a layer without its effects`).toBe(true);
     }
