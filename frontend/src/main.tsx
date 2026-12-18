@@ -4,6 +4,7 @@ import "./styles/app.css";
 import "./styles/kit.css";
 import "./styles/effects.css";
 import "./styles/weights.css";
+import "./styles/palette.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./components/App";
 import { Gallery } from "./kit/Gallery";

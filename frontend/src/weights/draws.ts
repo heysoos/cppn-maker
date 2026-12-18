@@ -4,10 +4,10 @@
 // The values are not the engine's own; their spread is.
 import type { InitScheme, NetworkSpec } from "../protocol";
 
-type Net = Pick<NetworkSpec, "widths" | "inputs" | "image_inputs" | "z_dim" | "fourier" | "fourier_dim" | "output" | "seed">;
+type Net = Pick<NetworkSpec, "widths" | "inputs" | "image_inputs" | "z_dim" | "fourier" | "fourier_dim" | "output" | "alpha" | "seed">;
 export type Draw = { init?: InitScheme; init_weight?: number; init_bias?: number; init_nu?: number; init_k?: number };
 
-const OUTPUTS = { rgb: 3, hsv: 3, mono: 1, rgba: 4 } as const;
+const OUTPUTS = { rgb: 3, hsv: 3, oklab: 3, mono: 1 } as const;
 const CHANNELS: Record<string, number> = { grey: 1, rgb: 3, rgba: 4 };
 const TANH_GAIN = 5 / 3;
 const READOUT_GAIN = 2;
@@ -20,7 +20,7 @@ export function chainShapes(net: Net): { rows: number; cols: number }[] {
   return [
     { rows: widths[0], cols: inputs + net.z_dim },
     ...widths.slice(1).map((rows, i) => ({ rows, cols: widths[i] })),
-    { rows: OUTPUTS[net.output], cols: widths[widths.length - 1] },
+    { rows: OUTPUTS[net.output] + (net.alpha ? 1 : 0), cols: widths[widths.length - 1] },
   ];
 }
 
@@ -128,7 +128,7 @@ export function rulerMax(net: Net): number {
 }
 
 const glyphs = new Map<InitScheme, Float32Array>();
-const GLYPH_NET: Net = { widths: [12, 32, 12], inputs: ["x", "y", "r"], image_inputs: [], z_dim: 0, fourier: false, fourier_dim: 0, output: "rgb", seed: 0 };
+const GLYPH_NET: Net = { widths: [12, 32, 12], inputs: ["x", "y", "r"], image_inputs: [], z_dim: 0, fourier: false, fourier_dim: 0, output: "rgb", alpha: false, seed: 0 };
 
 /** The shape of a draw for its tile: many draws, each weight times √(its inputs), so Normal at σw 1 is a
  *  unit normal. Draws the pad scales are brought to unit spread; fixed ones keep theirs. Classic shows

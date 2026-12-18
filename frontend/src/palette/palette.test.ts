@@ -14,7 +14,10 @@ describe("colour", () => {
   });
   it("a colour outside sRGB keeps its hue and lightness", () => {
     const c = lchToRgb(0.7, 0.4, 150); // far too vivid a green
-    c.forEach((v) => expect(v).toBeGreaterThanOrEqual(0) && expect(v).toBeLessThanOrEqual(1));
+    for (const v of c) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+    }
     const [L, , h] = rgbToLch(c);
     expect(L).toBeCloseTo(0.7, 2);
     expect(h).toBeCloseTo(150, 0);

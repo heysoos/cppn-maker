@@ -72,7 +72,7 @@ export const NETWORK = {
       { value: "rgb", label: "RGB", help: "Three outputs: red, green and blue." },
       { value: "hsv", label: "HSV", help: "Hue, saturation and value: colours wrap around the wheel." },
       { value: "oklab", label: "OKLab", help: "Lightness, and two colour axes: even-looking colours that stay vivid without clipping." },
-      { value: "mono", label: "Gradient", help: "One output through a colour gradient you choose." },
+      { value: "mono", label: "Palette", help: "One output read through a palette you choose: presets, harmonies, cosine waves or colours from a picture." },
     ],
   }),
   alpha: flag({

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chainShapes, histRange, niceStep, rulerMax, sampleWeights, spread } from "./draws";
 
-const net = { widths: [16, 16], inputs: ["x", "y", "r"], image_inputs: [], z_dim: 2, fourier: false, fourier_dim: 8, output: "rgb" as const, seed: 3 };
+const net = { widths: [16, 16], inputs: ["x", "y", "r"], image_inputs: [], z_dim: 2, fourier: false, fourier_dim: 8, output: "rgb" as const, alpha: false, seed: 3 };
 
 describe("weight draws", () => {
   it("lays out the chain as the engine does: inputs and latent, the hidden layers, the readout", () => {
@@ -11,6 +11,8 @@ describe("weight draws", () => {
       { rows: 3, cols: 16 },
     ]);
     expect(chainShapes({ ...net, fourier: true })[0]).toEqual({ rows: 16, cols: 18 });
+    expect(chainShapes({ ...net, output: "oklab", alpha: true }).at(-1)).toEqual({ rows: 4, cols: 16 });
+    expect(chainShapes({ ...net, output: "mono", alpha: true }).at(-1)).toEqual({ rows: 2, cols: 16 });
   });
 
   it("draws as many weights as the network has, the same for the same seed", () => {

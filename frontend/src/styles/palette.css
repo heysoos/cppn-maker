@@ -1,0 +1,327 @@
+/* The Output section's palette bits and the palette window (out/ui-mockups/batch4, A1 and B3). */
+
+.chan-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 2px 0;
+  font-size: 11px;
+  color: var(--c-ink-faint);
+}
+.chan-line > :first-of-type {
+  margin-left: 4px;
+}
+.chan {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--c-accent-ink);
+}
+
+.pal-bar {
+  height: 18px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-1);
+  position: relative;
+}
+.pal-bar[data-open] {
+  cursor: pointer;
+}
+.pal-bar[data-open]:hover,
+.pal-bar[data-open]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--c-accent);
+}
+.pal-marks {
+  position: relative;
+  height: 12px;
+  margin: 0 1px;
+}
+.pal-marks b {
+  position: absolute;
+  top: 1px;
+  width: 9px;
+  height: 9px;
+  margin-left: -5px;
+  border: 1.5px solid var(--c-ink);
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+.pal-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.pal-note {
+  margin-left: 4px;
+  color: var(--c-ink-faint);
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+/* ---- the window ---- */
+.pw {
+  width: min(860px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  background: var(--c-bench-2);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+.pw-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--c-line);
+  font-weight: 600;
+}
+.pw-x {
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: none;
+  color: var(--c-ink-dim);
+  font-size: 16px;
+  border-radius: var(--r-1);
+}
+.pw-x:hover {
+  background: var(--c-raised-hover);
+  color: var(--c-ink);
+}
+.pw-body {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) 250px;
+  height: min(470px, calc(100vh - 140px));
+}
+.pw-tabs {
+  padding: 8px 6px;
+  border-right: 1px solid var(--c-line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pw-tabs button {
+  height: 26px;
+  padding: 0 8px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--r-1);
+  color: var(--c-ink-dim);
+  font: 12px var(--font-ui);
+}
+.pw-tabs button:hover {
+  background: var(--c-raised-hover);
+  color: var(--c-ink);
+}
+.pw-tabs button[aria-selected="true"] {
+  background: var(--c-raised-hover);
+  color: var(--c-ink);
+  box-shadow: inset 2px 0 0 var(--c-accent);
+}
+.pw-main {
+  padding: 10px 12px;
+  min-width: 0;
+  overflow-y: auto;
+}
+.pw-main .kit-label {
+  margin-top: 8px;
+}
+.pw-main .kit-label:first-child {
+  margin-top: 0;
+}
+.pw-main .meter-row,
+.pw-prev .meter-row {
+  width: auto;
+}
+.pw-prev {
+  padding: 12px;
+  border-left: 1px solid var(--c-line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  overflow-y: auto;
+}
+.pw-pic .fx-pic {
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+}
+.pw-stops .row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-top: 2px;
+}
+.pw-stops .number {
+  width: 64px;
+  flex: none;
+}
+.pw-stops > .button {
+  margin-top: 3px;
+}
+.pw-foot {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 8px 12px;
+  border-top: 1px solid var(--c-line);
+}
+.pw-keys {
+  margin-right: auto;
+  font-size: 11px;
+  color: var(--c-ink-faint);
+}
+.pw-keys b {
+  color: var(--c-ink-dim);
+  font-weight: 600;
+}
+
+.pal-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.pal-presets button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 3px 4px;
+  background: var(--c-field);
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+  text-align: left;
+}
+.pal-presets button:hover {
+  color: var(--c-ink);
+}
+.pal-presets button[aria-selected="true"] {
+  border-color: var(--c-accent);
+  background: var(--c-accent-soft);
+  color: var(--c-ink);
+}
+.pal-presets i {
+  display: block;
+  height: 14px;
+  border-radius: 2px;
+}
+.pal-presets span {
+  display: flex;
+  justify-content: space-between;
+}
+.pal-presets em {
+  font-style: normal;
+  color: var(--c-ink-faint);
+}
+
+.pal-harm {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.pal-harm button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--row);
+  padding: 0 5px;
+  background: var(--c-field);
+  border: 1px solid transparent;
+  border-radius: var(--r-1);
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+.pal-harm button svg {
+  flex: none;
+}
+.pal-harm button:hover {
+  color: var(--c-ink);
+}
+.pal-harm button[aria-selected="true"] {
+  border-color: var(--c-accent);
+  background: var(--c-accent-soft);
+  color: var(--c-ink);
+}
+.pal-wheel-wrap {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 8px;
+}
+.pal-wheel {
+  width: 150px;
+  height: 150px;
+  flex: none;
+  cursor: grab;
+  touch-action: none;
+}
+.pal-wheel-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pal-wheel-side .kit-label {
+  margin-top: 4px;
+}
+.pal-wheel-side > .button {
+  margin-top: 4px;
+}
+
+.pal-curves {
+  width: 100%;
+  height: 110px;
+  display: block;
+  background: var(--c-well);
+  border-radius: var(--r-1);
+  margin: 4px 0 6px;
+}
+
+.pal-imgpick {
+  position: relative;
+  margin-top: 3px;
+}
+.pal-imgpick canvas {
+  width: 100%;
+  border-radius: 3px;
+  display: block;
+  cursor: crosshair;
+}
+.pal-imgpick b {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px;
+  border: 2px solid var(--c-ink);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--c-bench);
+}
+.pal-picked {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.pal-picked .swatch {
+  display: inline-block;
+}
+.pw-prev .pal-two {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}

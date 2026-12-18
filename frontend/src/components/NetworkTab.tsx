@@ -2,10 +2,14 @@
 // inputs, layers, output, latent and seed. Settings come from settings/network.ts and share
 // links with the diagram (see docs/ui-style.md).
 import { useState } from "react";
-import { ask } from "../actions";
+import { ask, useUi } from "../actions";
+import { Choice } from "../kit/Choice";
+import { paletteCss } from "../palette/palette";
+import { PaletteBar, PaletteWindow, WrapMix, paletteOf } from "../palette/PaletteWindow";
+import { outputChannels } from "../palette/window";
 import { chooseImage } from "../net/socket";
 import type { PresetRecipe } from "../presets";
-import type { Command, CPPNLayer, GradientStop, ImageInput, NetworkSpec } from "../protocol";
+import type { Command, CPPNLayer, ImageInput, NetworkSpec } from "../protocol";
 import { randomLatent, randomWidths } from "../randomize";
 import { newGestureId, useApp } from "../state/store";
 import { Bars } from "../kit/Bars";
@@ -13,7 +17,7 @@ import { helpAttrs } from "../kit/help";
 import { Setting } from "../kit/Setting";
 import { NETWORK } from "../settings/network";
 import { Button, IconButton, LockButton, NumberField, Section } from "./controls";
-import { DiceIcon, SnapBackIcon, TrashIcon, ZeroIcon } from "./icons";
+import { DiceIcon, SnapBackIcon, ZeroIcon } from "./icons";
 import { Constellation } from "../kit/Constellation";
 import { useTrainedLatent } from "../latent/trained";
 import { InputsEditor, rollInputs } from "./InputsEditor";
@@ -38,6 +42,7 @@ const ACTIVATION_ICON: Record<string, string> = { tanh: "tanh", sine: "sin", mfn
 export function NetworkTab({ layer }: { layer: CPPNLayer }) {
   const sendCmd = useApp((s) => s.sendCmd);
   const [showVariations, setShowVariations] = useState(false);
+  const paletteOpen = useUi((s) => s.dialog === "palette");
   const net = layer.net;
   const id = layer.id;
   const set = (props: NetProps, gesture?: string) => sendCmd({ op: "set_net", id, props }, gesture);
@@ -63,8 +68,6 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
     z[index] = value;
     sendCmd({ op: "set_z", id, z }, gesture);
   };
-  const setStop = (index: number, patch: Partial<{ pos: number; colour: string }>, gesture?: string) =>
-    set({ gradient: net.gradient.map((s, i) => (i === index ? ([patch.pos ?? s[0], patch.colour ?? s[1]] as GradientStop) : s)) }, gesture);
   const addImageInput = async () => {
     const asset = await chooseImage();
     if (asset && (await mayRestart())) set({ image_inputs: [...net.image_inputs, { asset: asset.id, gain: 1 }] });
@@ -117,7 +120,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
     rgb: RGB_PICTURE + ", var(--c-well)",
     oklab: "radial-gradient(closest-side, var(--c-ink-faint), transparent), var(--g-oklab-wheel)",
     hsv: "radial-gradient(closest-side, var(--c-ink-faint), transparent), var(--g-hue-wheel)",
-    mono: `linear-gradient(90deg, ${net.gradient.map(([p, c]) => `${c} ${p * 100}%`).join(", ")})`,
+    mono: paletteCss(paletteOf(net), 16),
   };
 
   return (
@@ -219,24 +222,36 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         <div data-link="out">
           <Setting spec={NETWORK.output} bare value={net.output} columns={4} options={NETWORK.output.options.map((o) => ({ ...o, picture: outputPictures[o.value], link: "out" }))} onChange={(output) => void restart({ output })} />
         </div>
-        <Setting spec={NETWORK.alpha} value={net.alpha} onChange={(alpha) => void restart({ alpha })} />
+        <div className="kit-block">
+          <div className="kit-label">Alpha</div>
+          <Choice
+            label="Alpha"
+            help={NETWORK.alpha.help}
+            restarts
+            value={net.alpha ? "on" : "off"}
+            options={[
+              { value: "off", label: "Opaque", picture: "var(--c-ink-faint)" },
+              { value: "on", label: "See-through", picture: "radial-gradient(circle, var(--c-ink-faint) 0 40%, transparent 42%), var(--checker)" },
+            ]}
+            onPick={(v) => void restart({ alpha: v === "on" })}
+            onReset={() => void restart({ alpha: false })}
+          />
+        </div>
+        <div className="chan-line" {...helpAttrs("Network outputs", "What the network's last layer puts out, one value per pixel each.")}>
+          Network outputs
+          {outputChannels(net.output, net.alpha).map((c) => (
+            <span key={c.letter} className="chan" style={{ background: c.fill }}>
+              {c.letter}
+            </span>
+          ))}
+        </div>
         {net.output === "mono" && (
-          <div className="gradient">
-            <div className="gradient-bar" style={{ backgroundImage: outputPictures.mono }} />
-            {net.gradient.map(([pos, colour], i) => (
-              <div className="row" key={i}>
-                <input type="color" className="swatch" value={colour} onChange={(e) => setStop(i, { colour: e.target.value }, `gradient-${id}-${i}`)} aria-label={`Colour of stop ${i + 1}`} />
-                <NumberField value={pos * 100} digits={0} suffix="%" onCommit={(p) => setStop(i, { pos: Math.min(1, Math.max(0, p / 100)) })} />
-                <IconButton title="Remove this colour" disabled={net.gradient.length <= 2} onClick={() => set({ gradient: net.gradient.filter((_, j) => j !== i) })}>
-                  <TrashIcon />
-                </IconButton>
-              </div>
-            ))}
-            <Button onClick={() => set({ gradient: [...net.gradient, [1, net.gradient[net.gradient.length - 1][1]]] })}>Add a colour</Button>
-            <Setting spec={NETWORK.gradient_loop} value={net.gradient_loop} onChange={(gradient_loop) => set({ gradient_loop })} />
-            <Setting spec={NETWORK.gradient_space} value={net.gradient_space} onChange={(gradient_space) => set({ gradient_space })} />
+          <div className="kit-block">
+            <PaletteBar pal={paletteOf(net)} onOpen={() => useUi.getState().open("palette")} />
+            <WrapMix pal={paletteOf(net)} onChange={(props) => set(props)} />
           </div>
         )}
+        {paletteOpen && net.output === "mono" && <PaletteWindow layer={layer} onClose={() => useUi.getState().open(null)} />}
       </Section>
 
       <Section

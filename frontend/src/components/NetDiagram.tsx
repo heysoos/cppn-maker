@@ -22,7 +22,7 @@ const OUT_CHANNELS = {
   oklab: [["L", "var(--c-ink-dim)"], ["a", "var(--c-series-4)"], ["b", "var(--c-series-2)"]],
   hsv: [["H", "var(--c-series-5)"], ["S", "var(--c-series-4)"], ["V", "var(--c-ink-dim)"]],
 } as const;
-const OUT_NAME = { rgb: "RGB", hsv: "HSV", oklab: "OKLab", mono: "Gradient" } as const;
+const OUT_NAME = { rgb: "RGB", hsv: "HSV", oklab: "OKLab", mono: "Palette" } as const;
 const ALPHA_CHANNEL = ["A", "url(#net-chk)"] as const;
 
 function band(a: { top: number; h: number }, b: { top: number; h: number }, ax: number, bx: number, key: string) {
