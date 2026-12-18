@@ -2,12 +2,13 @@
 // whole recipe (inputs, zoom, colour output, shape …) except what is locked, and the tiles are
 // drawn with the locked settings merged in, so they always show the picture a click would make.
 // The website's presets come first (they bring their weights and latent), then the plain shapes,
-// then the ones you saved.
+// then the ones you saved. A tile shows the preset's network alone, without the layer's effects:
+// at tile size an effect's detail (halftone dots, grain) falls below a pixel and only half of it shows.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onFrame, onMessage, send } from "../net/socket";
 import { lockedNames, presetRecipe, recipeMatches, type PresetRecipe } from "../presets";
 import type { CPPNLayer } from "../protocol";
-import { drawOwnLook, lookKey, rawPicture, type RawPicture } from "../render/ownLook";
+import { drawOwnLook, rawPicture, type Look, type RawPicture } from "../render/ownLook";
 import { useApp } from "../state/store";
 import { Button, pretty } from "./controls";
 import { LockIcon } from "./icons";
@@ -31,8 +32,6 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
   const raws = useRef(new Map<string, RawPicture>());
   const current = useRef(layer);
   current.current = layer;
-  const look = lookKey(layer);
-  const catalogue = useApp((s) => s.effectCatalogue);
   const [naming, setNaming] = useState<string | null>(null);
   const locked = lockedNames(layer.id, locks);
   const lockKey = locked.join("|");
@@ -53,7 +52,7 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
       const name = order[frame.header.index ?? -1];
       if (frame.header.req !== req || name === undefined) return;
       raws.current.set(name, rawPicture(frame));
-      drawOwnLook(canvases.current.get(name), raws.current.get(name), current.current); // a tile shows what the preset gives on this layer
+      drawOwnLook(canvases.current.get(name), raws.current.get(name), { ...current.current, effects_on: false } as Look); // the preset's network, without effects
     });
     const timer = setTimeout(() => send({ type: "variations", layer: layer.id, mode: "preset", size: SIZE, req, items: JSON.parse(payload) }), SETTLE_MS);
     return () => {
@@ -62,9 +61,6 @@ export function PresetGrid({ layer, onApply }: { layer: CPPNLayer; onApply: (rec
       offFrame();
     };
   }, [layer.id, own, payload]);
-
-  // the layer's effects changed: the tiles follow, as the canvas does
-  useEffect(() => raws.current.forEach((raw, name) => drawOwnLook(canvases.current.get(name), raw, layer)), [look, catalogue]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = () => {
     const name = (naming ?? "").trim();

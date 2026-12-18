@@ -50,4 +50,9 @@ describe("every small picture of a layer", () => {
     }
     for (const [path, text] of Object.entries(sources)) expect(/putImageData\(new ImageData\(new Uint8ClampedArray\(frame\.pixels\)/.test(text), `${path} draws the engine's pixels as they come`).toBe(false);
   });
+
+  it("except preset tiles, which show the preset's network alone: an effect's detail is lost at tile size", () => {
+    const grid = Object.entries(sources).find(([path]) => path.endsWith("PresetGrid.tsx"))![1];
+    expect(grid).toMatch(/drawOwnLook\([^;]*effects_on: false/);
+  });
 });
