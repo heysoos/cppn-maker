@@ -7,6 +7,7 @@ import { newGestureId, useApp } from "../state/store";
 import { caret, lengthOf, type Selection } from "./editing";
 import { isText, newTextId, TEXT_DEFAULTS } from "./model";
 import { noteTextChange, setPreviewEditing } from "./preview";
+import { bakeScale } from "./shape";
 
 /** The character settings carried from one text layer to the next. */
 export type CharSettings = Omit<TextProps, "text" | "box">;
@@ -99,3 +100,25 @@ export function typeText(text: string, sel: Selection): void {
   useTextEdit.getState().setSel(sel);
   if (text !== layer.text) setText(layer.id, { text });
 }
+
+/** Text layers scaled by their transform (the Scale tool, the transform box) get the scale moved
+ * into their type, so the Character bar shows the real size: the picture does not change. */
+export function bakeTextScales(ids: string[], gesture: string): void {
+  for (const id of ids) {
+    const app = useApp.getState();
+    const layer = app.doc?.layers.find((l) => l.id === id);
+    if (!isText(layer)) continue;
+    const out = bakeScale(layer);
+    if (!out) continue;
+    app.sendCmd({ op: "set_text", id, props: out.props }, gesture);
+    app.sendCmd({ op: "set_layer", id, props: { transform: { scale: out.transform.scale } } }, gesture);
+  }
+}
+
+// the transform box bakes when it is done with (Enter), as one step with what it did; after Esc
+// every layer is back where it started and nothing is baked
+useApp.subscribe((s, p) => {
+  if (!p.transforming || s.transforming || !p.transformEdit) return;
+  const changed = p.transformEdit.starts.filter((start) => s.doc?.layers.find((l) => l.id === start.id)?.transform.scale !== start.transform.scale);
+  bakeTextScales(changed.map((c) => c.id), p.transformEdit.gesture);
+});

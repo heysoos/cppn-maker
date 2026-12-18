@@ -20,6 +20,7 @@ import { brushTarget, strokeWhere } from "../layers/kinds";
 import { attachPreview, holdFrame } from "../text/preview";
 import { typeOwns } from "../text/keys";
 import { TextOverlay, textBox } from "../text/TextOverlay";
+import { bakeTextScales } from "../text/session";
 
 
 function cssColour(name: string): [number, number, number] {
@@ -725,6 +726,8 @@ export function CanvasView() {
         draft = null;
         invalidate();
       }
+      // the Scale tool on text: the scale goes into the type (the transform box bakes when it is done with)
+      if (drag.kind === "scale" && !drag.box) bakeTextScales((drag.starts ?? []).map((l) => l.id), drag.gesture);
       if (drag.kind === "pan" && drag.middle && !drag.moved) useApp.getState().requestFit(); // a middle click, not a drag
       drag = null;
       wrap.releasePointerCapture(event.pointerId);
