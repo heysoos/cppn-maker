@@ -38,8 +38,8 @@ an effect is written in the frontend unless it needs a control of its own. The b
 - `warp(xs, ys, p)`, for an effect that only moves the picture (each output pixel is the input
   read at another place): takes output positions (col, row, any shape, the same pixels `apply`
   sees) and returns where each reads from, `(xs', ys')`. `apply` is then
-  `sample_at(rgba, *warp(*pixel_centres(rgba), p))`, so the two cannot drift apart. Mirror and
-  Twirl have one; any future pure warp (Ripple, Polar, Repeat, Displace) should too. Training uses
+  `sample_at(rgba, *warp(*pixel_centres(rgba), p))`, so the two cannot drift apart. Mirror,
+  Twirl, Ripple, Polar and Repeat have one; any future pure warp should too. Training uses
   it to ask the network straight at the moved places (see Training through).
 
 `Param` is `name`, `kind` (`amount`, `choice`, `flag`, `colour`, `point` or `curves`), `label`, `help`,
@@ -105,6 +105,10 @@ What we saw training each effect for 300 steps on the CPU (96 by 96, a small net
 - Blur, Choke, Sharpen, Twirl, Mirror: trained steadily, no jumps; the loss fell to a fifth to a seventh of where it began.
 - Threshold: trained, with one brief rise in the loss. The stand-in step is at least 0.05 wide; a harder step has no gradient to follow, so keep Softness above zero for training.
 - Colour to alpha: trained, but slowly, and it only moves the transparency of the layer, so aim at an image with a clear outline.
+- Painterly, Ripple, Polar: trained steadily, no jumps; the loss fell to a fourteenth to a thirtieth of where it began (Painterly through its soft blend, radius 0.03).
+- Drop shadow, Glow (on an RGBA layer): trained steadily; the loss fell to about a sixth.
+- Outline (RGBA layer, width 0.02): trained steadily but slowly (to three quarters), as the line is a flat colour the net only moves by moving the edge.
+- Repeat: trains steadily, but a goal that is not itself tiled can only be matched tile by tile (the loss halved).
 - Edges: the losses judge straight (not premultiplied) colour, and the lines are one flat colour, so with "Lines" alone the net gets no signal and the loss does not move. "Lines over layer" trains normally; for lines alone, use an RGBA layer and a goal on its opacity. Very thin lines (the default width at a low training resolution) are less than a pixel wide and give little signal either.
 
 ## Examples

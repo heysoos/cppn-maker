@@ -53,6 +53,11 @@ CASES = {
     "mirror 6": ("mirror", {"centre": [0.05, 0.02], "angle": 0.2, "segments": 6}),
     "mirror 4": ("mirror", {"centre": [0.11, 0.05], "angle": 0.3, "segments": 4}),
     "twirl": ("twirl", {"centre": [0.1, -0.05], "angle": 2.0, "radius": 0.6}),
+    "ripple waves": ("ripple", {"centre": [0.1, -0.05], "amount": 0.03, "wavelength": 0.3, "angle": 0.5}),
+    "ripple rings": ("ripple", {"centre": [0.1, -0.05], "amount": 0.03, "wavelength": 0.3, "shape": "Rings"}),
+    "polar": ("polar", {"centre": [0.07, -0.03], "radius": 0.8, "angle": 0.3}),
+    "repeat": ("repeat", {"centre": [0.06, 0.03], "size": 0.5, "angle": 0.2}),
+    "repeat mirrored": ("repeat", {"centre": [0.06, 0.03], "size": 0.4, "mirror": True}),
 }
 
 
@@ -173,3 +178,11 @@ def test_a_kaleidoscope_asks_the_network_once_per_spot_it_reads(tmp_path, monkey
 def test_a_warp_that_reads_most_spots_asks_at_every_point(tmp_path, monkeypatch):
     s, layer = _session(tmp_path, [("twirl", {"angle": 2.0, "radius": 0.6})])
     assert _evaluations(s, layer, monkeypatch) == 96 * 96
+
+
+def test_repeat_two_by_two_asks_the_network_about_a_quarter_of_the_grid(tmp_path, monkeypatch):
+    s, layer = _session(tmp_path, [("repeat", {"size": 0.75})])
+    assert s.doc.layers[0].transform.scale == pytest.approx(2 / 3)  # so a tile is half the canvas: 2 x 2
+    n = _evaluations(s, layer, monkeypatch)
+    cells = 96 * 96
+    assert cells / 4 <= n < 0.3 * cells, n  # one tile of four, and a border for the bilinear reads
