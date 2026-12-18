@@ -274,3 +274,35 @@ def test_each_model_with_alpha_trains_a_few_steps_toward_a_target_with_transpare
     losses = [h[1] for h in s.trainer.history]
     s.train_stop()
     assert all(np.isfinite(losses)) and len(losses) >= 3
+
+
+def test_gradient_positions_must_be_numbers_from_0_to_1(tmp_path, device):
+    s = Session(device, tmp_path / "w", tmp_path / "h", seed=1)
+    lid = s.doc.layers[0].id
+    for grad in ([[1.5, "#000000"], [1, "#ffffff"]], [[-1, "#000000"], [1, "#ffffff"]],
+                 [["0", "#000000"], [1, "#ffffff"]], [[True, "#000000"], [1, "#ffffff"]]):
+        with pytest.raises((CommandError, DocumentError)):
+            s.apply({"op": "set_net", "id": lid, "props": {"gradient": grad}})
+
+
+def test_gradient_stops_are_sorted_and_short_hex_is_accepted(tmp_path, device):
+    s = Session(device, tmp_path / "w", tmp_path / "h", seed=1)
+    lid = s.doc.layers[0].id
+    s.apply({"op": "set_net", "id": lid, "props": {"gradient": [[1, "#FFF"], [0, "#000"], [0.5, "#A0B0C0"]]}})
+    assert s.doc.layers[0].net.gradient == [(0.0, "#000000"), (0.5, "#a0b0c0"), (1.0, "#ffffff")]
+
+
+def test_palette_and_gradient_are_names_for_the_mono_output(tmp_path, device):
+    s = Session(device, tmp_path / "w", tmp_path / "h", seed=1)
+    lid = s.doc.layers[0].id
+    for name in ("palette", "gradient"):
+        s.apply({"op": "set_net", "id": lid, "props": {"output": "rgb"}})
+        s.apply({"op": "set_net", "id": lid, "props": {"output": name}})
+        assert s.doc.layers[0].net.output == "mono"
+
+
+def test_a_bad_gradient_colour_error_names_the_accepted_forms(tmp_path, device):
+    s = Session(device, tmp_path / "w", tmp_path / "h", seed=1)
+    lid = s.doc.layers[0].id
+    with pytest.raises((CommandError, DocumentError), match="#rgb"):
+        s.apply({"op": "set_net", "id": lid, "props": {"gradient": [[0, "black"], [1, "#fff"]]}})
