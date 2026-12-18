@@ -1,5 +1,6 @@
 // Line icons drawn in the current text colour.
 import type { ReactNode } from "react";
+import { Icon as PathIcon } from "../effects/icons";
 
 function Icon({ children, size = 16 }: { children: ReactNode; size?: number }) {
   return (
@@ -29,18 +30,9 @@ export const HandIcon = () => (
     <path d="M5.5 8V3.2a1 1 0 0 1 2 0V7m0-4.5a1 1 0 0 1 2 0V7m0-3.3a1 1 0 0 1 2 0V8m0-2.3a1 1 0 0 1 2 0V10a4.5 4.5 0 0 1-4.5 4.5c-2 0-3-.8-4-2.3L3 9.5a1 1 0 0 1 1.7-1L5.5 9.6" />
   </Icon>
 );
-export const EyeIcon = ({ off }: { off?: boolean }) => (
-  <Icon>
-    <path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.100 12.500 8 12.500 1.500 8 1.500 8Z" />
-    <circle cx="8" cy="8" r="1.9" />
-    {off && <path d="M2.500 13.500 13.500 2.500" />}
-  </Icon>
-);
-export const PlusIcon = () => (
-  <Icon>
-    <path d="M8 3v10M3 8h10" />
-  </Icon>
-);
+// Eye, Plus, Copy and Trash are drawn from the Effects icons, so every caller shows the same picture.
+export const EyeIcon = ({ off }: { off?: boolean }) => <PathIcon name={off ? "eyeoff" : "eye"} size={16} />;
+export const PlusIcon = () => <PathIcon name="plus" size={16} />;
 export const ImageIcon = () => (
   <Icon>
     <rect x="2" y="3" width="12" height="10" rx="1" />
@@ -53,17 +45,8 @@ export const StopIcon = () => (
     <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" />
   </Icon>
 );
-export const CopyIcon = () => (
-  <Icon>
-    <rect x="5.500" y="5.500" width="8" height="8" rx="1" />
-    <path d="M10.500 5.500v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
-  </Icon>
-);
-export const TrashIcon = () => (
-  <Icon>
-    <path d="M2.500 4.500h11M6 4.500V3h4v1.500M4 4.500l.6 8.500h6.800l.6-8.500M6.700 7v3.500M9.300 7v3.500" />
-  </Icon>
-);
+export const CopyIcon = () => <PathIcon name="dup" size={16} />;
+export const TrashIcon = () => <PathIcon name="del" size={16} />;
 export const UndoIcon = () => (
   <Icon>
     <path d="M5.500 3 2.500 6l3 3M2.500 6h7a4 4 0 0 1 0 8h-3" />

@@ -187,7 +187,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
           title="Network"
           actions={
             <div className="row">
-              <IconButton title="Randomise the shape" help="A new random shape. Locked layers stay." onClick={() => void restart({ widths: randomWidths(inputColumns(net), net.z_dim, lockedWidths()) })}>
+              <IconButton title="Randomise architecture" help="Randomises the architecture only: the number and widths of the hidden layers. Locked layers stay." onClick={() => void restart({ widths: randomWidths(inputColumns(net), net.z_dim, lockedWidths()) })}>
                 <DiceIcon />
               </IconButton>
               <LockButton lockKey={`${id}/shape`} what="The whole shape" />
@@ -201,11 +201,11 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
           </Pair>
           <div className="row seed-row" {...helpAttrs("Seed", "Picks the starting weights. Same seed, same picture.")}>
             <NumberField label="Seed" value={net.seed} digits={0} onCommit={(seed) => void reseed(Math.round(seed))} />
-            <IconButton title="New random seed" onClick={() => void reseed(newSeed())}>
+            <IconButton title="Randomise seed" help="Randomises the seed only: new starting weights, same architecture and inputs." onClick={() => void reseed(newSeed())}>
               <DiceIcon />
             </IconButton>
             <LockButton lockKey={`${id}/seed`} what="Seed" />
-            <Button onClick={() => void randomize()} help="New seed, shape, inputs, input scale and latent. Locked settings stay as they are.">
+            <Button onClick={() => void randomize()} help="Randomises everything: seed, architecture, inputs, zoom and latent. Locked settings stay as they are.">
               <DiceIcon /> Randomise
             </Button>
             <Button onClick={() => setShowVariations((v) => !v)} help="Browse alternatives side by side.">

@@ -12,6 +12,7 @@ import { paints, selectedLayer, useApp } from "../state/store";
 import { clickKeys, helpAttrs } from "../kit/help";
 import { useFold } from "../kit/fold";
 import { stampCoverage, TIP_LABELS, TIP_NAMES, TIP_PRESETS, type TipName } from "../render/tips";
+import { Icon } from "../effects/icons";
 import { Segmented, Slider } from "./controls";
 
 const TIP_HELP: Record<TipName, string> = {
@@ -192,9 +193,9 @@ export function BrushBar() {
   const on = target === "mask" ? "mask" : "layer";
   const pick = <PixelsOrMask brush={brush} setBrush={setBrush} />;
   if (target === "locked" && tool === "eraser") return <LockedBar layer={layer} pick={pick} />;
-  const size = <Slider label="Size" value={brush.size} min={SIZE_RANGE[0]} max={SIZE_RANGE[1]} log displayScale={heightPx / 2} digits={0} suffix=" px" resetTo={DEFAULT_BRUSH.size} help="The brush's width in canvas pixels; it keeps its share of the canvas if the canvas is resized." onChange={(v) => setBrush({ size: v })} />;
-  const hardness = <Slider label="Hardness" value={brush.hardness} min={0} max={1} displayScale={100} digits={0} suffix="%" resetTo={TIP_PRESETS[brush.tipName].tip.hardness} help="How much of the tip is solid before it fades to its edge." onChange={(v) => setBrush({ hardness: v })} />;
-  const opacity = <Slider label="Opacity" value={brush.opacity} min={0.01} max={1} displayScale={100} digits={0} suffix="%" resetTo={1} help="The most a stroke covers, however often it goes over a place." onChange={(v) => setBrush({ opacity: v })} />;
+  const size = <Slider icon={<Icon name="sizeup" size={12} />} label="Size" value={brush.size} min={SIZE_RANGE[0]} max={SIZE_RANGE[1]} log displayScale={heightPx / 2} digits={0} suffix=" px" resetTo={DEFAULT_BRUSH.size} help="The brush's width in canvas pixels; it keeps its share of the canvas if the canvas is resized." onChange={(v) => setBrush({ size: v })} />;
+  const hardness = <Slider icon={<Icon name="hardness" size={12} />} label="Hardness" value={brush.hardness} min={0} max={1} displayScale={100} digits={0} suffix="%" resetTo={TIP_PRESETS[brush.tipName].tip.hardness} help="How much of the tip is solid before it fades to its edge." onChange={(v) => setBrush({ hardness: v })} />;
+  const opacity = <Slider icon={<Icon name="opacity" size={12} />} label="Opacity" value={brush.opacity} min={0.01} max={1} displayScale={100} digits={0} suffix="%" resetTo={1} help="The most a stroke covers, however often it goes over a place." onChange={(v) => setBrush({ opacity: v })} />;
 
   if (on === "mask") {
     return (
@@ -209,8 +210,8 @@ export function BrushBar() {
           <Segmented
             value={brush.erase ? "erase" : "paint"}
             options={[
-              { value: "erase", label: "Hide" },
-              { value: "paint", label: "Reveal" },
+              { value: "erase", label: "Hide", icon: <Icon name="eyeoff" size={13} /> },
+              { value: "paint", label: "Reveal", icon: <Icon name="eye" size={13} /> },
             ]}
             onChange={(mode) => setBrush({ erase: mode === "erase" })}
             help="Hide paints the layer away; Reveal brings it back."
@@ -226,9 +227,9 @@ export function BrushBar() {
           <Segmented
             value={maskView === layer.id ? "mask" : overlay ? "overlay" : "result"}
             options={[
-              { value: "overlay", label: "Overlay" },
-              { value: "result", label: "Result" },
-              { value: "mask", label: "Mask" },
+              { value: "overlay", label: "Overlay", icon: <Icon name="viewoverlay" size={13} /> },
+              { value: "result", label: "Result", icon: <Icon name="viewresult" size={13} /> },
+              { value: "mask", label: "Mask only", icon: <Icon name="viewmask" size={13} /> },
             ]}
             onChange={(look) => {
               setMaskView(look === "mask" ? layer.id : null);
@@ -250,7 +251,7 @@ export function BrushBar() {
       {size}
       {hardness}
       {opacity}
-      <Slider label="Flow" value={brush.flow} min={0.01} max={1} displayScale={100} digits={0} suffix="%" resetTo={preset.flow} help="How much each dab adds: low flow builds up where the brush goes over again." onChange={(v) => setBrush({ flow: v })} />
+      <Slider icon={<Icon name="flow" size={12} />} label="Flow" value={brush.flow} min={0.01} max={1} displayScale={100} digits={0} suffix="%" resetTo={preset.flow} help="How much each dab adds: low flow builds up where the brush goes over again." onChange={(v) => setBrush({ flow: v })} />
       <button type="button" className="brush-more" aria-expanded={more} onClick={toggleMore} {...helpAttrs("Tip", "Spacing, angle, roundness and scatter of the tip.")}>
         Tip {more ? "▴" : "▾"}
       </button>

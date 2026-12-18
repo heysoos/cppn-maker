@@ -423,9 +423,9 @@ export function LayersPanel() {
             label="Show"
             value={targetView}
             options={[
-              { value: "picture", label: "Artwork" },
-              { value: "both", label: "Both" },
-              { value: "target", label: "Targets" },
+              { value: "picture", label: "Artwork", icon: <BrushIcon /> },
+              { value: "both", label: "Both", icon: <Icon name="both" size={16} /> },
+              { value: "target", label: "Targets", icon: <TargetIcon /> },
             ]}
             onChange={setTargetView}
           />

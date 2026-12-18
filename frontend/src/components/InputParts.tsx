@@ -63,7 +63,7 @@ export function LatentSettings({ layer, restart }: { layer: CPPNLayer; restart: 
               <SnapBackIcon />
             </IconButton>
           )}
-          <IconButton title="Randomise" help="A new random latent vector." onClick={() => sendCmd({ op: "set_z", id, z: randomLatent(layer.z.length) })}>
+          <IconButton title="Randomise latent" help="Randomises the latent vector only." onClick={() => sendCmd({ op: "set_z", id, z: randomLatent(layer.z.length) })}>
             <DiceIcon />
           </IconButton>
           <IconButton title="Zero" help="Set every latent value to zero." onClick={() => sendCmd({ op: "set_z", id, z: layer.z.map(() => 0) })}>

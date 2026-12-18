@@ -97,6 +97,14 @@ const PATHS = {
   res256: dotGrid(4),
   res384: dotGrid(5),
   res512: dotGrid(6),
+  // brush bar sliders and the mask views
+  sizeup: '<circle cx="4" cy="11.5" r="1.6" fill="currentColor"/><circle cx="10" cy="6" r="4.2"/>',
+  hardness: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="3.2" fill="currentColor" stroke="none"/>',
+  flow: '<path d="M8 2.2c2.6 3.4 4 5.4 4 7.3a4 4 0 0 1-8 0c0-1.900 1.400-3.900 4-7.300z"/><path d="M6.300 10a1.900 1.900 0 0 0 1.500 1.600" opacity=".7"/>',
+  viewoverlay: '<rect x="2" y="2" width="12" height="12" rx="1.500"/><path d="M2 8h12v4.500a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 12.500z" fill="currentColor" opacity=".45" stroke="none"/>',
+  viewresult: '<rect x="2" y="2" width="12" height="12" rx="1.500"/><circle cx="8" cy="8" r="3" fill="currentColor" opacity=".45"/>',
+  viewmask: '<rect x="2" y="2" width="12" height="12" rx="1.500"/><path d="M8 2h4.500A1.500 1.500 0 0 1 14 3.500v9a1.500 1.500 0 0 1-1.500 1.500H8z" fill="currentColor" stroke="none"/>',
+  both: '<rect x="2" y="2" width="8" height="8" rx="1.200"/><rect x="6" y="6" width="8" height="8" rx="1.200"/>',
   // a mask from nothing
   none: '<circle cx="8" cy="8" r="5.5"/><path d="M4.2 11.8l7.6-7.6"/>',
 } as const;
