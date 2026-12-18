@@ -42,13 +42,13 @@ def test_sharpen_amount_zero_is_identity():
 
 
 def test_edges_flat_gives_no_lines():
-    out = run("edges", {}, grey(0.5))
+    out = run("edges", {"keep": "lines"}, grey(0.5))
     assert out[..., 3].abs().max() < 1e-6
 
 
 def test_edges_step_lines_beside_it():
     x = step(0.0, 1.0, 100, 40)
-    out = run("edges", {"width": 0.02, "strength": 1.0}, x)
+    out = run("edges", {"width": 0.02, "strength": 1.0, "keep": "lines"}, x)
     assert out[50, 19, 3] > 0.5 and out[50, 20, 3] > 0.5
     assert out[50, 5, 3] < 1e-6
     assert (out[..., :3] <= out[..., 3:] + 1e-6).all()

@@ -13,11 +13,12 @@ SPEC = EffectSpec(
     help="Reduces each channel to a few levels, mixing neighbours in an ordered dot pattern to fake the shades between.",
     params=(
         Param("levels", "amount", "Levels", "How many levels each channel keeps. Two leaves only full or none.", 2.0, 2.0, 8.0, step=1.0),
-        Param("size", "amount", "Dot size", "How big each dot of the pattern is. A share of the canvas's short side.", 0.004, 0.001, 0.05, unit="size"),
+        Param("size", "amount", "Dot size", "How big each dot of the pattern is.", 0.004, 0.001, 0.05, unit="size", icon="grid"),
     ),
     training="skip",
     local=True,
     picture="split",
+    preview={"size": 0.015},
     training_note="Left out of training: the pattern's hard steps have no gradient, so training sees the picture before it.",
 )
 

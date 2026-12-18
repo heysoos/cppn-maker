@@ -13,13 +13,14 @@ SPEC = EffectSpec(
     group="Stylise",
     help="Redraws the picture as ink dots on paper, bigger where it is darker. The grid stays put when you pan or zoom.",
     params=(
-        Param("size", "amount", "Dot spacing", "The distance between dot centres. A share of the canvas's short side.", 0.02, 0.003, 0.2, unit="size"),
+        Param("size", "amount", "Dot spacing", "The distance between dot centres.", 0.02, 0.003, 0.2, unit="size", icon="grid"),
         Param("ink", "colour", "Ink", "The colour of the dots.", "#1a1a1f"),
         Param("paper", "colour", "Paper", "The colour between the dots.", "#f2ede0"),
     ),
     training="soft",
     local=False,
     picture="split",
+    preview={"size": 0.05},
     training_note="Trains through dots with a wide, smooth edge, so a slight change in darkness moves it.",
 )
 

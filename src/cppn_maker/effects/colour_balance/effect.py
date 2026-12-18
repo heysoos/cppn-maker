@@ -14,13 +14,14 @@ SPEC = EffectSpec(
     group="Colour",
     help="Tints the dark, middle and light parts separately: a colour away from grey pushes that part towards it.",
     params=(
-        Param("shadows", "colour", "Shadows", "The tint of the dark parts. Grey leaves them as they are.", "#6680b3"),
+        Param("shadows", "colour", "Shadows", "The tint of the dark parts. Grey leaves them as they are.", "#808080"),
         Param("midtones", "colour", "Midtones", "The tint of the middle tones. Grey leaves them as they are.", "#808080"),
-        Param("highlights", "colour", "Highlights", "The tint of the light parts. Grey leaves them as they are.", "#b39966"),
+        Param("highlights", "colour", "Highlights", "The tint of the light parts. Grey leaves them as they are.", "#808080"),
     ),
     training="exact",
     local=True,
     picture="split",
+    preview={"shadows": "#4d73cc", "highlights": "#cc9940"},
 )
 
 REACH = 0

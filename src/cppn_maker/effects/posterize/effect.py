@@ -17,6 +17,7 @@ SPEC = EffectSpec(
     training="soft",
     local=True,
     picture="curve",
+    preview={"levels": 3.0},
     training_note="Trains through a sum of smoothsteps, one per band edge, in place of the hard staircase.",
 )
 

@@ -18,7 +18,7 @@ SPEC = EffectSpec(
             "radius",
             "amount",
             "Radius",
-            "How wide the detail is that gets boosted, as a share of the canvas's short side.",
+            "How wide the detail is that gets boosted.",
             0.004,
             0.0,
             0.05,
@@ -28,6 +28,7 @@ SPEC = EffectSpec(
     training="exact",
     local=False,
     picture="split",
+    preview={"amount": 3.0, "radius": 0.02},
 )
 
 REACH = {"param": "radius", "factor": 3}

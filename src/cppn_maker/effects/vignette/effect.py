@@ -18,7 +18,7 @@ SPEC = EffectSpec(
             "radius",
             "amount",
             "Radius",
-            "How far from the centre the picture is fully darkened. A share of the canvas's short side.",
+            "How far from the centre the picture is fully darkened.",
             0.6,
             0.05,
             2.0,

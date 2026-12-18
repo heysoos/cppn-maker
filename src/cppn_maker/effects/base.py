@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import torch
@@ -49,8 +49,11 @@ class Param:
     min: float | None = None
     max: float | None = None
     choices: tuple[str, ...] = ()
-    unit: Literal["size", "angle", "point", None] = None
+    # size: a share of the canvas's short side; angle: a direction (turns with the layer); turn: an
+    # amount of turning (radians, not a direction); point: a layer-space point. Angles and turns show in degrees.
+    unit: Literal["size", "angle", "turn", "point", None] = None
     step: float | None = None  # amounts snap to multiples of this from min (1 for a whole number)
+    icon: str | None = None  # the UI icon on the setting's row, when its kind and name do not pick a fitting one
 
 
 @dataclass(frozen=True)
@@ -64,6 +67,9 @@ class EffectSpec:
     local: bool
     picture: Literal["split", "curve", "handle"]
     training_note: str = ""  # required for "soft" (the surrogate) and "skip" (why left out)
+    # settings for the picker's picture of the effect, strong enough to show what it does at a
+    # thumbnail's size (the effect is still added at its defaults)
+    preview: dict = field(default_factory=dict, hash=False)
 
 
 def short_side(canvas: Canvas) -> float:

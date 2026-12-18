@@ -12,11 +12,12 @@ SPEC = EffectSpec(
     group="Stylise",
     help="Turns the picture into big square pixels, each one colour. The grid stays put when you pan or zoom.",
     params=(
-        Param("size", "amount", "Pixel size", "How big each square is. A share of the canvas's short side.", 0.03, 0.002, 0.3, unit="size"),
+        Param("size", "amount", "Pixel size", "How big each square is.", 0.03, 0.002, 0.3, unit="size", icon="grid"),
     ),
     training="exact",
     local=False,
     picture="split",
+    preview={"size": 0.06},
 )
 
 REACH = {"param": "size", "factor": 1}

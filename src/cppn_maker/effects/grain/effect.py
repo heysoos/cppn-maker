@@ -13,12 +13,13 @@ SPEC = EffectSpec(
     help="Adds fine film grain. It is the same every time and stays put when you pan or zoom.",
     params=(
         Param("amount", "amount", "Amount", "How strong the grain is. Zero changes nothing.", 0.25, 0.0, 1.0),
-        Param("size", "amount", "Size", "How big each grain is. A share of the canvas's short side.", 0.002, 0.0005, 0.02, unit="size"),
+        Param("size", "amount", "Size", "How big each grain is.", 0.002, 0.0005, 0.02, unit="size"),
         Param("coloured", "flag", "Coloured", "Gives each colour channel its own grain, instead of one grey grain for all.", False),
     ),
     training="exact",
     local=True,
     picture="split",
+    preview={"amount": 0.6, "size": 0.008},
 )
 
 REACH = 0

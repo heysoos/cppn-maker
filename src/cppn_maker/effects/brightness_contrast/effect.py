@@ -12,12 +12,13 @@ SPEC = EffectSpec(
     group="Colour",
     help="Makes the colours lighter or darker, and pushes them apart from grey or draws them together.",
     params=(
-        Param("brightness", "amount", "Brightness", "Lighter to the right, darker to the left.", 0.15, -1.0, 1.0),
-        Param("contrast", "amount", "Contrast", "More contrast to the right, flatter to the left.", 0.35, -1.0, 1.0),
+        Param("brightness", "amount", "Brightness", "Lighter to the right, darker to the left.", 0.0, -1.0, 1.0, icon="brightness"),
+        Param("contrast", "amount", "Contrast", "More contrast to the right, flatter to the left.", 0.0, -1.0, 1.0, icon="contrast"),
     ),
     training="exact",
     local=True,
     picture="split",
+    preview={"brightness": 0.25, "contrast": 0.5},
 )
 
 REACH = 0

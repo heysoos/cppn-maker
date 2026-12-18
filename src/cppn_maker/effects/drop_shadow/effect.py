@@ -20,18 +20,19 @@ SPEC = EffectSpec(
             "distance",
             "amount",
             "Distance",
-            "How far the shadow is moved from the shape, as a share of the canvas's short side.",
+            "How far the shadow is moved from the shape.",
             0.02,
             0.0,
             0.2,
             unit="size",
+            icon="shift",
         ),
         Param("angle", "amount", "Angle", "Which way the shadow falls. At 0 it falls to the right.", 0.7854, 0.0, 6.2832, unit="angle"),
         Param(
             "blur",
             "amount",
             "Blur",
-            "How soft the shadow is, as a share of the canvas's short side. 0 keeps its edge sharp.",
+            "How soft the shadow is. 0 keeps its edge sharp.",
             0.01,
             0.0,
             0.1,
@@ -41,6 +42,7 @@ SPEC = EffectSpec(
     training="exact",
     local=False,
     picture="split",
+    preview={"opacity": 0.9, "distance": 0.06, "blur": 0.02},
 )
 
 REACH = {"param": "blur", "factor": 3, "plus": "distance"}

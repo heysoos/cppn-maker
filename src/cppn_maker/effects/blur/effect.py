@@ -19,7 +19,7 @@ SPEC = EffectSpec(
             "radius",
             "amount",
             "Radius",
-            "How far the blur spreads, as a share of the canvas's short side.",
+            "How far the blur spreads.",
             0.01,
             0.0,
             0.1,
@@ -29,6 +29,7 @@ SPEC = EffectSpec(
     training="exact",
     local=False,
     picture="split",
+    preview={"radius": 0.04},
 )
 
 REACH = {"param": "radius", "factor": 3}
