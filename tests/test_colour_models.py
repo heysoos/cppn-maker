@@ -332,3 +332,14 @@ def test_palette_edits_are_labelled_palette_and_one_visit_is_one_step(tmp_path, 
     assert s.state()["undo"]["undoLabel"] == "Palette"
     s.apply({"op": "set_net", "id": lid, "props": {"gradient_loop": False, "widths": [8, 3]}})
     assert s.state()["undo"]["undoLabel"] == "Edit network"
+
+
+def test_a_palette_put_back_as_it_was_leaves_no_undo_step(tmp_path, device):
+    # The palette window's Cancel sends the original palette: nothing changes, so Ctrl+Z must not land on it
+    s = Session(device, tmp_path / "w", tmp_path / "h", seed=1)
+    lid = s.doc.layers[0].id
+    s.apply({"op": "set_net", "id": lid, "props": {"output": "mono"}})
+    net = s.doc.layers[0].net
+    s.apply({"op": "set_net", "id": lid, "props": {"gradient": net.gradient, "gradient_loop": net.gradient_loop}}, "g1")
+    assert len(s._undo) == 1
+    assert s.undo() and s.doc.layers[0].net.output == "rgb"

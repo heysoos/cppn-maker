@@ -390,6 +390,9 @@ class Session:
             raise CommandError(str(e)) from e
         except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
             raise CommandError(f"bad command: {e}") from e
+        touches_weights = copy_from or self._edits or self._originals or self._trainings or self._copied_marks or self._preset_ids
+        if not touches_weights and doc_to_json(new_doc) == before:
+            return created  # nothing changed (e.g. a palette put back as it was): no undo step to land on
         self._commit(new_doc, before, label, gesture, copy_from)
         self._log_changes(before, gesture)
         for layer in self.doc.layers:  # a copy keeps the original of the layer it was made from
