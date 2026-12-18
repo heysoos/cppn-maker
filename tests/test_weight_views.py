@@ -249,3 +249,94 @@ def test_grads_over_http_and_watching_over_the_socket(device, tmp_path):
                 pass
         app.state.worker.submit(lambda: None, priority=FAST).result(timeout=10)
         assert s.watch_grads is True
+
+
+# ------------------------------------------------------------------ traces over steps
+
+
+def _trace(raw):
+    """The traces as {"steps", "sizes", "delta", "grad"}, each [[[+, -, |x|] per layer] per point]."""
+    n, layers = len(raw["steps"]), len(raw["sizes"])
+    v = np.frombuffer(base64.b64decode(raw["values"]), dtype=np.float32).reshape(n, layers, 4).astype(np.float64)
+    kind = lambda a: [[[c[a], c[a + 1], c[a] - c[a + 1]] for c in row] for row in v]
+    return {"steps": raw["steps"], "sizes": raw["sizes"], "delta": kind(0), "grad": kind(2)}
+
+
+def test_traces_of_change_and_gradient_per_layer(session):
+    lid = _trainable(session)
+    session.apply({"op": "set_train", "id": lid, "props": {"clip_norm": 0}})
+    session.set_watch_grads(True)
+    session.train_start(lid)
+    session.train_run(60.0, until_step=5)
+    t = _trace(session.grads(lid)["trace"])
+    layers = 4
+    assert t["steps"] == [1, 2, 3, 4, 5]
+    assert len(t["sizes"]) == layers
+    assert t["sizes"][1] == 6 * 8 + 6  # hidden.0: its weights and biases
+    for kind in ("delta", "grad"):
+        assert len(t[kind]) == 5 and all(len(row) == layers and all(len(c) == 3 for c in row) for row in t[kind])
+        for row in t[kind]:
+            for pos, neg, mag in row:
+                assert pos >= 0 and neg <= 0 and abs(mag - (pos - neg)) < 1e-5 * max(1.0, mag)
+    assert any(c[2] > 0 for c in t["delta"][-1])  # the weights have moved
+    assert any(c[2] > 0 for c in t["grad"][0])
+    # the change is from the original the Δ view compares with, after the step
+    layer = session.doc.layers[0]
+    anchor = session.ctx.nets.anchor(layer)
+    net = session.ctx.nets.get(layer)
+    d = torch.cat([(net.hidden[0].weight.detach().cpu() - anchor["hidden.0.weight"]).flatten(), (net.hidden[0].bias.detach().cpu() - anchor["hidden.0.bias"]).flatten()])
+    pos, neg, mag = t["delta"][-1][1]
+    assert abs(pos - d.clamp(min=0).mean().item()) < 1e-6 and abs(neg - d.clamp(max=0).mean().item()) < 1e-6
+    session.set_watch_grads(False)
+    session.set_watch_grads(True)  # watching again starts afresh
+    assert session.grads(lid) is None
+    session.train_stop()
+
+
+def test_the_gradient_trace_is_of_the_push(session):
+    lid = _trainable(session)
+    session.apply({"op": "set_train", "id": lid, "props": {"clip_norm": 0}})
+    session.set_watch_grads(True)
+    session.train_start(lid)
+    trainer = session.trainer
+    seen = []
+    opt_step = trainer._optimizer
+
+    def spy(net, spec):
+        opt = opt_step(net, spec)
+        if not getattr(opt, "_spied", False):
+            original = opt.step
+
+            def step(*a, **k):
+                seen.append(torch.cat([net.hidden[0].weight.grad.flatten(), net.hidden[0].bias.grad.flatten()]).detach().cpu().clone())
+                return original(*a, **k)
+
+            opt.step = step
+            opt._spied = True
+        return opt
+
+    trainer._optimizer = spy
+    session.train_run(60.0, until_step=1)
+    pos, neg, mag = _trace(session.grads(lid)["trace"])["grad"][0][1]
+    push = -seen[0]
+    assert abs(pos - push.clamp(min=0).mean().item()) < 1e-7
+    assert abs(neg - push.clamp(max=0).mean().item()) < 1e-7
+    assert abs(mag - push.abs().mean().item()) < 1e-7
+    session.train_stop()
+
+
+def test_a_long_trace_is_thinned(session, monkeypatch):
+    from cppn_maker.train import trainer as trainer_module
+
+    monkeypatch.setattr(trainer_module, "TRACE_POINTS", 8)
+    lid = _trainable(session)
+    session.set_watch_grads(True)
+    session.train_start(lid)
+    session.train_run(60.0, until_step=30)
+    t = _trace(session.grads(lid)["trace"])
+    assert 4 <= len(t["steps"]) <= 8
+    assert len(t["delta"]) == len(t["grad"]) == len(t["steps"])
+    gaps = {b - a for a, b in zip(t["steps"], t["steps"][1:])}
+    assert len(gaps) == 1 and gaps.pop() >= 4  # evenly spaced, every few steps
+    assert t["steps"][-1] > 22  # reaches near the latest step
+    session.train_stop()

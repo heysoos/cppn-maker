@@ -40,6 +40,7 @@ MARGIN = 1.3  # what a step really holds over the estimate: targets, inputs, the
 GB = float(1 << 30)
 GRAD_DECAY = 0.93  # the watched gradient's average: each step moves it 7% of the way
 GRAD_WINDOW = 300  # steps of gradient shares and clipping kept while watched
+TRACE_POINTS = 2000  # most points of the change and gradient traces kept while watched; past it, every other goes
 
 
 def _on_cpu(value):
@@ -225,6 +226,15 @@ class Trainer:
         self._push_key: tuple | None = None
         self._shares: deque = deque(maxlen=GRAD_WINDOW)
         self._clips: deque = deque(maxlen=GRAD_WINDOW)
+        # Traces over the watched steps: per step kept, per chain layer (weights and bias together),
+        # the mean positive and mean negative part of the change since the original and of the push,
+        # as (layers, 4) on the device: change +, change -, push +, push -. Every `_trace_every`
+        # steps; when they pass TRACE_POINTS, every other one goes and the gap doubles.
+        self._trace: list[torch.Tensor] = []
+        self._trace_steps: list[int] = []
+        self._trace_every = 1
+        self._trace_ref: tuple | None = None  # (key, the original's tensors in chain order, on the device)
+        self._trace_push: torch.Tensor | None = None  # this step's push part, until the step is taken
         if resume is not None:
             self.step = self.start_step = int(resume["step"])
             self.history = [list(row) for row in resume["history"]]
@@ -240,7 +250,12 @@ class Trainer:
             self._push = self._push_key = None
             self._shares.clear()
             self._clips.clear()
+            self._clear_trace()
         self._watch = bool(on)
+
+    def _clear_trace(self) -> None:
+        self._trace, self._trace_steps, self._trace_every = [], [], 1
+        self._trace_push = None
 
     @torch.no_grad()
     def _watch_step(self, net) -> None:
@@ -257,17 +272,53 @@ class Trainer:
             self._push_key = key
             self._shares.clear()
             self._clips.clear()
+            self._clear_trace()
             device = tensors[0].device
             weight_of = [n for n in layer_of if n is not None]
             self._push_index = torch.tensor(weight_of, device=device)
             sizes = torch.zeros(len(chain), device=device)
             sizes.index_add_(0, self._push_index, torch.tensor([float(t.numel()) for t, n in zip(tensors, layer_of) if n is not None], device=device))
             self._push_sizes = sizes
+            self._trace_index = torch.tensor([n if n is not None else layer_of[k - 1] for k, n in enumerate(layer_of)], device=device)
+            self._trace_sizes = torch.zeros(len(chain), device=device).index_add_(0, self._trace_index, torch.tensor([float(t.numel()) for t in tensors], device=device))
         torch._foreach_mul_(self._push, GRAD_DECAY)
         torch._foreach_add_(self._push, grads, alpha=-(1 - GRAD_DECAY))
         squares = torch.stack(torch._foreach_norm([g for g, n in zip(grads, layer_of) if n is not None])).float() ** 2
         rms = (torch.zeros_like(self._push_sizes).index_add_(0, self._push_index, squares) / self._push_sizes).sqrt()
         self._shares.append(rms / rms.sum().clamp_min(1e-30))
+        if self._trace_steps and self.step + 1 < self._trace_steps[-1] + self._trace_every:
+            self._trace_push = None
+            return
+        # the push is minus the gradient: its positive part is the gradient's negative part
+        whole = torch.stack(torch._foreach_norm(grads, 1))
+        up = whole - torch.stack(torch._foreach_norm(torch._foreach_clamp_min(grads, 0.0), 1))
+        self._trace_push = self._per_layer(up, whole)
+
+    def _per_layer(self, up: torch.Tensor, whole: torch.Tensor) -> torch.Tensor:
+        """Per tensor sums of the positive part and of the size, to per chain layer means (layers, 2): +, -."""
+        pos = torch.zeros_like(self._trace_sizes).index_add_(0, self._trace_index, up.float())
+        size = torch.zeros_like(self._trace_sizes).index_add_(0, self._trace_index, whole.float())
+        return torch.stack([pos, pos - size], dim=1) / self._trace_sizes[:, None]
+
+    @torch.no_grad()
+    def _trace_step(self, net, anchor: dict | None, version: int) -> None:
+        """After a watched step: keep its point of the traces, the change measured from `anchor`."""
+        push, self._trace_push = self._trace_push, None
+        if push is None or anchor is None:
+            return
+        tensors = [t for parts, bias in wview.chain(net) for t in parts + ([bias] if bias is not None else [])]
+        key = (self._push_key, version)
+        if self._trace_ref is None or self._trace_ref[0] != key:
+            names = {id(p): n for n, p in net.named_parameters()}
+            self._trace_ref = (key, [anchor[names[id(t)]].to(t.device, t.dtype) for t in tensors])
+        change = torch._foreach_sub([t.detach() for t in tensors], self._trace_ref[1])
+        whole = torch.stack(torch._foreach_norm(change, 1))
+        up = torch.stack(torch._foreach_norm(torch._foreach_clamp_min(change, 0.0), 1))
+        self._trace.append(torch.cat([self._per_layer(up, whole), push], dim=1))
+        self._trace_steps.append(self.step)
+        if len(self._trace) > TRACE_POINTS:
+            self._trace, self._trace_steps = self._trace[::2], self._trace_steps[::2]
+            self._trace_every *= 2
 
     def grads(self, net) -> dict | None:
         """What the watched gradients say (see _watch_step), or None when nothing is recorded:
@@ -287,7 +338,16 @@ class Trainer:
                 at += 1
             layers.append({"rows": w.shape[0], "cols": w.shape[1], "w": b64(w), "b": b})
         clipped = int(torch.stack(list(self._clips)).sum().item()) if self._clips else 0
-        return {"layers": layers, "shares": torch.stack(list(self._shares)).tolist(), "clipped": clipped, "of": len(self._clips), "step": self.step}
+        return {"layers": layers, "shares": torch.stack(list(self._shares)).tolist(), "clipped": clipped, "of": len(self._clips), "step": self.step, "trace": self._trace_json()}
+
+    def _trace_json(self) -> dict:
+        """The traces (see _trace_step): {"steps", "sizes": parameters per layer, "values": base64
+        float32 (points, layers, 4): mean + and mean - of the change, then of the push}. The means
+        are over all of a layer's parameters, so a layer's mean |x| is its + minus its -."""
+        if not self._trace:
+            return {"steps": [], "sizes": [], "values": ""}
+        values = torch.stack(self._trace).float().cpu().contiguous().numpy()
+        return {"steps": list(self._trace_steps), "sizes": [int(v) for v in self._trace_sizes.tolist()], "values": base64.b64encode(values.tobytes()).decode()}
 
     def state(self) -> dict | None:
         """Everything the next run needs to carry on from here, or None when nothing was trained."""
@@ -1016,6 +1076,8 @@ class Trainer:
                 self._smooth(net, spec)
 
                 self.step += 1
+                if self._watch:
+                    self._trace_step(net, ctx.nets.anchor(layer), ctx.nets.anchor_version(layer))
                 self._anneal(net, spec)
                 result["steps"] += 1
                 self.last = {"total": total.item(), "objectives": {k: v.item() for k, v in values.items()}}
