@@ -14,11 +14,13 @@ import { Paced, PictureTargets } from "../render/livePictures";
 import { drawOwnLook, lookKey, rawPicture, type RawPicture } from "../render/ownLook";
 import { NETWORK } from "../settings/network";
 import { useApp } from "../state/store";
-import { glyphSample, rulerMax, sampleWeights } from "../weights/draws";
-import { allWeights, useWeights } from "../weights/useWeights";
+import { redrawn, type Busy } from "../weights/busy";
+import { glyphSample, paramTotal, rulerMax, sampleParams } from "../weights/draws";
+import { useWeights } from "../weights/useWeights";
+import { allParams } from "../weights/view";
 import { Button } from "./controls";
 import { DiceIcon, WeightsIcon } from "./icons";
-import { WeightsHistogram } from "./WeightsHistogram";
+import { countLabel, WeightsHistogram } from "./WeightsHistogram";
 import { RestoreIcons, StatusChip } from "./WeightsStatus";
 
 type InitProps = Partial<Pick<NetworkSpec, "init" | "init_weight" | "init_bias" | "init_nu" | "init_k">>;
@@ -315,7 +317,7 @@ function ScalePad({ weight, bias, disabled, onCommit, onDrag }: { weight: number
     <div
       className="scale-pad"
       data-disabled={disabled || undefined}
-      {...helpAttrs("Weight and bias scales", disabled ? "This draw has its own fixed spreads. Pick Normal, Orthogonal, Student‑t or Sparse to set these." : "Across: σw, each weight's spread. Up: σb, the biases' spread.", disabled ? undefined : "Drag · right-click resets both")}
+      {...helpAttrs("Weight and bias scales", disabled ? "This draw has its own fixed spreads. Pick Normal, Orthogonal, Student‑t or Sparse to set these." : "Across: weight σ, each weight's spread. Up: bias σ, the biases' spread.", disabled ? undefined : "Drag · right-click resets both")}
       onPointerDown={(e) => {
         if (disabled || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -350,7 +352,7 @@ export function WeightsActions({ layer }: { layer: CPPNLayer }) {
   );
 }
 
-export function StartingWeights({ layer, restart, reseed }: { layer: CPPNLayer; restart: (props: InitProps) => void; reseed: () => void }) {
+export function StartingWeights({ layer, restart, reseed }: { layer: CPPNLayer; restart: (props: InitProps) => Promise<boolean>; reseed: () => void }) {
   const net = layer.net;
   const open = useApp((s) => s.weightsOpen);
   const setOpen = useApp((s) => s.setWeightsOpen);
@@ -362,7 +364,19 @@ export function StartingWeights({ layer, restart, reseed }: { layer: CPPNLayer; 
   const dragged = drag && { init_weight: drag[0], init_bias: drag[1], ...others };
   const picture = useInitPictures(layer, scheme, set, dragged);
   const view = useWeights(layer.id, drag !== null);
-  const values = dragged ? sampleWeights(net, { init: scheme, ...dragged }) : view && allWeights(view);
+  const values = dragged ? sampleParams(net, { init: scheme, ...dragged }) : view && allParams(view);
+  // drawn this way, but trained or edited since: the tile is outlined, not lit
+  const moved = useApp((s) => s.training?.layer === layer.id && s.training.status === "running") || view?.status === "trained" || view?.status === "edited";
+  const [busy, setBusy] = useState<(Busy & { tile: InitScheme }) | null>(null);
+  useEffect(() => {
+    if (!busy) return;
+    const off = onFrame("layer", (frame) => redrawn(busy, frame.header, useApp.getState().renderKeys[busy.layer]) && setBusy(null));
+    const timer = setTimeout(() => setBusy(null), 20_000);
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [busy]);
   return (
     <div className="starting-weights">
       {tanh ? (
@@ -374,7 +388,7 @@ export function StartingWeights({ layer, restart, reseed }: { layer: CPPNLayer; 
               aria-label={NETWORK.init.label}
               onContextMenu={(e) => {
                 e.preventDefault();
-                if (scheme !== "classic") restart({ init: "classic" });
+                if (scheme !== "classic") void restart({ init: "classic" });
               }}
             >
               {NETWORK.init.options.map((o) => (
@@ -384,8 +398,14 @@ export function StartingWeights({ layer, restart, reseed }: { layer: CPPNLayer; 
                   role="radio"
                   aria-checked={scheme === o.value}
                   className="init-tile"
-                  data-on={scheme === o.value || undefined}
-                  onClick={() => scheme !== o.value && restart({ init: o.value })}
+                  data-on={(scheme === o.value && !moved) || undefined}
+                  data-drawn={(scheme === o.value && moved) || undefined}
+                  data-busy={busy?.tile === o.value || undefined}
+                  onClick={() => {
+                    if (scheme === o.value) return;
+                    const since = useApp.getState().renderKeys[layer.id];
+                    void restart({ init: o.value }).then((ok) => ok && setBusy({ layer: layer.id, since, tile: o.value }));
+                  }}
                   {...helpAttrs(o.label, o.help, "Click to draw this way · right-click goes back to Classic")}
                 >
                   <canvas ref={picture(o.value)} />
@@ -396,17 +416,17 @@ export function StartingWeights({ layer, restart, reseed }: { layer: CPPNLayer; 
             </div>
           </Block>
           <div className="init-pad-row">
-            <ScalePad weight={set.init_weight} bias={set.init_bias} disabled={FIXED.includes(scheme)} onDrag={setDrag} onCommit={(init_weight, init_bias) => restart({ init_weight, init_bias })} />
+            <ScalePad weight={set.init_weight} bias={set.init_bias} disabled={FIXED.includes(scheme)} onDrag={setDrag} onCommit={(init_weight, init_bias) => void restart({ init_weight, init_bias })} />
             <div className="init-preview" {...helpAttrs("Preview", "This layer drawn the chosen way at these scales, before any training. Follows the pad live.")}>
               <canvas ref={picture(scheme)} />
               <span>as drawn, before training</span>
             </div>
           </div>
-          <div {...helpAttrs("Weights now", "Every weight in this network, blue below zero, orange above. Follows the pad, training and your edits.")}>
-            <WeightsHistogram values={values} ruler={rulerMax(net)} title={`${(values?.length ?? 0).toLocaleString()} weights`} />
+          <div {...helpAttrs("Weights now", "Every weight and bias in this network, blue below zero, orange above. Follows the pad, training and your edits.")}>
+            <WeightsHistogram values={values} ruler={rulerMax(net)} title={countLabel(paramTotal(net))} />
           </div>
-          {scheme === "student_t" && <Setting spec={NETWORK.init_nu} value={net.init_nu ?? DEFAULT_NET.init_nu} onChange={(init_nu) => restart({ init_nu })} />}
-          {scheme === "sparse" && <Setting spec={NETWORK.init_k} value={net.init_k ?? DEFAULT_NET.init_k} onChange={(init_k) => restart({ init_k: Math.max(1, Math.round(init_k)) })} />}
+          {scheme === "student_t" && <Setting spec={NETWORK.init_nu} value={net.init_nu ?? DEFAULT_NET.init_nu} onChange={(init_nu) => void restart({ init_nu })} />}
+          {scheme === "sparse" && <Setting spec={NETWORK.init_k} value={net.init_k ?? DEFAULT_NET.init_k} onChange={(init_k) => void restart({ init_k: Math.max(1, Math.round(init_k)) })} />}
         </>
       ) : (
         <p className="weights-note">{net.activation === "sine" ? "Sine (SIREN)" : "Filters (MFN)"} networks draw their own starting weights, matched to their waves.</p>

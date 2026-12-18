@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barRange, columnSizes, decode, cellAt, cellGrid, hit, layout, neuronLabel, outgoing, topInputs, weight } from "./view";
+import { allParams, barRange, columnSizes, inputGroups, decode, cellAt, cellGrid, hit, layout, neuronLabel, outgoing, topInputs, weight } from "./view";
 
 const b64 = (values: number[]) => {
   const bytes = new Uint8Array(new Float32Array(values).buffer);
@@ -18,6 +18,20 @@ const RAW = {
 };
 
 describe("weights view", () => {
+  it("gathers every weight and bias", () => {
+    expect(Array.from(allParams(decode(RAW))).sort()).toEqual([-0.9, -0.4, -1, 0.1, 0.2, 0.25, 0.3, 0.5, 2].map((v) => Math.fround(v)).sort());
+  });
+
+  it("condenses many Fourier inputs into one block, keeping the others", () => {
+    const labels = ["cos 1", "cos 2", "cos 3", "sin 1", "sin 2", "sin 3", "z1", "z2"];
+    const g = inputGroups(labels, 4)!;
+    expect(g.names).toEqual(["6 fourier", "z1", "z2"]);
+    expect(g.of).toEqual([0, 0, 0, 0, 0, 0, 1, 2]);
+    expect(g.members).toEqual([[0, 1, 2, 3, 4, 5], [6], [7]]);
+    expect(inputGroups(labels, 8)).toBeNull(); // too few to condense
+    expect(inputGroups(["x", "y", "r"], 2)).toBeNull();
+  });
+
   it("decodes the matrices and reads one weight", () => {
     const view = decode(RAW);
     expect(view.layers[0].w.length).toBe(6);

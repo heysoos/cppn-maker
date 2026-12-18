@@ -24,6 +24,18 @@ export function chainShapes(net: Net): { rows: number; cols: number }[] {
   ];
 }
 
+/** How many numbers the network learns, weights and biases, as the weights drawer shows them (the
+ *  engine's chain): tanh networks have no bias into the first layer or the readout; sine and
+ *  filter networks have one on every layer and read the inputs themselves, not Fourier features. */
+export function paramTotal(net: Net & { activation?: string }): number {
+  const tanh = net.activation !== "sine" && net.activation !== "mfn";
+  const shapes = chainShapes(tanh ? net : { ...net, fourier: false });
+  return shapes.reduce((n, s, i) => n + s.rows * s.cols + (!tanh || (i > 0 && i < shapes.length - 1) ? s.rows : 0), 0);
+}
+
+/** A count of weights and biases, short: "11.1k weights + biases". */
+export const paramShort = (n: number) => `${n >= 1000 ? `${(n / 1000).toFixed(1)}k` : n} weights + biases`;
+
 /** mulberry32: small, fast, seeded. */
 function generator(seed: number) {
   let a = seed >>> 0 || 1;
@@ -83,6 +95,29 @@ export function sampleWeights(net: Net, draw: Draw): Float32Array {
         }
         out[at++] = v;
       }
+    }
+  });
+  return out;
+}
+
+/** A tanh network's weights and biases as `sampleWeights` and the engine draw them, each layer's
+ *  weights then its biases (hidden layers only): what the drawn network's histogram holds. */
+export function sampleParams(net: Net, draw: Draw): Float32Array {
+  const w = sampleWeights(net, draw);
+  const shapes = chainShapes(net);
+  const out = new Float32Array(paramTotal(net));
+  const g = generator(net.seed * 40503 + 29);
+  const scheme = draw.init ?? "classic";
+  let from = 0;
+  let at = 0;
+  shapes.forEach(({ rows, cols }, i) => {
+    out.set(w.subarray(from, from + rows * cols), at);
+    from += rows * cols;
+    at += rows * cols;
+    if (i === 0 || i === shapes.length - 1) return;
+    for (let r = 0; r < rows; r++) {
+      out[at++] =
+        scheme === "classic" ? (2 * g.uniform() - 1) / Math.sqrt(cols) : scheme === "xavier" || scheme === "kaiming" ? 0 : g.normal() * (draw.init_bias ?? 0.5);
     }
   });
   return out;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { factorOf, rateAfterWheel, rateLabel, rateOf, type Rate } from "./rates";
+import { factorOf, outColumn, rateAfterDrag, rateAfterWheel, rateLabel, rateOf, type Rate } from "./rates";
 
 const r = (column: number, scale = 1, frozen = false, neuron: number | null = null, input: number | null = null): Rate => ({ column, neuron, input, scale, frozen });
 
@@ -35,7 +35,26 @@ describe("learning rates", () => {
 
   it("labels an entry briefly", () => {
     expect(rateLabel(r(1, 1, true))).toBe("frozen");
-    expect(rateLabel(r(1, 1.5))).toBe("×1.5");
+    expect(rateLabel(r(1, 1.5))).toBe("×1.50");
     expect(rateLabel(r(1, 0.25))).toBe("×0.25");
+  });
+
+  it("labels every rate to the same two decimals", () => {
+    expect(rateLabel(r(1, 0.751))).toBe("×0.75");
+    expect(rateLabel(r(1, 1.21))).toBe("×1.21");
+    expect(rateLabel(r(1, 10))).toBe("×10");
+  });
+
+  it("follows a vertical drag: up is faster, about ten percent per 20 px, within limits", () => {
+    expect(rateAfterDrag(1, -40)).toBeCloseTo(1.21, 2);
+    expect(rateAfterDrag(1, 40)).toBeCloseTo(1 / 1.21, 2);
+    expect(rateAfterDrag(0.8, -100)).toBeGreaterThan(1); // a drag passes through 1
+    expect(rateAfterDrag(1, -2)).toBe(1); // and rests on it near by
+    expect(rateAfterDrag(1, -10000)).toBe(10);
+    expect(rateAfterDrag(1, 10000)).toBe(0.05);
+  });
+
+  it("names the Out column: after the inputs and every hidden layer", () => {
+    expect(outColumn({ widths: [8, 6, 3] })).toBe(4);
   });
 });

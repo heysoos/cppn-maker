@@ -1,10 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { bandNames, bandsOfColumn, difference, gainAt, linkShare, neuronShare, percentile, smoothShares, stack } from "./live";
+import { bandAt, bandNames, bandScales, bandsOfColumn, condense, difference, gainAt, linkShare, neuronShare, percentile, smoothShares, stack } from "./live";
 import type { WeightLayer } from "./view";
 
 const layer = (rows: number, cols: number, w: number[], b: number[] | null = null): WeightLayer => ({ rows, cols, w: Float32Array.from(w), b: b && Float32Array.from(b) });
 
 describe("live weights", () => {
+  it("scales each band by its own percentile, so a band with a small share still shows", () => {
+    const s = bandScales([layer(1, 4, [1, 2, 3, 4]), layer(1, 4, [0.01, 0.02, 0.03, 0.04])], 0.5);
+    expect(s[0]).toBe(2);
+    expect(s[1]).toBeCloseTo(0.02);
+    expect(bandScales([layer(1, 2, [0, 0])], 0.5)[0]).toBeGreaterThan(0);
+  });
+
+  it("condenses a band's inputs by group: the strongest member stands for the group", () => {
+    const c = condense(layer(2, 3, [0.1, -0.9, 0.3, 0.5, 0.2, -0.4]), { names: ["ab", "c"], of: [0, 0, 1], members: [[0, 1], [2]] });
+    expect(c.layer.cols).toBe(2);
+    expect(Array.from(c.layer.w)).toEqual([-0.9, 0.3, 0.5, -0.4].map(Math.fround));
+    expect(c.member(0, 0)).toBe(1);
+    expect(c.member(1, 0)).toBe(0);
+    expect(c.member(1, 1)).toBe(2);
+  });
+
+  it("finds the band under a share", () => {
+    const st = stack([0.5, 0.3, 0.2]);
+    expect(bandAt(st, 0.1)).toBe(0);
+    expect(bandAt(st, 0.6)).toBe(1);
+    expect(bandAt(st, 0.95)).toBe(2);
+    expect(bandAt(st, 1.2)).toBeNull();
+  });
+
   it("takes one chain from another, weight by weight and bias by bias", () => {
     const d = difference([layer(1, 2, [3, 1], [2])], [layer(1, 2, [1, 1], [0.5])]);
     expect(Array.from(d[0].w)).toEqual([2, 0]);

@@ -1,9 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { chainShapes, histRange, niceStep, rulerMax, sampleWeights, spread } from "./draws";
+import { chainShapes, histRange, niceStep, paramShort, sampleParams, paramTotal, rulerMax, sampleWeights, spread } from "./draws";
 
 const net = { widths: [16, 16], inputs: ["x", "y", "r"], image_inputs: [], z_dim: 2, fourier: false, fourier_dim: 8, output: "rgb" as const, alpha: false, seed: 3 };
 
 describe("weight draws", () => {
+  it("counts weights and biases as the engine's chain has them", () => {
+    // tanh: no bias into the first layer or the readout
+    expect(paramTotal({ ...net, activation: "tanh" })).toBe(16 * 5 + (16 * 16 + 16) + 3 * 16);
+    expect(paramTotal({ ...net, activation: "tanh", fourier: true })).toBe(16 * 18 + (16 * 16 + 16) + 3 * 16);
+    // sine and filters: a bias on every layer
+    expect(paramTotal({ ...net, activation: "sine", fourier: true })).toBe(16 * 5 + 16 + (16 * 16 + 16) + 3 * 16 + 3);
+  });
+
+  it("samples the biases too, so a dragged histogram counts what the drawn one does", () => {
+    const tanh = { ...net, activation: "tanh" };
+    const p = sampleParams(tanh, { init: "normal", init_weight: 2, init_bias: 1.5 });
+    expect(p.length).toBe(paramTotal(tanh));
+    const biases = p.slice(-16 - 3 * 16, -3 * 16); // the hidden layer's biases sit after its weights
+    expect(spread(biases)).toBeGreaterThan(0.7);
+    expect(Array.from(sampleParams(tanh, { init: "xavier" }).slice(-16 - 3 * 16, -3 * 16))).toEqual(new Array(16).fill(0));
+  });
+
+  it("says a count short, as the network diagram shows it", () => {
+    expect(paramShort(400)).toBe("400 weights + biases");
+    expect(paramShort(11_136)).toBe("11.1k weights + biases");
+  });
+
   it("lays out the chain as the engine does: inputs and latent, the hidden layers, the readout", () => {
     expect(chainShapes(net)).toEqual([
       { rows: 16, cols: 5 },

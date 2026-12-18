@@ -8,6 +8,9 @@ const css = (name: string) => getComputedStyle(document.documentElement).getProp
 const fmt = (v: number) => (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1));
 const BINS = 31;
 
+/** A count of the network's numbers, one way everywhere: its weights and biases. */
+export const countLabel = (n: number) => `${n.toLocaleString()} weights + biases`;
+
 /** `ruler`: the ruler's half-length, fixed; "grow": it lengthens as the values spread and never shrinks back. */
 export function WeightsHistogram({ values, ruler, title, className }: { values: ArrayLike<number> | null; ruler: number | "grow"; title: string; className?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);

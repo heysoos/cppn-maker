@@ -3,6 +3,7 @@ layer's training settings (TrainSpec.rates), set with set_rate and cleared with 
 applied to each update while it trains."""
 
 import base64
+import json
 import io
 
 import numpy as np
@@ -287,3 +288,42 @@ def test_no_rates_costs_nothing(session):
     session.train_run(60.0, until_step=1)
     assert session.trainer._rate_masks is None
     session.train_stop()
+
+
+# ------------------------------------------------------------------ the colour layer (Out) kept fixed
+
+
+def _out_frozen(session):
+    out = len(wview.chain_sizes(session.doc.layers[0].net)) - 1
+    return [r for r in _rates(session) if (r["column"], r["neuron"], r["input"]) == (out, None, None) and r["frozen"]]
+
+
+def test_an_old_freeze_readout_file_loads_as_a_frozen_out_column(session):
+    lid = _lid(session)
+    session.apply({"op": "set_rate", "id": lid, "column": 1, "scale": 2.0})
+    data = json.loads(doc_to_json(session.doc))
+    data["layers"][0]["train"]["trainable"] = "freeze_readout"
+    doc = doc_from_json(json.dumps(data))
+    spec = doc.layers[0].train
+    assert spec.trainable == "all"
+    assert {(r["column"], r["neuron"], r["input"], r["scale"], r["frozen"]) for r in spec.rates} == {(1, None, None, 2.0, False), (4, None, None, 1.0, True)}
+    validate(doc)
+
+
+def test_set_train_freeze_readout_freezes_the_out_column(session):
+    lid = _lid(session)
+    session.apply({"op": "set_train", "id": lid, "props": {"trainable": "freeze_readout"}})
+    assert session.doc.layers[0].train.trainable == "all"
+    assert len(_out_frozen(session)) == 1
+    session.undo()
+    assert not _out_frozen(session)
+
+
+def test_a_frozen_out_column_follows_the_out_column_when_layers_change(session):
+    lid = _lid(session)
+    session.apply({"op": "set_rate", "id": lid, "column": 4, "frozen": True})
+    session.apply({"op": "set_net", "id": lid, "props": {"widths": [4, 4]}})
+    assert len(_out_frozen(session)) == 1
+    session.apply({"op": "set_net", "id": lid, "props": {"widths": [4, 4, 4, 4]}})
+    assert len(_out_frozen(session)) == 1
+    assert [r["column"] for r in _rates(session)] == [5]

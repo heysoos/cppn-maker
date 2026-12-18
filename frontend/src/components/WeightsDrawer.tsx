@@ -2,20 +2,22 @@
 // negative. Drag a column name or a neuron up or down to scale all its weights (through zero, too);
 // click a neuron to see its weights in and out as bars on the right, and drag those or its links.
 // Three views: the weights, how far they moved (Δ), or how training pushes them (∇, recorded only
-// while this view is on). Every edit is a command, one undo step per drag.
+// while this view is on). In ∇ the same drags set learning rates instead. Every edit is a command,
+// one undo step per drag. Many Fourier inputs are drawn as one block, its strongest link standing
+// for the rest.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CPPNLayer } from "../protocol";
 import { HoverScope } from "../kit/HoverScope";
 import { helpAttrs } from "../kit/help";
 import { newGestureId, selectedLayer, useApp } from "../state/store";
-import { columnSizes, neuronLabel, type WeightLayer, type WeightsView } from "../weights/view";
+import { allParams, columnSizes, inputGroups, neuronLabel, type WeightLayer, type WeightsView } from "../weights/view";
 import { allWeights, useWeights } from "../weights/useWeights";
 import { rulerMax } from "../weights/draws";
-import { bandNames, bandsOfColumn, decodeGrads, difference, gainAt, inkScale, linkShare, neuronShare, percentile, refLabel, smoothShares, spreadLabels, stack, type Grads } from "../weights/live";
+import { bandAt, bandNames, bandScales, condense, decodeGrads, difference, gainAt, inkScale, linkShare, neuronShare, percentile, refLabel, smoothShares, spreadLabels, stack, type Grads } from "../weights/live";
 import { Button } from "./controls";
 import { CloseIcon, RateIcon, WeightsIcon } from "./icons";
-import { rateAfterWheel, rateLabel, rateOf, type Rate } from "../weights/rates";
-import { WeightsHistogram } from "./WeightsHistogram";
+import { rateAfterDrag, rateAfterWheel, rateLabel, rateOf, scaleLabel, type Rate } from "../weights/rates";
+import { countLabel, WeightsHistogram } from "./WeightsHistogram";
 import { latestPoint, RestoreIcons, StatusChip } from "./WeightsStatus";
 
 const HEIGHT_KEY = "cppn-maker.weights-height";
@@ -25,7 +27,7 @@ type Mode = "w" | "d" | "g";
 type Neuron = { col: number; i?: number };
 type Link = { l: number; i: number; j: number }; // band l, from neuron j of column l to neuron i of column l+1
 /** An edit being dragged, shown at once while the engine catches up. */
-type Draft = { kind: "gain"; col: number; i?: number; factor: number } | { kind: "link"; link: Link; value: number };
+type Draft = { kind: "gain"; col: number; i?: number; factor: number } | { kind: "link"; link: Link; value: number } | { kind: "bias"; l: number; i: number; value: number };
 
 const sameLink = (a: Link | null, b: Link | null) => !!a && !!b && a.l === b.l && a.i === b.i && a.j === b.j;
 const colName = (c: number, bands: number) => (c === 0 ? "Inputs" : c === bands ? "Out" : `Layer ${c}`);
@@ -34,7 +36,12 @@ const signed = (v: number) => (v >= 0 ? "+" : "") + (Math.abs(v) < 0.01 && v ? v
 /** The weights with a dragged edit applied: a gain scales a column's (or a neuron's) weights in and out. */
 function withDraft(layers: WeightLayer[], d: Draft | null): WeightLayer[] {
   if (!d) return layers;
-  const out = layers.map((l) => ({ ...l, w: l.w.slice() }));
+  const out = layers.map((l) => ({ ...l, w: l.w.slice(), b: l.b && l.b.slice() }));
+  if (d.kind === "bias") {
+    const b = out[d.l]?.b;
+    if (b) b[d.i] = d.value;
+    return out;
+  }
   if (d.kind === "link") {
     const l = out[d.link.l];
     l.w[d.link.i * l.cols + d.link.j] = d.value;
@@ -101,9 +108,10 @@ function paint(canvas: HTMLCanvasElement | null, w: number, h: number) {
 }
 
 type Geom = { xs: number[]; pos: [number, number][][] };
-function geometry(sizes: number[], W: number, H: number): Geom {
+/** `left`: room for the inputs' names, wider when a block of features is named "256 fourier". */
+function geometry(sizes: number[], W: number, H: number, left = 48): Geom {
   const n = sizes.length;
-  const xs = sizes.map((_, c) => (n === 1 ? W / 2 : 48 + (c * (W - 96)) / (n - 1)));
+  const xs = sizes.map((_, c) => (n === 1 ? W / 2 : left + (c * (W - left - 48)) / (n - 1)));
   const top = 36;
   const bot = H - 14;
   const pos = sizes.map((size, c) => {
@@ -174,6 +182,7 @@ function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void 
   const [focus, setFocus] = useState<{ col: number; i: number } | null>(null);
   const [hover, setHover] = useState<Neuron | null>(null);
   const [hl, setHl] = useState<Link | null>(null);
+  const [band, setBand] = useState<number | null>(null); // the band pointed at in the gradient stream
   const [draft, setDraft] = useState<Draft | null>(null);
   // a draft stays on the old weights until the engine's new ones arrive, so nothing jumps back
   useEffect(() => {
@@ -208,6 +217,7 @@ function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void 
           })}
         </span>
         <span className="neuron-gap" />
+        {shownMode === "g" && <RatesLegend />}
         {shownMode === "g" && <RatesChip layer={layer} rates={rates} />}
         {view && <RestoreIcons layer={layer} view={view} onClose={onClose} />}
         {!view && (
@@ -218,8 +228,8 @@ function DrawerBody({ layer, onClose }: { layer: CPPNLayer; onClose: () => void 
       </div>
       {view ? (
         <div className="weights-split">
-          <Network layer={layer} rates={rates} view={view} mode={shownMode} grads={grads} focus={shownFocus} setFocus={setFocus} hover={hover} setHover={setHover} hl={hl} setHl={setHl} draft={draft} setDraft={setDraft} setDragging={setDragging} />
-          <Side layer={layer} rates={rates} view={view} mode={shownMode} grads={grads} focus={shownFocus} setFocus={setFocus} hover={hover} hl={hl} setHl={setHl} draft={draft} setDraft={setDraft} setDragging={setDragging} running={running} />
+          <Network layer={layer} rates={rates} view={view} mode={shownMode} grads={grads} focus={shownFocus} setFocus={setFocus} hover={hover} setHover={setHover} hl={hl} setHl={setHl} draft={draft} setDraft={setDraft} setDragging={setDragging} running={running} band={shownMode === "g" && !shownFocus ? band : null} />
+          <Side layer={layer} rates={rates} view={view} mode={shownMode} grads={grads} focus={shownFocus} setFocus={setFocus} hover={hover} hl={hl} setHl={setHl} draft={draft} setDraft={setDraft} setDragging={setDragging} running={running} band={band} setBand={setBand} />
         </div>
       ) : (
         <div className="weights-empty">Reading the weights…</div>
@@ -241,6 +251,7 @@ type Shared = {
   draft: Draft | null;
   setDraft: (d: Draft | null) => void;
   setDragging: (on: boolean) => void;
+  running: boolean;
 };
 
 /** What the links show in each view: the weights, their change, or the push of training. */
@@ -252,13 +263,15 @@ function shownLayers(view: WeightsView, mode: Mode, grads: Grads | null, draft: 
 }
 
 /** Edits that every view shares: a gain drag, a single weight drag, a right-click restore. */
-function useEdits(layer: CPPNLayer, view: WeightsView, setDraft: (d: Draft | null) => void, setDragging: (on: boolean) => void) {
+function useEdits(layer: CPPNLayer, view: WeightsView, setDraft: (d: Draft | null) => void, setDragging: (on: boolean) => void, running: boolean) {
   const sendCmd = useApp((s) => s.sendCmd);
+  const notify = useApp((s) => s.notify);
   const gesture = useRef<string | null>(null);
   const begin = () => {
     if (!gesture.current) {
       gesture.current = newGestureId();
       setDragging(true);
+      if (running) notify("Training stopped: weights edited"); // an edit ends the run
     }
     return gesture.current;
   };
@@ -278,6 +291,14 @@ function useEdits(layer: CPPNLayer, view: WeightsView, setDraft: (d: Draft | nul
       const g = begin();
       setDraft({ kind: "link", link, value });
       sendCmd({ op: "set_weights", id: layer.id, layer: link.l, neuron: link.i, input: link.j, value }, g);
+    },
+    bias(l: number, i: number, value: number) {
+      const g = begin();
+      setDraft({ kind: "bias", l, i, value });
+      sendCmd({ op: "set_weights", id: layer.id, layer: l, neuron: i, bias: value }, g);
+    },
+    restoreBias(l: number, i: number) {
+      sendCmd({ op: "reset_weights", id: layer.id, to: back, layer: l, neuron: i, bias: true });
     },
     end,
     /** Right-click: a column, a neuron (its weights in and out) or one weight back to the newest restore point. */
@@ -299,7 +320,7 @@ function useEdits(layer: CPPNLayer, view: WeightsView, setDraft: (d: Draft | nul
 type Target = { column: number; neuron?: number; input?: number };
 const targetKey = (t: Target) => `${t.column}/${t.neuron ?? ""}/${t.input ?? ""}`;
 const rateKind = (e: Rate | undefined) => (!e ? null : e.frozen ? "frozen" : e.scale > 1 ? "up" : "down");
-const RATE_KEYS = "Scroll: learning rate · Alt-click: freeze · Right-click: reset";
+const RATE_KEYS = "Scroll or drag up/down: learning rate · Alt-click: freeze · Right-click: reset";
 const RATE_COLOUR = { frozen: "--c-frozen", up: "--c-rate-up", down: "--c-rate-down" } as const;
 
 /** Learning-rate edits in the ∇ view: the wheel scales a rate (one undo step per run of notches), alt-click freezes, right-click resets. */
@@ -317,6 +338,10 @@ function useRateEdits(layer: CPPNLayer, rates: Rate[]) {
       run.current = { key, id: fresh ? newGestureId() : r!.id, t: now, scale };
       sendCmd({ op: "set_rate", id: layer.id, ...t, scale }, run.current.id);
     },
+    /** One step of a drag: every step of it is one undo step, `gesture`. */
+    set(t: Target, scale: number, gesture: string) {
+      sendCmd({ op: "set_rate", id: layer.id, ...t, scale }, gesture);
+    },
     freeze(t: Target) {
       sendCmd({ op: "set_rate", id: layer.id, ...t, frozen: !rateOf(rates, t.column, t.neuron, t.input)?.frozen });
     },
@@ -324,6 +349,20 @@ function useRateEdits(layer: CPPNLayer, rates: Rate[]) {
       sendCmd({ op: "reset_rates", id: layer.id, ...t });
     },
   };
+}
+
+/** What the rate markers' colours mean. */
+function RatesLegend() {
+  return (
+    <span className="rates-legend" {...helpAttrs("Rate markers", "A tinted column, a ring on a neuron or a diamond on a weight marks a rate set by hand: faster, slower or frozen.")}>
+      <i data-kind="up" />
+      faster
+      <i data-kind="down" />
+      slower
+      <i data-kind="frozen" />
+      frozen
+    </span>
+  );
 }
 
 /** In the ∇ view, when rates were set by hand: how many, and a button that puts them all back. */
@@ -348,21 +387,28 @@ function linksOf(f: { col: number; i: number }, sizes: number[]): (Link & { dir:
   return out;
 }
 
-function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setHover, hl, setHl, draft, setDraft, setDragging }: Shared & { hover: Neuron | null; setHover: (n: Neuron | null) => void }) {
+function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setHover, hl, setHl, draft, setDraft, setDragging, running, band }: Shared & { hover: Neuron | null; setHover: (n: Neuron | null) => void; band: number | null }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const { w: W, h: H } = useSize(box);
   const sizes = columnSizes(view);
   const bands = view.layers.length;
-  const geom = geometry(sizes, W, H);
-  const edits = useEdits(layer, view, setDraft, setDragging);
+  // many Fourier inputs: one block, so the links into the first layer stay readable
+  const groups = inputGroups(view.inputs);
+  const geom = geometry(groups ? [groups.names.length, ...sizes.slice(1)] : sizes, W, H, groups && groups.members.some((m) => m.length > 1) ? 84 : 48);
+  /** Where neuron j of column c is drawn (an input in a block: at the block). */
+  const posOf = (c: number, j: number) => geom.pos[c][c === 0 && groups ? groups.of[j] : j];
+  const edits = useEdits(layer, view, setDraft, setDragging, running);
   const rateEdits = useRateEdits(layer, rates);
   const gainDrag = useRef<{ col: number; i?: number; y: number; moved: boolean } | null>(null);
   const linkDrag = useRef<{ link: Link; y: number; w0: number } | null>(null);
+  // ∇: a drag up or down on a column head or a neuron sets its learning rate, one undo step
+  const rateDrag = useRef<{ t: Target; i?: number; y: number; from: number; moved: boolean; gesture: string; last: number } | null>(null);
   const [dragCol, setDragCol] = useState<number | null>(null);
-  const norm = useRef(0);
+  const norm = useRef<number[]>([]);
   const shown = shownLayers(view, mode, grads, draft);
   const now = withDraft(view.layers, draft);
+  const first = groups && shown[0] ? condense(shown[0], groups) : null;
   const nn = (c: number, i: number) => neuronLabel(view, c, i);
 
   useEffect(() => {
@@ -370,18 +416,29 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
     if (!g) return;
     const [pos, neg, ink, dim, accent, edited] = ["--c-accent", "--c-series-2", "--c-ink", "--c-ink-dim", "--c-accent-strong", "--c-st-edited"].map(css);
     const rel = mode !== "w";
-    let scale = 1;
-    if (rel) {
+    // ∇: each band on its own scale (a band with a small share still shows), eased over time
+    let scales = shown.map(() => 1);
+    if (mode === "g") {
+      scales = bandScales(shown, 0.98).map((s, l) => (norm.current[l] = norm.current[l] ? norm.current[l] * 0.92 + s * 0.08 : s));
+    } else if (rel) {
       const all = allWeights({ ...view, layers: shown });
-      scale = Math.max(1e-12, percentile(all, mode === "g" ? 0.98 : 0.95));
-      if (mode === "g") scale = norm.current = norm.current ? norm.current * 0.92 + scale * 0.08 : scale;
+      scales = scales.map(() => Math.max(1e-12, percentile(all, 0.95)));
     }
     const lit = focus ?? hover;
-    const litOf = (l: number, i: number, j: number) => !lit || (lit.i === undefined ? lit.col === l || lit.col === l + 1 : (lit.col === l + 1 && lit.i === i) || (lit.col === l && lit.i === j));
+    // a column's hover lights its bands; in ∇ only the band into it, the one its rate acts on
+    const litOf = (l: number, i: number, j: number) => {
+      if (band !== null) return l === band;
+      if (!lit) return true;
+      if (lit.i === undefined) return lit.col === l + 1 || (mode !== "g" && lit.col === l);
+      return (lit.col === l + 1 && lit.i === i) || (lit.col === l && lit.i === j);
+    };
     // with very many links, each neuron's eight strongest inputs, and every link of the lit neurons
     const total = shown.reduce((n, l) => n + l.w.length, 0);
     const few = total <= 6000;
-    shown.forEach((L, l) => {
+    shown.forEach((full, l) => {
+      const L = l === 0 && first ? first.layer : full;
+      const real = (i: number, j: number) => (l === 0 && first ? first.member(i, j) : j);
+      const scale = scales[l];
       const [a, b] = [geom.pos[l], geom.pos[l + 1]];
       const strokes: { j: number; i: number; colour: string; alpha: number; width: number; isHl: boolean }[] = [];
       let ink = 0;
@@ -394,9 +451,9 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
         for (let j = 0; j < L.cols; j++) {
           const w = L.w[i * L.cols + j];
           if (w === 0) continue;
-          const on = litOf(l, i, j);
+          const on = litOf(l, i, real(i, j));
           if (keep && !keep.has(j) && !(lit && on)) continue;
-          const isHl = sameLink(hl, { l, i, j });
+          const isHl = sameLink(hl, { l, i, j: real(i, j) });
           let alpha: number;
           let width: number;
           if (rel) {
@@ -412,7 +469,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
         }
       }
       // with nothing picked, dense bands fade so their links cover about the same share of the area
-      const fade = lit ? 1 : inkScale(ink, Math.max(1, (geom.xs[l + 1] - geom.xs[l]) * H));
+      const fade = lit || band !== null ? 1 : inkScale(ink, Math.max(1, (geom.xs[l + 1] - geom.xs[l]) * H));
       for (const st of strokes) {
         g.strokeStyle = st.colour;
         g.globalAlpha = st.isHl ? 1 : st.alpha * fade;
@@ -443,14 +500,17 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
       g.textAlign = "center";
       g.fillText(`×${draft.factor.toFixed(2)}`, x, y1 + hw + 14);
     }
+    const isAt = (n: Neuron | null, c: number, k: number) => !!n && n.col === c && (n.i === undefined || (c === 0 && groups ? groups.of[n.i] === k : n.i === k));
     geom.pos.forEach((col, c) =>
-      col.forEach(([x, y], i) => {
-        const rr = radius(sizes[c]);
-        const isHover = hover && hover.col === c && (hover.i === undefined || hover.i === i);
-        const isFocus = focus && focus.col === c && focus.i === i;
-        g.fillStyle = isHover || isFocus ? ink : dim;
+      col.forEach(([x, y], k) => {
+        const block = c === 0 && groups ? groups.members[k] : null;
+        const rr = block && block.length > 1 ? 6 : radius(sizes[c]);
+        const isHover = isAt(hover, c, k);
+        const isFocus = !!focus && focus.i !== undefined && isAt(focus, c, k);
+        g.fillStyle = isHover || isFocus || (band !== null && (c === band || c === band + 1)) ? ink : dim;
         g.beginPath();
-        g.arc(x, y, isFocus ? rr + 2 : rr, 0, 7);
+        if (block && block.length > 1) g.roundRect(x - rr, y - rr * 2, rr * 2, rr * 4, rr);
+        else g.arc(x, y, isFocus ? rr + 2 : rr, 0, 7);
         g.fill();
         if (isFocus) {
           g.strokeStyle = accent;
@@ -460,7 +520,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
           g.stroke();
         }
         // a neuron's gain while it is dragged: a ring, larger as the gain grows, dashed below zero
-        if (draft?.kind === "gain" && draft.col === c && draft.i === i) {
+        if (draft?.kind === "gain" && draft.i !== undefined && isAt({ col: draft.col, i: draft.i }, c, k)) {
           g.strokeStyle = edited;
           g.lineWidth = 2;
           g.setLineDash(draft.factor < 0 ? [3, 3] : []);
@@ -479,7 +539,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
           g.fillStyle = dim;
           g.font = "12px system-ui";
           g.textAlign = c === 0 ? "right" : "left";
-          g.fillText(nn(c, i).slice(0, 8), x + (c === 0 ? -10 : 10), y + 4);
+          g.fillText(block ? groups!.names[k] : nn(c, k).slice(0, 8), x + (c === 0 ? -10 : 10), y + 4);
         }
       }),
     );
@@ -518,14 +578,8 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
             g.arc(p[0], p[1], rr, 0, 7);
             g.fill();
           }
-          if (hover?.col === e.column && hover.i === e.neuron) {
-            g.font = "700 11px system-ui";
-            g.fillStyle = colour;
-            g.textAlign = "left";
-            g.fillText(rateLabel(e), p[0] + rr + 8, p[1] - 6);
-          }
         } else {
-          const a = geom.pos[e.column - 1]?.[e.input];
+          const a = geom.pos[e.column - 1] ? posOf(e.column - 1, e.input) : undefined;
           const b = col[e.neuron];
           if (!a || !b) continue;
           const [mx, my] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -545,33 +599,42 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
         }
       }
     }
+    const tag = (t: string, x: number, y: number, align: "center" | "left") => {
+      g.font = "700 12px system-ui";
+      const tw = g.measureText(t).width;
+      const x0 = Math.min(W - tw - 12, align === "center" ? x - tw / 2 - 5 : x);
+      g.fillStyle = css("--c-scrim");
+      g.fillRect(x0, y - 11, tw + 10, 19);
+      g.fillStyle = ink;
+      g.textAlign = "left";
+      g.fillText(t, x0 + 5, y + 3);
+    };
     if (hl) {
       const L = shown[hl.l];
       const v = L.w[hl.i * L.cols + hl.j];
-      const a = geom.pos[hl.l][hl.j];
+      const a = posOf(hl.l, hl.j);
       const b = geom.pos[hl.l + 1][hl.i];
-      const mx = (a[0] + b[0]) / 2;
-      const my = (a[1] + b[1]) / 2;
-      const t = (mode === "d" ? "Δ " : mode === "g" ? "∇ " : "") + signed(v);
-      g.font = "700 13px system-ui";
-      const tw = g.measureText(t).width;
-      g.fillStyle = css("--c-scrim");
-      g.fillRect(mx - tw / 2 - 5, my - 11, tw + 10, 20);
-      g.fillStyle = ink;
-      g.textAlign = "center";
-      g.fillText(t, mx, my + 4);
+      tag(`${nn(hl.l, hl.j)} → ${nn(hl.l + 1, hl.i)}  ${(mode === "d" ? "Δ " : mode === "g" ? "∇ " : "") + signed(v)}`, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, "center");
+    } else if (hover && hover.i !== undefined && hover.col > 0 && !gainDrag.current) {
+      // the neuron under the mouse: its name, and its bias (Δ: the bias's change) or, in ∇, its rate
+      const p = geom.pos[hover.col][hover.i];
+      const bias = shown[hover.col - 1]?.b?.[hover.i];
+      const e = rateOf(rates, hover.col, hover.i);
+      const value = mode === "g" ? (e ? rateLabel(e) : scaleLabel(1)) : bias === undefined || mode === "d" && !view.ref ? "" : `${mode === "d" ? "Δb" : "b"} ${signed(bias)}`;
+      if (p) tag(value ? `${nn(hover.col, hover.i)} · ${value}` : nn(hover.col, hover.i), p[0] + radius(sizes[hover.col]) + 8, p[1] - 12, "left");
     }
-    if (hover && hover.i === undefined) {
-      const x = geom.xs[hover.col];
+    const glow = (x: number) => {
       const grd = g.createLinearGradient(x - 22, 0, x + 22, 0);
       grd.addColorStop(0, "transparent");
       grd.addColorStop(0.5, css("--c-glow"));
       grd.addColorStop(1, "transparent");
       g.fillStyle = grd;
       g.fillRect(x - 22, 30, 44, H - 36);
-    }
+    };
+    if (hover && hover.i === undefined) glow(geom.xs[hover.col]);
+    if (band !== null && geom.xs[band + 1] !== undefined) [band, band + 1].forEach((c) => glow(geom.xs[c]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, mode, grads, focus, hover, hl, draft, rates, W, H]);
+  }, [view, mode, grads, focus, hover, hl, draft, rates, band, W, H]);
 
   const at = (e: React.PointerEvent | React.MouseEvent) => {
     const r = canvas.current!.getBoundingClientRect();
@@ -581,19 +644,23 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
     let best: { col: number; i: number } | null = null;
     let bd = 100;
     geom.pos.forEach((col, c) =>
-      col.forEach(([px, py], i) => {
+      col.forEach(([px, py], k) => {
         const d = (px - x) ** 2 + (py - y) ** 2;
-        if (d < bd) [bd, best] = [d, { col: c, i }];
+        if (d < bd) [bd, best] = [d, { col: c, i: k }];
       }),
     );
-    return best;
+    if (!best || !groups || (best as { col: number }).col !== 0) return best;
+    const m = groups.members[(best as { i: number }).i];
+    return m.length === 1 ? { col: 0, i: m[0] } : null; // a block of inputs is not one neuron
   };
   const linkAt = (x: number, y: number): Link | null => {
     if (!focus) return null;
     let best: Link | null = null;
     let bd = 36;
     for (const k of linksOf(focus, sizes)) {
-      const a = geom.pos[k.l][k.j];
+      // into a block, only the link that stands for it is drawn, and picked
+      if (k.l === 0 && groups && first && first.member(k.i, groups.of[k.j]) !== k.j) continue;
+      const a = posOf(k.l, k.j);
       const b = geom.pos[k.l + 1][k.i];
       const dx = b[0] - a[0];
       const dy = b[1] - a[1];
@@ -611,6 +678,21 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
     if (n) return n.col > 0 ? { column: n.col, neuron: n.i } : null;
     const k = linkAt(x, y);
     return k ? { column: k.l + 1, neuron: k.i, input: k.j } : null;
+  };
+  const startRate = (t: Target, y: number, i?: number) => {
+    rateDrag.current = { t, i, y, from: rateOf(rates, t.column, t.neuron, t.input)?.scale ?? 1, moved: false, gesture: newGestureId(), last: NaN };
+  };
+  /** A rate drag moved: true while one is going. */
+  const moveRate = (clientY: number) => {
+    const d = rateDrag.current;
+    if (!d) return false;
+    if (Math.abs(clientY - d.y) > 3) d.moved = true;
+    const scale = rateAfterDrag(d.from, clientY - d.y);
+    if (d.moved && scale !== d.last) {
+      d.last = scale;
+      rateEdits.set(d.t, scale, d.gesture);
+    }
+    return true;
   };
   // the wheel sets learning rates in the ∇ view (a native listener: React's wheel events cannot stop the page scrolling)
   const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
@@ -637,7 +719,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
         ref={canvas}
         style={{ width: W, height: H }}
         {...(mode === "g"
-          ? helpAttrs("Network", "How hard training pushes each weight. Click a neuron to reach its weights.", gradHelp)
+          ? helpAttrs("Network", "How hard training pushes each weight, each band on its own scale. Click a neuron to reach its weights.", gradHelp)
           : helpAttrs("Network", "Every weight, orange above zero, blue below. Drag a neuron to scale its weights; click it to edit them one by one.", `Right-click goes back to the ${latestPoint(view)} weights`))}
         onPointerMove={(e) => {
           const [x, y] = at(e);
@@ -646,6 +728,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
             edits.link(ld.link, +(ld.w0 - (e.clientY - ld.y) / 40).toFixed(3));
             return;
           }
+          if (moveRate(e.clientY)) return;
           const gd = gainDrag.current;
           if (gd) {
             if (Math.abs(e.clientY - gd.y) > 3) gd.moved = true;
@@ -659,7 +742,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
           e.currentTarget.style.cursor = n || k ? "ns-resize" : "default";
         }}
         onPointerLeave={() => {
-          if (gainDrag.current || linkDrag.current) return;
+          if (gainDrag.current || linkDrag.current || rateDrag.current) return;
           setHover(null);
           setHl(null);
         }}
@@ -674,7 +757,9 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
           const n = neuronAt(x, y);
           if (n) {
             e.currentTarget.setPointerCapture(e.pointerId);
-            gainDrag.current = { ...n, y: e.clientY, moved: false };
+            if (canEdit) gainDrag.current = { ...n, y: e.clientY, moved: false };
+            else if (n.col > 0) startRate({ column: n.col, neuron: n.i }, e.clientY, n.i);
+            else setFocus(focus && focus.col === 0 && focus.i === n.i ? null : n); // an input has no rate: a click picks it
             return;
           }
           const k = linkAt(x, y);
@@ -692,11 +777,17 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
             edits.end();
             return;
           }
+          const r = rateDrag.current;
+          if (r) {
+            rateDrag.current = null;
+            if (!r.moved && r.i !== undefined) setFocus(focus && focus.col === r.t.column && focus.i === r.i ? null : { col: r.t.column, i: r.i });
+            return;
+          }
           const d = gainDrag.current;
           if (!d) return;
           gainDrag.current = null;
           if (d.moved) edits.end();
-          else if (d.i !== undefined) setFocus(focus && focus.col === d.col && focus.i === d.i ? null : { col: d.col, i: d.i });
+          else if (!d.moved && d.i !== undefined) setFocus(focus && focus.col === d.col && focus.i === d.i ? null : { col: d.col, i: d.i });
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -719,13 +810,22 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
           style={{ left: x }}
           data-col={c}
           data-drag={dragCol === c || undefined}
-          {...(mode === "g" && c > 0 ? helpAttrs(`${colName(c, bands)} learning rate`, "The rate of this column's incoming weights and biases, relative to the layer's.", gradHelp) : helpAttrs(`${colName(c, bands)} gain`, `Drag up or down: every weight into and out of ${c === 0 ? "the inputs" : c === bands ? "the outputs" : "this layer"} scales together, through zero.`, `Right-click goes back to the ${latestPoint(view)} weights`))}
-          onPointerEnter={() => !gainDrag.current && setHover({ col: c })}
-          onPointerLeave={() => !gainDrag.current && setHover(null)}
+          data-lit={(band !== null && (c === band || c === band + 1)) || undefined}
+          {...(mode === "g"
+            ? c > 0
+              ? helpAttrs(`${colName(c, bands)} learning rate`, "The rate of this column's incoming weights and biases, relative to the layer's.", gradHelp)
+              : helpAttrs("Inputs", "The inputs have no rate: set it on the columns after them.")
+            : helpAttrs(`${colName(c, bands)} gain`, `Drag up or down: every weight into and out of ${c === 0 ? "the inputs" : c === bands ? "the outputs" : "this layer"} scales together, through zero.`, `Right-click goes back to the ${latestPoint(view)} weights`))}
+          onPointerEnter={() => !gainDrag.current && !rateDrag.current && setHover({ col: c })}
+          onPointerLeave={() => !gainDrag.current && !rateDrag.current && setHover(null)}
           onPointerDown={(e) => {
             if (e.button !== 0) return;
-            if (e.altKey && mode === "g") {
-              if (c > 0) rateEdits.freeze({ column: c });
+            if (mode === "g") {
+              if (c === 0) return;
+              if (e.altKey) return rateEdits.freeze({ column: c });
+              e.currentTarget.setPointerCapture(e.pointerId);
+              startRate({ column: c }, e.clientY);
+              setDragCol(c);
               return;
             }
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -733,13 +833,18 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
             setDragCol(c);
           }}
           onPointerMove={(e) => {
+            if (moveRate(e.clientY)) return;
             const d = gainDrag.current;
             if (d && d.i === undefined && d.col === c) edits.gain(c, undefined, gainAt(e.clientY - d.y));
           }}
           onPointerUp={() => {
+            setDragCol(null);
+            if (rateDrag.current) {
+              rateDrag.current = null;
+              return;
+            }
             if (!gainDrag.current) return;
             gainDrag.current = null;
-            setDragCol(null);
             edits.end();
           }}
           onContextMenu={(e) => {
@@ -765,43 +870,48 @@ function ColumnRate({ rate }: { rate: Rate | undefined }) {
   );
 }
 
-function Side(props: Shared & { hover: Neuron | null; running: boolean }) {
-  const { view, mode, grads, focus, hover, hl, draft, running } = props;
+const RULER_HELP = "The ruler under it is fixed: its lit stretch is the bars' span.";
+
+function Side(props: Shared & { hover: Neuron | null; band: number | null; setBand: (b: number | null) => void }) {
+  const { view, mode, grads, focus, hover, hl, draft, running, rates, band, setBand } = props;
   if (focus) return <NeuronPanel {...props} focus={focus} />;
   const now = withDraft(view.layers, draft);
   if (mode === "g") {
     return (
       <div className="weights-side">
-        <ShareStream grads={grads} bands={view.layers.length} hover={hover} hl={hl} running={running} who={hover?.i !== undefined ? neuronLabel(view, hover.col, hover.i) : hl ? "weight" : ""} />
+        <ShareStream grads={grads} bands={view.layers.length} rates={rates} hover={hover} hl={hl} band={band} setBand={setBand} running={running} who={hover?.i !== undefined ? neuronLabel(view, hover.col, hover.i) : hl ? "weight" : ""} />
       </div>
     );
   }
   if (mode === "d" && view.ref) {
-    const delta = allWeights({ ...view, layers: difference(now, view.ref.layers) });
+    const delta = allParams({ layers: difference(now, view.ref.layers) });
     return (
       <div className="weights-side">
-        <div className="weights-side-fill" {...helpAttrs("Change", "How far each weight has moved. The ruler grows with the largest change.")}>
+        <div className="weights-side-fill" {...helpAttrs("Change", `How far each weight and bias has moved. ${RULER_HELP}`)}>
           <WeightsHistogram values={delta} ruler="grow" title={`Δ ${refLabel(view.ref.name)}`} className="weights-hist weights-hist-fill" />
         </div>
       </div>
     );
   }
-  const values = allWeights({ ...view, layers: now });
+  const values = allParams({ layers: now });
   return (
     <div className="weights-side">
-      <div {...helpAttrs("Weights now", "Every weight in this network, blue below zero, orange above.")}>
-        <WeightsHistogram values={values} ruler={rulerMax(props.layer.net)} title={`${values.length.toLocaleString()} weights`} />
+      <div className="weights-side-fill" {...helpAttrs("Weights now", `Every weight and bias, blue below zero, orange above. ${RULER_HELP}`)}>
+        <WeightsHistogram values={values} ruler={rulerMax(props.layer.net)} title={countLabel(values.length)} className="weights-hist weights-hist-fill" />
       </div>
     </div>
   );
 }
 
-/** Each band's share of the gradient over the last steps, stacked; pointing at the network lights its part. */
-function ShareStream({ grads, bands, hover, hl, running, who }: { grads: Grads | null; bands: number; hover: Neuron | null; hl: Link | null; running: boolean; who: string }) {
+/** Each band's share of the gradient over the last steps, stacked; pointing at the network lights its
+ * part, and pointing at a band lights its columns and links. A frozen band is hatched grey. */
+function ShareStream({ grads, bands, rates, hover, hl, band, setBand, running, who }: { grads: Grads | null; bands: number; rates: Rate[]; hover: Neuron | null; hl: Link | null; band: number | null; setBand: (b: number | null) => void; running: boolean; who: string }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const { w: W, h: H } = useSize(box);
+  const bandAtPoint = useRef<(x: number, y: number) => number | null>(() => null);
   useEffect(() => {
+    bandAtPoint.current = () => null;
     const g = paint(canvas.current, W, H);
     if (!g) return;
     const [ink, dim, faint, line] = ["--c-ink", "--c-ink-dim", "--c-ink-faint", "--c-line"].map(css);
@@ -817,18 +927,20 @@ function ShareStream({ grads, bands, hover, hl, running, who }: { grads: Grads |
       return;
     }
     const names = bandNames(bands);
+    const frozen = names.map((_, l) => !!rateOf(rates, l + 1)?.frozen);
     const hs = smoothShares(grads.shares);
     const n = hs.length;
-    const pad = { l: 40, r: 92, t: 32, b: 40 };
+    const pad = { l: 40, r: 104, t: 32, b: 40 };
     const iw = W - pad.l - pad.r;
     const ih = H - pad.t - pad.b;
     const X = (k: number) => pad.l + ((k + 300 - n) / 299) * iw;
     const Y = (v: number) => pad.t + ih - v * ih;
     const stacks = hs.map(stack);
-    const outline = hover && hover.i === undefined ? bandsOfColumn(hover.col, bands) : [];
-    const part: Record<number, number> = hover && hover.i !== undefined ? neuronShare(grads.layers, hover.col, hover.i) : hl ? { [hl.l]: linkShare(grads.layers, hl.l, hl.i, hl.j) } : {};
+    // a column's hover lights the band into it: the one its learning rate acts on
+    const outline = band !== null ? [band] : hover && hover.i === undefined && hover.col > 0 ? [hover.col - 1] : [];
+    const part: Record<number, number> = band !== null ? {} : hover && hover.i !== undefined ? neuronShare(grads.layers, hover.col, hover.i) : hl ? { [hl.l]: linkShare(grads.layers, hl.l, hl.i, hl.j) } : {};
     const dimmed = outline.length > 0 || Object.keys(part).length > 0;
-    const band = (lo: (k: number) => number, hi: (k: number) => number) => {
+    const shape = (lo: (k: number) => number, hi: (k: number) => number) => {
       g.beginPath();
       for (let k = 0; k < n; k++) (k ? g.lineTo : g.moveTo).call(g, X(k), Y(hi(k)));
       for (let k = n - 1; k >= 0; k--) g.lineTo(X(k), Y(lo(k)));
@@ -843,7 +955,10 @@ function ShareStream({ grads, bands, hover, hl, running, who }: { grads: Grads |
       const frac = part[l];
       const lit = outline.includes(l);
       g.fillStyle = colour;
-      if (dimmed && !lit) {
+      if (frozen[l]) {
+        g.filter = "saturate(0)";
+        g.globalAlpha = 0.3;
+      } else if (dimmed && !lit) {
         // the rest step back: grey and faint, so the lit part stands out in so little room
         g.filter = "saturate(0.15)";
         g.globalAlpha = frac !== undefined ? 0.4 : 0.22;
@@ -855,13 +970,31 @@ function ShareStream({ grads, bands, hover, hl, running, who }: { grads: Grads |
         g.shadowColor = colour;
         g.shadowBlur = 14;
       }
-      band(lo, hi);
+      shape(lo, hi);
       g.fill();
       g.filter = "none";
       g.shadowBlur = 0;
+      if (frozen[l]) {
+        // frozen: hatched, its share still shown, as training would push it
+        g.save();
+        shape(lo, hi);
+        g.clip();
+        g.globalAlpha = 0.5;
+        g.strokeStyle = css("--c-frozen");
+        g.lineWidth = 1;
+        g.beginPath();
+        for (let x = pad.l - ih; x < pad.l + iw; x += 6) {
+          g.moveTo(x, pad.t + ih);
+          g.lineTo(x + ih, pad.t);
+        }
+        g.stroke();
+        g.restore();
+      }
       if (lit) {
+        g.globalAlpha = 1;
         g.strokeStyle = ink;
         g.lineWidth = 1.5;
+        shape(lo, hi);
         g.stroke();
       }
       if (frac !== undefined) {
@@ -870,7 +1003,7 @@ function ShareStream({ grads, bands, hover, hl, running, who }: { grads: Grads |
         g.fillStyle = colour;
         g.shadowColor = colour;
         g.shadowBlur = 14;
-        band(lo, (k) => lo(k) + (hi(k) - lo(k)) * frac);
+        shape(lo, (k) => lo(k) + (hi(k) - lo(k)) * frac);
         g.fill();
         g.shadowBlur = 0;
         g.strokeStyle = ink;
@@ -878,10 +1011,10 @@ function ShareStream({ grads, bands, hover, hl, running, who }: { grads: Grads |
         g.stroke();
       }
       g.globalAlpha = 1;
-      g.fillStyle = frac !== undefined || lit ? ink : dimmed ? faint : dim;
+      g.fillStyle = frac !== undefined || lit ? ink : dimmed || frozen[l] ? faint : dim;
       g.font = frac !== undefined || lit ? "600 11.5px system-ui" : "11.5px system-ui";
       g.textAlign = "left";
-      const label = frac !== undefined ? `${who} ${Math.round(frac * 100)}%` : `${names[l]} ${Math.round((last[l][1] - last[l][0]) * 100)}%`;
+      const label = frac !== undefined ? `${who} ${Math.round(frac * 100)}%` : `${names[l]} ${frozen[l] ? "frozen" : `${Math.round((last[l][1] - last[l][0]) * 100)}%`}`;
       g.fillText(label, pad.l + iw + 6, labelYs[l]);
     }
     g.strokeStyle = line;
@@ -898,62 +1031,116 @@ function ShareStream({ grads, bands, hover, hl, running, who }: { grads: Grads |
     g.fillText("now", pad.l + iw, pad.t + ih + 14);
     g.textAlign = "left";
     g.fillText(`Clipped ${grads.clipped} / ${grads.of} steps`, 12, H - 8);
-  }, [grads, bands, hover, hl, running, who, W, H]);
+    // what is under the mouse: a band in the plot, or a band's label
+    bandAtPoint.current = (x, y) => {
+      if (x > pad.l + iw && y > pad.t - 6 && y < pad.t + ih + 10) {
+        let best: number | null = null;
+        labelYs.forEach((ly, l) => Math.abs(ly - 4 - y) < 7 && (best = l));
+        return best;
+      }
+      if (x < pad.l || x > pad.l + iw || y < pad.t || y > pad.t + ih) return null;
+      const k = Math.max(0, Math.min(n - 1, Math.round(((x - pad.l) / iw) * 299 - 300 + n)));
+      return bandAt(stacks[k], (pad.t + ih - y) / ih);
+    };
+  }, [grads, bands, rates, hover, hl, band, running, who, W, H]);
   return (
-    <div className="weights-side-fill" ref={box} {...helpAttrs("Gradient share by layer", "Each layer's share of the gradient, smoothed over the last 300 steps.", "Point at a column, neuron or weight to light its part")}>
-      <canvas ref={canvas} style={{ width: W, height: H }} />
+    <div className="weights-side-fill" ref={box} {...helpAttrs("Gradient share by layer", "Each layer's share of the gradient, smoothed over the last 300 steps. A frozen layer is hatched.", "Point at a band, a column, a neuron or a weight to light its part")}>
+      <canvas
+        ref={canvas}
+        style={{ width: W, height: H }}
+        onPointerMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          const b = bandAtPoint.current(e.clientX - r.left, e.clientY - r.top);
+          if (b !== band) setBand(b);
+        }}
+        onPointerLeave={() => band !== null && setBand(null)}
+      />
     </div>
   );
 }
 
-/** The picked neuron: its weights in and out as bars from a centre line, rows shrinking to fit. */
-function NeuronPanel({ layer, view, mode, grads, focus, setFocus, hl, setHl, draft, setDraft, setDragging }: Shared & { focus: { col: number; i: number } }) {
+const fmtAxis = (v: number) => (v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : +v.toPrecision(2) + "");
+const ROW_MIN = 4; // px: a wide layer's rows scroll rather than shrink further
+
+/** The picked neuron: its bias and its weights in and out, as bars from a zero line, under a scale;
+ * drag a bar along its own axis to change it. A wide layer's rows scroll. */
+function NeuronPanel({ layer, view, mode, grads, focus, setFocus, hl, setHl, draft, setDraft, setDragging, running }: Shared & { focus: { col: number; i: number } }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const { w: W, h: H } = useSize(box);
   const sizes = columnSizes(view);
   const bands = view.layers.length;
-  const edits = useEdits(layer, view, setDraft, setDragging);
-  const items = useRef<{ k: Link; hit: (x: number, y: number) => boolean }[]>([]);
-  const drag = useRef<{ link: Link; y: number; w0: number } | null>(null);
+  const edits = useEdits(layer, view, setDraft, setDragging, running);
+  type Row = { k: Link } | { bias: { l: number; i: number } };
+  const items = useRef<{ row: Row; perPx: number; hit: (x: number, y: number) => boolean }[]>([]);
+  const drag = useRef<{ row: Row; x: number; v0: number; perPx: number } | null>(null);
+  const [hoverBias, setHoverBias] = useState(false);
   const shown = shownLayers(view, mode, grads, draft);
   const now = withDraft(view.layers, draft);
   const val = (k: Link, ls = shown) => ls[k.l].w[k.i * ls[k.l].cols + k.j];
+  const biasOf = (ls: WeightLayer[]) => (focus.col > 0 ? ls[focus.col - 1]?.b?.[focus.i] : undefined);
   const nn = (c: number, i: number) => neuronLabel(view, c, i);
   const ks = linksOf(focus, sizes);
   const ins = ks.filter((k) => k.dir === "in");
   const outs = ks.filter((k) => k.dir === "out");
   const canEdit = mode !== "g";
+  const bias = biasOf(shown);
+  const hasBias = focus.col > 0 && !!view.layers[focus.col - 1]?.b;
+  const TOP = 34; // the title and the scale above the rows
+  const longest = Math.max(ins.length + (hasBias ? 1 : 0), outs.length);
+  const CH = Math.max(H, TOP + longest * ROW_MIN + 4);
 
   useEffect(() => {
-    const g = paint(canvas.current, W, H);
+    const g = paint(canvas.current, W, CH);
     if (!g) return;
     const [pos, neg, dim, faint, line, ink] = ["--c-accent", "--c-series-2", "--c-ink-dim", "--c-ink-faint", "--c-line", "--c-ink"].map(css);
     const mags = ks.map((k) => Math.abs(val(k))).sort((a, b) => a - b);
     const m = Math.max(mode === "w" ? 0.5 : 1e-9, mags[Math.floor((mags.length - 1) * 0.9)] ?? 0); // one huge weight does not shrink the rest
     items.current = [];
-    const groups = ([[ins, `IN · ${ins.length} from ${colName(focus.col - 1, bands)}`], [outs, `OUT · ${outs.length} to ${colName(focus.col + 1, bands)}`]] as const).filter(([a]) => a.length);
+    const groups = ([[ins, `IN · ${ins.length} from ${colName(focus.col - 1, bands)}`, hasBias], [outs, `OUT · ${outs.length} to ${colName(focus.col + 1, bands)}`, false]] as const).filter(([a]) => a.length);
     const gw = (W - (groups.length - 1) * 12) / groups.length;
-    groups.forEach(([arr, title], gi) => {
+    groups.forEach(([arr, title, withBias], gi) => {
       const x0 = gi * (gw + 12);
-      const top = 16;
-      const rh = Math.max(2, Math.min(16, (H - top - 2) / arr.length));
-      const cx = x0 + gw / 2 + (rh >= 10 ? 14 : 0);
-      const half = gw / 2 - (rh >= 10 ? 16 : 2);
+      const rows: { row: Row; v: number; name: string }[] = [
+        ...(withBias && bias !== undefined ? [{ row: { bias: { l: focus.col - 1, i: focus.i } }, v: bias, name: "bias" }] : []),
+        ...arr.map((k) => ({ row: { k } as Row, v: val(k), name: k.dir === "in" ? nn(k.l, k.j) : nn(k.l + 1, k.i) })),
+      ];
+      const rh = Math.max(ROW_MIN, Math.min(16, (CH - TOP - 2) / rows.length));
+      const labels = rh >= 10;
+      const cx = x0 + gw / 2 + (labels ? 14 : 0);
+      const half = gw / 2 - (labels ? 16 : 2);
       g.font = "600 11.5px system-ui";
       g.fillStyle = faint;
       g.textAlign = "left";
       g.fillText(title, x0, 11);
+      // the scale: zero in the middle, the bars' reach at the ends
+      g.font = "10.5px system-ui";
+      g.fillStyle = faint;
       g.strokeStyle = line;
+      g.lineWidth = 1;
       g.beginPath();
-      g.moveTo(cx + 0.5, top);
-      g.lineTo(cx + 0.5, top + rh * arr.length);
+      g.moveTo(cx - half, TOP - 4.5);
+      g.lineTo(cx + half, TOP - 4.5);
+      for (const x of [cx - half, cx, cx + half]) {
+        g.moveTo(Math.round(x) + 0.5, TOP - 8);
+        g.lineTo(Math.round(x) + 0.5, TOP - 2);
+      }
       g.stroke();
-      arr.forEach((k, r) => {
-        const v = val(k);
-        const y = top + r * rh;
+      g.textAlign = "left";
+      g.fillText(`−${fmtAxis(m)}`, cx - half, TOP - 10);
+      g.textAlign = "center";
+      g.fillText("0", cx, TOP - 10);
+      g.textAlign = "right";
+      g.fillText(`+${fmtAxis(m)}`, cx + half, TOP - 10);
+      g.strokeStyle = dim;
+      g.beginPath();
+      g.moveTo(Math.round(cx) + 0.5, TOP);
+      g.lineTo(Math.round(cx) + 0.5, TOP + rh * rows.length);
+      g.stroke();
+      rows.forEach(({ row, v, name }, r) => {
+        const y = TOP + r * rh;
         const len = Math.min(1, Math.abs(v) / m) * half;
-        const on = sameLink(k, hl);
+        const on = "k" in row ? sameLink(row.k, hl) : hoverBias;
         if (on) {
           g.fillStyle = ink;
           g.globalAlpha = 0.08;
@@ -961,27 +1148,38 @@ function NeuronPanel({ layer, view, mode, grads, focus, setFocus, hl, setHl, dra
         }
         g.fillStyle = v < 0 ? neg : pos;
         g.globalAlpha = on ? 1 : 0.85;
-        g.fillRect(v < 0 ? cx - len : cx, y + (rh > 3 ? 1 : 0), Math.max(1, len), Math.max(1, rh - (rh > 3 ? 2 : 0)));
+        const gap = rh > 5 ? 1 : 0;
+        g.fillRect(v < 0 ? cx - len : cx, y + gap, Math.max(1, len), Math.max(1, rh - 2 * gap));
         g.globalAlpha = 1;
-        if (rh >= 10) {
-          g.font = "11px system-ui";
-          g.fillStyle = dim;
-          g.fillText(k.dir === "in" ? nn(k.l, k.j) : nn(k.l + 1, k.i), x0, y + rh - 3);
+        if ("bias" in row) {
+          // the bias: its own row, set apart by a line under it
+          g.strokeStyle = line;
+          g.beginPath();
+          g.moveTo(x0, y + rh + 0.5);
+          g.lineTo(x0 + gw, y + rh + 0.5);
+          g.stroke();
         }
-        items.current.push({ k, hit: (x, yy) => x >= x0 && x <= x0 + gw && yy >= y && yy < y + rh });
+        if (labels || "bias" in row) {
+          g.font = "bias" in row ? "italic 11px system-ui" : "11px system-ui";
+          g.fillStyle = dim;
+          g.textAlign = "left";
+          g.fillText(name, x0, y + Math.min(rh, 13) - 3);
+        }
+        items.current.push({ row, perPx: m / half, hit: (x, yy) => x >= x0 && x <= x0 + gw && yy >= y && yy < y + rh });
       });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, mode, grads, focus, hl, draft, W, H]);
+  }, [view, mode, grads, focus, hl, hoverBias, draft, W, CH]);
 
   const hitAt = (e: React.PointerEvent | React.MouseEvent) => {
     const r = canvas.current!.getBoundingClientRect();
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
-    return items.current.find((it) => it.hit(x, y))?.k ?? null;
+    return items.current.find((it) => it.hit(x, y)) ?? null;
   };
   const read = hl && ks.some((k) => sameLink(k, hl)) ? hl : null;
-  const v = read ? val(read) : 0;
+  const v = read ? val(read) : hoverBias && bias !== undefined ? bias : 0;
+  const prefix = mode === "d" ? "Δ " : mode === "g" ? "∇ " : "";
   return (
     <div className="weights-side">
       <div className="weights-nhead">
@@ -993,24 +1191,34 @@ function NeuronPanel({ layer, view, mode, grads, focus, setFocus, hl, setHl, dra
           <CloseIcon />
         </button>
       </div>
-      <div className="weights-side-fill" ref={box} {...helpAttrs("Weights in and out", canEdit ? "Drag a bar up or down to change that weight." : "How hard training pushes each weight in and out.", canEdit ? `Right-click goes back to the ${latestPoint(view)} weight` : undefined)}>
+      <div className="weights-side-fill weights-side-scroll" ref={box} {...helpAttrs("Weights in and out", canEdit ? "The neuron's bias and every weight into and out of it, as bars from zero." : "How hard training pushes the neuron's bias and each weight in and out.", canEdit ? `Drag left or right · right-click goes back to the ${latestPoint(view)} value` : undefined)}>
         <canvas
           ref={canvas}
-          style={{ width: W, height: H }}
+          style={{ width: W, height: CH }}
           onPointerMove={(e) => {
             const d = drag.current;
-            if (d) return edits.link(d.link, +(d.w0 - (e.clientY - d.y) / 40).toFixed(3));
-            const k = hitAt(e);
+            if (d) {
+              const value = +(d.v0 + (e.clientX - d.x) * d.perPx).toFixed(3);
+              return "k" in d.row ? edits.link(d.row.k, value) : edits.bias(d.row.bias.l, d.row.bias.i, value);
+            }
+            const it = hitAt(e);
+            const k = it && "k" in it.row ? it.row.k : null;
             if (!sameLink(k, hl)) setHl(k);
-            e.currentTarget.style.cursor = k && canEdit ? "ns-resize" : "default";
+            const b = !!it && "bias" in it.row;
+            if (b !== hoverBias) setHoverBias(b);
+            e.currentTarget.style.cursor = it && canEdit ? "ew-resize" : "default";
           }}
-          onPointerLeave={() => !drag.current && setHl(null)}
+          onPointerLeave={() => {
+            if (drag.current) return;
+            setHl(null);
+            setHoverBias(false);
+          }}
           onPointerDown={(e) => {
             if (e.button !== 0 || !canEdit) return;
-            const k = hitAt(e);
-            if (!k) return;
+            const it = hitAt(e);
+            if (!it) return;
             e.currentTarget.setPointerCapture(e.pointerId);
-            drag.current = { link: k, y: e.clientY, w0: val(k, now) };
+            drag.current = { row: it.row, x: e.clientX, perPx: it.perPx, v0: "k" in it.row ? val(it.row.k, now) : (biasOf(now) ?? 0) };
           }}
           onPointerUp={() => {
             if (!drag.current) return;
@@ -1019,8 +1227,11 @@ function NeuronPanel({ layer, view, mode, grads, focus, setFocus, hl, setHl, dra
           }}
           onContextMenu={(e) => {
             e.preventDefault();
-            const k = hitAt(e);
-            if (k) edits.restoreLink(k);
+            if (!canEdit) return;
+            const it = hitAt(e);
+            if (!it) return;
+            if ("k" in it.row) edits.restoreLink(it.row.k);
+            else edits.restoreBias(it.row.bias.l, it.row.bias.i);
           }}
         />
       </div>
@@ -1030,7 +1241,12 @@ function NeuronPanel({ layer, view, mode, grads, focus, setFocus, hl, setHl, dra
             <b>
               {nn(read.l, read.j)} → {nn(read.l + 1, read.i)}
             </b>{" "}
-            <span data-sign={v < 0 ? "neg" : "pos"}>{(mode === "d" ? "Δ " : mode === "g" ? "∇ " : "") + signed(v)}</span>
+            <span data-sign={v < 0 ? "neg" : "pos"}>{prefix + signed(v)}</span>
+          </>
+        )}
+        {!read && hoverBias && bias !== undefined && (
+          <>
+            <b>bias</b> <span data-sign={v < 0 ? "neg" : "pos"}>{prefix + signed(v)}</span>
           </>
         )}
       </div>

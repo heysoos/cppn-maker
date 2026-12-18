@@ -53,8 +53,11 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
   const mayRestart = async () =>
     layer.trained_steps === 0 ||
     (await ask("Start this layer again?", `It has been trained for ${layer.trained_steps} steps. This change starts its network again from the seed. You can undo it.`, "Start again"));
+  /** Whether the change went ahead: a trained layer asks first. */
   const restart = async (props: NetProps) => {
-    if (await mayRestart()) set(props);
+    if (!(await mayRestart())) return false;
+    set(props);
+    return true;
   };
   /** A preset is the whole recipe (already merged with what is locked), its latent and its weights: one undo step. */
   const applyPreset = async (recipe: PresetRecipe) => {
@@ -163,7 +166,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         {showVariations && <Variations layer={layer} mayRestart={mayRestart} />}
       </Section>
 
-      <Section title="Presets" help="Built-in: a shape, the rest at defaults. Saved: shape, inputs, zoom, output; weights if kept, else from the seed.">
+      <Section title="Presets" folded help="Built-in: a shape, the rest at defaults. Saved: shape, inputs, zoom, output; weights if kept, else from the seed.">
         <PresetGrid layer={layer} onApply={(recipe) => void applyPreset(recipe)} />
       </Section>
 
@@ -185,7 +188,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
         </InputsEditor>
       </Section>
 
-      <Section title="Layers">
+      <Section title="Layers" folded>
         <ShapeRows layer={layer} onWidths={(widths) => void restart({ widths })} onActivations={(activations) => set({ activations })} />
         <Setting
           spec={NETWORK.activation}
@@ -223,7 +226,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
       </Section>
 
       <Section title="Weights" actions={<WeightsActions layer={layer} />}>
-        <StartingWeights layer={layer} restart={(props) => void restart(props)} reseed={() => void reseed(newSeed())} />
+        <StartingWeights layer={layer} restart={restart} reseed={() => void reseed(newSeed())} />
       </Section>
 
       <Section title="Output" actions={<LockButton lockKey={`${id}/output`} what="Colour output" />}>
@@ -264,6 +267,7 @@ export function NetworkTab({ layer }: { layer: CPPNLayer }) {
 
       <Section
         title="Latent"
+        folded
         actions={
           <div className="row">
             {trainedZ && trainedZ.length === layer.z.length && (

@@ -18,7 +18,7 @@ import { maxPoints, othersKey, shownPoints, storedPoints } from "../training";
 import { fromDoc, shapeFrom, type Frac, type Patches } from "../patches";
 import { PatchStrip, usePatches } from "./PatchStrip";
 import { GoalChart } from "./GoalChart";
-import { RatesLink, RatesMark } from "./RatesLink";
+import { KeepColourFixed, RatesLink, RatesMark } from "./RatesLink";
 import { gridDots, samplingHint, type Samples } from "../kit/samples";
 import { afterRemove, selectedGoal } from "../kit/goals";
 import { AnchorIcon, Bars, Block, CheckedPicture, Choice, FadeProfile, helpAttrs, Setting } from "../kit";
@@ -1170,7 +1170,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
         </LrGroup>
         <RatesLink layer={layer} />
         <Setting spec={TRAIN.optimizer} value={spec.optimizer} onChange={(optimizer) => set({ optimizer: optimizer as TrainSpec["optimizer"] })} />
-        <Setting spec={TRAIN.freeze_readout} value={spec.trainable === "freeze_readout"} onChange={(on) => set({ trainable: on ? "freeze_readout" : "all" })} />
+        <KeepColourFixed layer={layer} />
       </Section>
 
       <Section title="Warmup and gradients" folded>

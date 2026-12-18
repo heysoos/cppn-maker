@@ -109,7 +109,7 @@ export const TRAIN = {
   }),
   freeze_readout: flag({
     label: "Keep the colour layer fixed",
-    help: "Trains every layer except the last, which turns features into colours: the palette stays, the shapes change.",
+    help: "Freezes Out in ∇ Gradients, the layer that turns features into colours: the palette stays, the shapes change.",
     default: false,
   }),
   resolution: choice<number>({

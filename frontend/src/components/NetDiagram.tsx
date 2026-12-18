@@ -4,7 +4,7 @@
 // a glyph or the output to step through the choices; right-click puts a part back.
 import { useState } from "react";
 import type { CPPNLayer, NetworkSpec } from "../protocol";
-import { paramCount } from "../randomize";
+import { paramShort, paramTotal } from "../weights/draws";
 import { useApp } from "../state/store";
 import { helpAttrs } from "../kit/help";
 import { activationHelp, activationPath, layerGlyph } from "../kit/glyphs";
@@ -12,7 +12,7 @@ import { netGeometry, OUT_X_FROM_RIGHT, PILL_W, type Bar } from "../kit/netGeome
 import { addLayer, dragUnits, MOST_LAYERS, nextOutput } from "../kit/netEdit";
 import { NETWORK } from "../settings/network";
 import { InputThumb } from "./InputsEditor";
-import { imagePills, inputColumns } from "../layers/imageInputs";
+import { imagePills } from "../layers/imageInputs";
 
 const W = 376;
 const H = 196;
@@ -58,7 +58,6 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
   const colourChans = net.output === "mono" ? null : OUT_CHANNELS[net.output];
   const chans = colourChans && net.alpha ? [...colourChans, ALPHA_CHANNEL] : colourChans;
   const out = chans ? { top: g.mid - (chans.length * 22 - 4) / 2, h: chans.length * 22 - 4 } : { top: g.mid - 34, h: 68 };
-  const weights = paramCount(net.widths, inputColumns(net), net.z_dim, (net.output === "mono" ? 1 : 3) + (net.alpha ? 1 : 0));
   const zMax = Math.max(1, ...layer.z.map(Math.abs));
 
   return (
@@ -216,7 +215,7 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
         </g>
       </g>
       <text className="net-count" x={W - 2} y={H - 2} textAnchor="end">
-        {weights >= 1000 ? `${(weights / 1000).toFixed(1)}k` : weights} weights
+        {paramShort(paramTotal(net))}
       </text>
     </svg>
   );
