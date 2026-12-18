@@ -116,3 +116,27 @@ def test_bad_init_settings_are_refused(change):
         setattr(doc.layers[0].net, key, value)
     with pytest.raises(DocumentError):
         validate(doc)
+
+
+TANH_GAIN = 5 / 3  # PyTorch's recommended gain for tanh
+
+
+def test_xavier_is_the_glorot_draw_with_zero_biases():
+    net = build_network(_spec("xavier", init_weight=9.0, init_bias=1.5), "cpu")  # the scales do not apply
+    w = net.hidden[1].weight  # 64 -> 64
+    assert w.std().item() == pytest.approx(TANH_GAIN * (2 / (64 + 64)) ** 0.5, rel=0.1)
+    assert torch.count_nonzero(net.hidden[1].bias) == 0
+    fan_in, fan_out = net.readout.in_features, net.readout.out_features
+    assert net.readout.weight.std().item() == pytest.approx((2 / (fan_in + fan_out)) ** 0.5, rel=0.5)
+
+
+def test_kaiming_is_the_he_draw_with_zero_biases():
+    net = build_network(_spec("kaiming", init_weight=9.0, init_bias=1.5), "cpu")
+    assert net.hidden[1].weight.std().item() == pytest.approx(TANH_GAIN / 8, rel=0.1)
+    assert torch.count_nonzero(net.hidden[1].bias) == 0
+    assert net.readout.weight.std().item() == pytest.approx(net.readout.in_features**-0.5, rel=0.5)
+
+
+@pytest.mark.parametrize("init", ["xavier", "kaiming"])
+def test_standard_draws_ignore_the_scales(init):
+    assert shape_signature(_spec(init, init_weight=1.0)) == shape_signature(_spec(init, init_weight=8.0, init_bias=2.0))

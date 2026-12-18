@@ -36,7 +36,9 @@ _OUT_CHANNELS = {"rgb": 3, "hsv": 3, "mono": 1, "rgba": 4}
 # one cycle to s (multi-scale, like natural textures).
 FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")
 SPAN = 4.0  # the coordinates' span at the default reach (-2..2): the scale counts cycles across it
-INITS = ("classic", "normal", "orthogonal", "student_t", "sparse")  # NetworkSpec.init
+INITS = ("classic", "normal", "orthogonal", "student_t", "sparse", "xavier", "kaiming")  # NetworkSpec.init
+STANDARD_INITS = ("xavier", "kaiming")  # the textbook training starts: fixed spreads, zero biases
+TANH_GAIN = 5.0 / 3.0  # torch.nn.init.calculate_gain("tanh")
 READOUT_GAIN = 2.0  # the readout's spread, times init_weight / sqrt(fan-in): colours well into the sigmoid's curve
 T_CLAMP = 8.0  # Student-t draws are cut off at this many spreads, so one weight cannot swamp a picture
 WAVES_GAIN = 2.5  # inp's bound times sqrt(fourier_dim): first-layer sums of about unit size
@@ -119,6 +121,8 @@ def shape_signature(spec: NetworkSpec) -> tuple:
 def _init_signature(spec: NetworkSpec) -> tuple:
     if spec.init == "classic":
         return ()  # as before the setting existed
+    if spec.init in STANDARD_INITS:
+        return (spec.init,)  # the scales do not apply
     return (spec.init, spec.init_weight, spec.init_bias, spec.init_nu, spec.init_k)
 
 
@@ -306,6 +310,9 @@ def _init(net: CPPNNet, spec: NetworkSpec) -> None:
 def _init_scheme(net: CPPNNet, spec: NetworkSpec, g: torch.Generator) -> None:
     """A tanh network's weights by spec.init: each spread init_weight / sqrt(fan-in), the first
     layer's inputs and latent as one matrix; hidden biases normal with spread init_bias."""
+    if spec.init in STANDARD_INITS:
+        _init_standard(net, spec, g)
+        return
     n_in = net.inp.in_features
     first = _matrix(net.inp.out_features, n_in + spec.z_dim, spec, g)
     net.inp.weight.copy_(first[:, :n_in])
@@ -314,6 +321,24 @@ def _init_scheme(net: CPPNNet, spec: NetworkSpec, g: torch.Generator) -> None:
         lin.weight.copy_(_matrix(lin.out_features, lin.in_features, spec, g))
         _normal(lin.bias, spec.init_bias, g)
     net.readout.weight.copy_(_matrix(net.readout.out_features, net.readout.in_features, spec, g) * READOUT_GAIN)
+
+
+def _init_standard(net: CPPNNet, spec: NetworkSpec, g: torch.Generator) -> None:
+    """Xavier (Glorot) or Kaiming (He) normal draws with tanh's gain, zero biases: the starts that
+    keep a deep network's signals and gradients steady, for training. The readout has gain 1."""
+
+    def draw(rows: int, cols: int, gain: float) -> torch.Tensor:
+        std = gain * (math.sqrt(2.0 / (rows + cols)) if spec.init == "xavier" else 1.0 / math.sqrt(cols))
+        return torch.randn(rows, cols, generator=g) * std
+
+    n_in = net.inp.in_features
+    first = draw(net.inp.out_features, n_in + spec.z_dim, TANH_GAIN)
+    net.inp.weight.copy_(first[:, :n_in])
+    net.zin.weight.copy_(first[:, n_in:])
+    for lin in net.hidden:
+        lin.weight.copy_(draw(lin.out_features, lin.in_features, TANH_GAIN))
+        lin.bias.zero_()
+    net.readout.weight.copy_(draw(net.readout.out_features, net.readout.in_features, 1.0))
 
 
 def _matrix(rows: int, cols: int, spec: NetworkSpec, g: torch.Generator) -> torch.Tensor:
