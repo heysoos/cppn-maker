@@ -1,11 +1,11 @@
 // Training a CPPN layer: what to aim for, how fast to learn, and a live view of the losses.
 // Settings are ordinary document edits; the engine re-reads them every few milliseconds, so
 // everything here can be changed while a run is going.
-import type { PointerEvent as RPointerEvent, ReactNode, RefObject } from "react";
+import type { CSSProperties, PointerEvent as RPointerEvent, ReactNode, RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
 import { chooseImage, send } from "../net/socket";
 import { DEFAULT_TRAIN, type CPPNLayer, type HistoryRow, type Objective, type TrainEvent, type TrainSpec } from "../protocol";
-import { EVENT_KINDS, eventMarks, markHelp, type EventMark } from "../kit/events";
+import { EVENT_KINDS, eventMarks, markHelp, rateSteps, type EventMark } from "../kit/events";
 import { CHART_FULL, lossAxis, panView, pinnedHeight, shownSteps, wheelZooms, zoomView, type ChartView } from "../kit/chartView";
 import { channelChoices, toggleChannel, trainedChannels } from "../channels";
 import { useApp } from "../state/store";
@@ -148,7 +148,7 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
     g.lineWidth = 1;
     if (history.length < 2) {
       g.textAlign = "center";
-      g.fillText("The losses will be drawn here as training runs.", w / 2, h / 2);
+      g.fillText("Loss", w / 2, h / 2);
       setReadout(null);
       return;
     }
@@ -235,6 +235,19 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
     g.lineTo(crisp(left), crisp(bottom));
     g.lineTo(right, crisp(bottom));
     g.stroke();
+
+    // where the layer's learning rates (per column, neuron or weight) were changed: a tick on the step axis
+    g.strokeStyle = accent;
+    g.lineWidth = 2;
+    for (const step of rateSteps(events)) {
+      if (step < x0 || step > x1) continue;
+      const x = crisp(X(step));
+      g.beginPath();
+      g.moveTo(x, bottom - 6);
+      g.lineTo(x, bottom);
+      g.stroke();
+    }
+    g.lineWidth = 1;
 
     // where the learning rate changed: every jump, and a smooth schedule (warmup, cosine) only
     // where it has moved a quarter since the last mark; labels only where they fit
@@ -335,7 +348,7 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
       }
       setReadout(best);
     } else setReadout(null);
-  }, [history, objectives, theme, hover, pointed, x0, x1, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [history, objectives, events, theme, hover, pointed, x0, x1, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomed = view !== null && drawn;
   return (
@@ -370,7 +383,7 @@ function LossChart({ history, objectives, events, height }: { history: HistoryRo
           e.preventDefault();
           setView(null);
         }}
-        {...helpAttrs("Losses", "The loss of each goal over the run: lower is closer. Dashed lines mark learning-rate changes.", "Point to read a step · Ctrl+wheel zooms · drag moves along the run · right-click shows it all")}
+        {...helpAttrs("Losses", "Loss of each goal per step; lower is closer. Dashed lines: learning rate. Ticks: layer rates.", "Point to read a step · Ctrl+wheel zooms · drag moves along the run · right-click shows it all")}
       />
       <div ref={stripRef} className="kit-events" {...helpAttrs("Changes", "Where settings were changed during the run. Point at a mark to read what changed.")}>
         {marks.map((m) => {
@@ -937,15 +950,24 @@ function LrSchedule({ step, ...input }: LrInput & { step: number }) {
         0
       </text>
       <text x={width} y={H - 2} textAnchor="end">
-        {p.stop ? `stop at ${steps(p.stop)} steps` : `${steps(p.span)} steps, then on until you stop it`}
+        {p.stop ? `stop at ${steps(p.stop)} steps` : `${steps(p.span)} steps, then on`}
       </text>
     </svg>
   );
 }
 
+/** Where the schedule pops up: beside the side panel, over the canvas, level with the settings, so it covers none of them. */
+function popPlace(group: HTMLElement | null): CSSProperties {
+  const side = group?.closest(".side")?.getBoundingClientRect();
+  if (!group || !side) return {};
+  const top = group.getBoundingClientRect().top;
+  return { top: Math.max(8, Math.min(top, window.innerHeight - 140)), right: window.innerWidth - side.left + 8 };
+}
+
 /** The settings the schedule explains, with the schedule over them while one is under the mouse or
  * being dragged (docs/ui-style.md: a picture of several settings together shows when it helps). */
 function LrGroup({ children, chart }: { children: ReactNode; chart: ReactNode }) {
+  const groupRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState(false);
   const [drag, setDrag] = useState(false);
   useEffect(() => {
@@ -955,10 +977,10 @@ function LrGroup({ children, chart }: { children: ReactNode; chart: ReactNode })
     return () => window.removeEventListener("pointerup", up);
   }, [drag]);
   return (
-    <div className="kit-lr-group" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onPointerDown={() => setDrag(true)}>
+    <div ref={groupRef} className="kit-lr-group" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)} onPointerDown={() => setDrag(true)}>
       {(hover || drag) && (
-        <div className="kit-lr-pop">
-          <div className="kit-lr-title">Learning rate over the run</div>
+        <div className="kit-lr-pop" style={popPlace(groupRef.current)}>
+          <div className="kit-lr-title">LR schedule</div>
           {chart}
         </div>
       )}

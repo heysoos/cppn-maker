@@ -569,7 +569,7 @@ svg [data-lit] {
   stroke-dasharray: 3 2;
 }
 
-/* The schedule floats over the section above the learning-rate settings while one is in use. */
+/* The schedule floats beside the side panel, over the canvas, while a learning-rate setting is in use. */
 .kit-lr-group {
   position: relative;
   display: flex;
@@ -578,11 +578,9 @@ svg [data-lit] {
 }
 
 .kit-lr-pop {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 6px);
-  z-index: 5;
+  position: fixed;
+  width: 240px;
+  z-index: 20;
   padding: 8px;
   background: var(--c-raised);
   border: 1px solid var(--c-line);
@@ -1123,6 +1121,12 @@ path.net-wire {
   margin: 3px 1px 0;
   background: var(--c-field);
   border-radius: 2px;
+}
+
+/* no changes yet: no strip (it stays in the page, at no height, so its width is still known) */
+.kit-events:empty {
+  height: 0;
+  margin-top: 0;
 }
 
 .kit-event {
