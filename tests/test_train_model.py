@@ -105,7 +105,7 @@ def test_set_train_rejects_bad_input_and_missing_targets(session):
     assert session.state() == before
 
 
-def test_a_new_seed_or_shape_marks_the_layer_untrained(session):
+def test_a_new_seed_marks_the_layer_untrained_and_a_new_shape_does_not(session):
     layer = session.doc.layers[0]
     layer.trained_steps = 80
     session.apply({"op": "set_layer", "id": layer.id, "props": {"opacity": 0.5}})
@@ -113,7 +113,6 @@ def test_a_new_seed_or_shape_marks_the_layer_untrained(session):
     session.apply({"op": "set_net", "id": layer.id, "props": {"coord_scale": 3.0}})
     assert session.doc.layers[0].trained_steps == 80  # same network, weights kept
     session.apply({"op": "set_net", "id": layer.id, "props": {"widths": [8, 8]}})
-    assert session.doc.layers[0].trained_steps == 0
-    session.doc.layers[0].trained_steps = 80
+    assert session.doc.layers[0].trained_steps == 80  # reshaped: the weights that fit are kept
     session.apply({"op": "reseed", "id": layer.id, "seed": 9})
     assert session.doc.layers[0].trained_steps == 0
