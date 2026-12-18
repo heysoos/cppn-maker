@@ -174,6 +174,14 @@ uniform bool uMaskOverlay; // draw the layer unmasked, tinted red where its mask
 uniform bool uFromEffects; // uLayer is the layer after its effects: premultiplied, strokes in
 uniform float uOpacity;
 uniform int uBlend;
+// The kept picture of the whole canvas (and of the mask), drawn where the raster on show does not
+// reach after the view moved, until the new one arrives: no empty bands in the meantime.
+uniform sampler2D uWhole;
+uniform mat3 uWholeUv;
+uniform bool uHasWhole;
+uniform sampler2D uWholeMask;
+uniform mat3 uWholeMaskUv;
+uniform bool uHasWholeMask;
 out vec4 outColor;
 ${BLEND_LIB}
 ${SOURCE_LIB}
@@ -191,13 +199,18 @@ void main() {
     as = fx.a * uOpacity;
   } else {
     vec4 src = layerSource(uv);
+    if (uHasWhole && !inside(uv)) {
+      vec2 wuv = (uWholeUv * vec3(vDoc, 1.0)).xy;
+      if (inside(wuv)) src = texture(uWhole, wuv);
+    }
     cs = src.rgb;
     as = src.a * uOpacity;
   }
   float shown = 1.0; // the layer's own mask
   if (uHasMask) {
     vec2 muv = (uMaskUv * vec3(vDoc, 1.0)).xy;
-    float m = inside(muv) ? texture(uMask, muv).r : 0.0;
+    vec2 wmuv = (uWholeMaskUv * vec3(vDoc, 1.0)).xy;
+    float m = inside(muv) ? texture(uMask, muv).r : uHasWholeMask && inside(wmuv) ? texture(uWholeMask, wmuv).r : 0.0;
     shown = uMaskInvert ? 1.0 - m : m;
   }
   vec2 pv = pendUv(vDoc);
