@@ -91,6 +91,11 @@ any time.
 - **+ Effect** opens tiles grouped by kind (Colour, Blur, Edges, Tone, Alpha, Distort, Stylise);
   each tile shows the effect on this layer. Blur, Sharpen, Edges, Threshold, Colour to alpha, Choke,
   Twirl and Mirror, and in **Colour**: **Tone curve**, **Hue / saturation** and **Invert**.
+- **+ Effect** shows only your pinned effects (ten to start with); right-click a tile to unpin it.
+  **All effects…** at its foot, the square button beside + Effect, or **Tab** over the canvas or
+  the Effects tab opens every effect in a window: type to search, arrows move, Enter or a click
+  adds, Shift-click adds and keeps it open, Esc closes. The pin on a row puts it in + Effect;
+  right-click a pin to go back to the default pins. Pins belong to the app, not the project.
 - **Colour** is done with effects, so it can sit anywhere in the chain (before a Threshold, after
   a Blur). **Tone curve** has a curve per channel (All, R, G, B, and A for transparency): click to
   add a point and drag it, drag it out or right-click it to remove it; the histogram behind is the

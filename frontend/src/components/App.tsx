@@ -17,6 +17,7 @@ import { NetworkTab } from "./NetworkTab";
 import { TopBar } from "./TopBar";
 import { TrainTab } from "./TrainTab";
 import { WeightsDrawer } from "./WeightsDrawer";
+import { AllEffectsHost } from "../effects/AllEffects";
 import { EffectsTab, tabLabel } from "../effects/EffectsTab";
 import { Icon } from "../effects/icons";
 
@@ -305,6 +306,7 @@ export function App() {
       {dialog === "new" && <NewDocDialog />}
       {dialog === "export" && <ExportDialog />}
       {dialog === "canvas" && <CanvasSizeDialog />}
+      <AllEffectsHost />
       <ConfirmDialog />
       <RecoveryDialog />
     </div>

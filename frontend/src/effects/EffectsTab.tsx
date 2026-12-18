@@ -14,6 +14,8 @@ import { canvasRect } from "../render/scheduler";
 import { thumbAsk } from "../render/thumbs";
 import type { AmountSpec, ChoiceSpec, FlagSpec } from "../settings/spec";
 import { newGestureId, useApp } from "../state/store";
+import { useUi } from "../actions";
+import { pins, usePins } from "./effectList";
 import { settingFor } from "./catalogue";
 import { EffectIcon, Icon, type IconName } from "./icons";
 
@@ -47,29 +49,29 @@ export function paramIcon(p: Pick<EffectParam, "name" | "kind" | "unit">): IconN
 }
 
 /** The layer's own picture, of the whole canvas, as the engine draws it: every tile here is drawn from it. */
-function useLayerPicture(layer: Layer): RawPicture | null {
+export function useLayerPicture(layer: Layer | null, view = "effects"): RawPicture | null {
   const [raw, setRaw] = useState<RawPicture | null>(null);
-  const key = useApp((s) => s.renderKeys[layer.id]);
+  const key = useApp((s) => (layer ? s.renderKeys[layer.id] : undefined));
   const busy = useApp((s) => s.gestures > 0);
   const doc = useApp((s) => s.doc);
   const aspect = doc ? doc.canvas.width_px / doc.canvas.height_px : 1;
   const width = aspect >= 1 ? PIC : Math.max(8, Math.round(PIC * aspect));
   const height = aspect >= 1 ? Math.max(8, Math.round(PIC / aspect)) : PIC;
   useEffect(() => {
-    if (!doc || !key || busy) return;
-    const ask = thumbAsk(layer.id, "effects");
+    if (!doc || !layer || !key || busy) return;
+    const ask = thumbAsk(layer.id, view);
     const off = onFrame("thumb", (frame) => ask.takes(frame.header) && setRaw(rawPicture(frame)));
     const timer = window.setTimeout(() => sendMessage({ type: "render", layer: layer.id, kind: "thumb", region: { ...canvasRect(doc), width, height }, req: ask.req, slot: ask.slot }), 300);
     return () => {
       window.clearTimeout(timer);
       off();
     };
-  }, [layer.id, key, busy, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [layer?.id, key, busy, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
   return raw;
 }
 
 /** A picture of the layer as the canvas shows it, through its first `upTo` switched-on steps. */
-function Pic({ raw, look, upTo }: { raw: RawPicture | null; look: Look; upTo?: number }) {
+export function Pic({ raw, look, upTo }: { raw: RawPicture | null; look: Look; upTo?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const catalogue = useApp((s) => s.effectCatalogue);
   // only what this picture shows: an edit to a later step leaves it alone
@@ -128,7 +130,7 @@ export function dropTo(from: number, slot: number): number | null {
 }
 
 /** The dumbbell mark of an effect training does not see exactly. `full` adds its words. */
-function TrainingMark({ spec, full }: { spec: EffectSpec; full?: boolean }) {
+export function TrainingMark({ spec, full }: { spec: EffectSpec; full?: boolean }) {
   const badge = trainingBadge(spec);
   if (!badge) return null;
   const soft = spec.training === "soft";
@@ -144,6 +146,10 @@ export function EffectsTab({ layer }: { layer: Layer }) {
   const catalogue = useApp((s) => s.effectCatalogue);
   const chosen = useApp((s) => s.selectedEffect[layer.id]);
   const [picking, setPicking] = useState(false);
+  const windowOpen = useUi((s) => s.dialog === "effects");
+  useEffect(() => {
+    if (windowOpen) setPicking(false); // the window takes over from the picker
+  }, [windowOpen]);
   const effects = layer.effects;
   const found = effects.findIndex((e) => e.id === chosen);
   const sel = found >= 0 ? found : effects.length - 1;
@@ -159,6 +165,9 @@ export function EffectsTab({ layer }: { layer: Layer }) {
         <button type="button" className="button button-primary fx-add" aria-expanded={picking} onClick={() => setPicking(!picking)} {...helpAttrs("+ Effect", "Adds an effect after the last step.")}>
           <Icon name="plus" />
           Effect
+        </button>
+        <button type="button" className="button fx-all" aria-label="All effects" onClick={() => useUi.getState().open("effects")} {...helpAttrs("All effects", "Every effect in a window, with search. Pin effects there to choose what + Effect shows.", "Click or Tab opens it")}>
+          <Icon name="all" />
         </button>
       </div>
       {picking && <Picker layer={layer} raw={raw} onClose={() => setPicking(false)} />}
@@ -212,10 +221,11 @@ function ThroughSwitch({ layer }: { layer: Extract<Layer, { kind: "cppn" }> }) {
   );
 }
 
-/** + Effect: every kind of effect, grouped, each tile a picture of this layer with that effect added. */
+/** + Effect: the pinned effects, grouped, each tile a picture of this layer with that effect added; then the way to all of them. */
 function Picker({ layer, raw, onClose }: { layer: Layer; raw: RawPicture | null; onClose: () => void }) {
   const catalogue = useApp((s) => s.effectCatalogue);
   const sendCmd = useApp((s) => s.sendCmd);
+  const pinned = usePins(catalogue);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -243,7 +253,7 @@ function Picker({ layer, raw, onClose }: { layer: Layer; raw: RawPicture | null;
     };
   }, [onClose]);
   const groups = new Map<string, EffectSpec[]>();
-  for (const spec of Object.values(catalogue)) groups.set(spec.group, [...(groups.get(spec.group) ?? []), spec]);
+  for (const spec of Object.values(catalogue)) if (pinned.has(spec.kind)) groups.set(spec.group, [...(groups.get(spec.group) ?? []), spec]);
   return (
     <div ref={box} className="fx-picker" role="menu" aria-label="Effects">
       {[...groups].map(([group, specs]) => (
@@ -260,7 +270,11 @@ function Picker({ layer, raw, onClose }: { layer: Layer; raw: RawPicture | null;
                   sendCmd({ op: "add_effect", id: layer.id, kind: spec.kind });
                   onClose();
                 }}
-                {...helpAttrs(spec.label, spec.help, "Click adds it after the last step")}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  pins.toggle(spec.kind);
+                }}
+                {...helpAttrs(spec.label, spec.help, "Click adds it after the last step · right-click unpins")}
               >
                 <Pic raw={raw} look={pickerLook(layer, spec.kind)} />
                 <span className="fx-picker-name">
@@ -278,13 +292,28 @@ function Picker({ layer, raw, onClose }: { layer: Layer; raw: RawPicture | null;
           </div>
         </div>
       ))}
-      {!groups.size && <p className="caption">The engine has not sent its effects yet.</p>}
-      {Object.values(catalogue).some((spec) => spec.example) && (
+      {!Object.keys(catalogue).length && <p className="caption">The engine has not sent its effects yet.</p>}
+      {Object.keys(catalogue).length > 0 && !groups.size && <p className="caption">Nothing is pinned. Pin effects in All effects to show them here.</p>}
+      {[...groups.values()].flat().some((spec) => spec.example) && (
         <p className="caption fx-picker-legend">
           <Icon name="flask" size={12} />
           has an example
         </p>
       )}
+      <button
+        type="button"
+        className="fx-all-row"
+        onClick={() => {
+          onClose();
+          useUi.getState().open("effects");
+        }}
+        {...helpAttrs("All effects", "Every effect in a window, with search. Pin effects there to choose what + Effect shows.", "Click or Tab opens it")}
+      >
+        <Icon name="all" />
+        All effects…
+        <span className="fx-all-n">{Object.keys(catalogue).length}</span>
+        <kbd>Tab</kbd>
+      </button>
     </div>
   );
 }

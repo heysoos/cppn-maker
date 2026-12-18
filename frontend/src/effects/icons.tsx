@@ -27,6 +27,9 @@ const PATHS = {
   keep: '<circle cx="8" cy="8" r="6"/><path d="M5 8h6"/>',
   swirl: '<path d="M8 8a1.4 1.4 0 0 1 1.4 1.4A2.8 2.8 0 0 1 6.6 12.2 4.2 4.2 0 0 1 2.4 8 5.6 5.6 0 0 1 8 2.4 7 7 0 0 1 15 9.4"/>',
   turn: '<path d="M13 2v4a2 2 0 0 1-2 2H3"/><path d="M5.5 5.5L3 8l2.5 2.5"/>',
+  pin: '<path d="M6 2h4l-.6 4 2.6 2.5H4L6.6 6z"/><path d="M8 8.5V14"/>',
+  all: '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><path d="M11.5 9v5M9 11.5h5"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.3 10.3l3.7 3.7"/>',
   layerSrc: '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M3 12l3.5-3.5 2.5 2.5 1.8-1.8L13 11.5"/>',
 } as const;
 

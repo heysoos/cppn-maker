@@ -536,3 +536,277 @@
 .fx-head .fx-add {
   margin-left: 0;
 }
+
+/* All effects: the header's square button, joined to + Effect */
+.fx-head .fx-all {
+  justify-content: center;
+  width: 22px;
+  margin-left: -5px;
+  padding: 0;
+  flex: none;
+}
+
+.fx-through {
+  white-space: nowrap;
+}
+
+/* + Effect's last row: the way to every effect */
+.fx-all-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  height: var(--row);
+  padding: 0 var(--s-2);
+  background: var(--c-field);
+  border: 1px dashed var(--c-line);
+  border-radius: var(--r-1);
+  color: var(--c-ink);
+  font: inherit;
+  cursor: default;
+}
+
+.fx-all-row:hover {
+  background: var(--c-raised-hover);
+  border-style: solid;
+}
+
+.fx-all-n {
+  color: var(--c-ink-faint);
+}
+
+.fx-all-row kbd,
+.allfx kbd {
+  margin-left: auto;
+  padding: 1px 5px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-1);
+  background: var(--c-bench);
+  color: var(--c-ink-dim);
+  font-size: 10px;
+}
+
+/* the All effects window */
+.allfx {
+  width: min(880px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  background: var(--c-bench-2);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-2);
+  box-shadow: var(--shadow-pop);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+}
+
+.allfx-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.allfx-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  background: var(--c-field);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-1);
+  color: var(--c-ink-dim);
+}
+
+.allfx-search:focus-within {
+  border-color: var(--c-accent);
+}
+
+.allfx-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: var(--c-ink);
+  font: inherit;
+}
+
+.allfx-where {
+  color: var(--c-ink-dim);
+  white-space: nowrap;
+}
+
+.allfx-where[data-none] {
+  color: var(--c-ink-faint);
+}
+
+.allfx-x {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--c-ink-dim);
+  font: inherit;
+  font-size: 16px;
+}
+
+.allfx-x:hover {
+  background: var(--c-raised-hover);
+  color: var(--c-ink);
+}
+
+.allfx-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 232px;
+  min-height: 360px;
+  overflow: hidden;
+}
+
+.allfx-list {
+  padding: 10px 12px;
+  columns: 3 190px;
+  column-gap: 14px;
+  overflow-y: auto;
+}
+
+.allfx-fam {
+  break-inside: avoid;
+  margin-bottom: 10px;
+}
+
+.allfx-fam .kit-label {
+  margin: 0 0 3px 6px;
+}
+
+.allfx-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--r-1);
+  color: var(--c-ink);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.allfx-item .effect-icon {
+  color: var(--c-ink-dim);
+}
+
+.allfx-item[data-cur] {
+  background: var(--c-raised-hover);
+  box-shadow: inset 2px 0 0 var(--c-accent);
+}
+
+.allfx-name {
+  min-width: 0;
+}
+
+.allfx-hit {
+  background: none;
+  color: var(--c-accent);
+}
+
+.allfx-mark {
+  min-width: 10px;
+  margin-left: auto;
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+  text-align: center;
+}
+
+.allfx-pin {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--c-ink-faint);
+  opacity: 0;
+}
+
+.allfx-item:hover .allfx-pin,
+.allfx-item[data-cur] .allfx-pin,
+.allfx-pin[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.allfx-pin:hover {
+  background: var(--c-field);
+  color: var(--c-ink);
+}
+
+.allfx-pin[aria-pressed="true"] {
+  color: var(--c-accent);
+}
+
+.allfx-prev {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border-left: 1px solid var(--c-line);
+  overflow-y: auto;
+}
+
+.allfx-prev .fx-pic {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.5;
+}
+
+.allfx-prev-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+
+.allfx-prev-help,
+.allfx-prev-train {
+  margin: 0;
+  color: var(--c-ink-dim);
+  line-height: 1.45;
+}
+
+.allfx-prev-train {
+  font-size: var(--fs-small);
+}
+
+.allfx-note {
+  margin: 0;
+}
+
+.allfx-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+}
+
+.allfx-foot span {
+  white-space: nowrap;
+}
+
+.allfx-foot b {
+  color: var(--c-ink-dim);
+  font-weight: 600;
+}
