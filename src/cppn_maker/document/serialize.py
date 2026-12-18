@@ -30,13 +30,16 @@ from .model import (
 # 2: CPPN layers carry training settings (`train`) and `trained_steps`.
 # 3: network inputs are expressions (`inputs`, `normalize_inputs`) instead of x/y/r switches and warps.
 # 4: a layer's colour settings (`adjust`) are effects: Invert, Tone curve, Hue / saturation (document/colour.py).
-SCHEMA_VERSION = 4
+# 5: transparency is a switch (`alpha`) on any colour model; output "rgba" is "rgb" with alpha. Gradient
+#    outputs gain `gradient_loop` and `gradient_space`; "oklab" is a colour model.
+SCHEMA_VERSION = 5
 
 ACTIVATIONS = ("tanh", "sine", "mfn")
 FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")  # as in net/cppn.py
 INITS = ("classic", "normal", "orthogonal", "student_t", "sparse", "xavier", "kaiming")  # as in net/cppn.py
 LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid", "gauss", "gabor", "finer")
-OUTPUTS = ("rgb", "mono", "hsv", "rgba")
+OUTPUTS = ("rgb", "mono", "hsv", "oklab")
+GRADIENT_SPACES = ("rgb", "oklab")
 MASK_CHANNELS = ("alpha", "luma", "r", "g", "b")
 IMAGE_INPUT_CHANNELS = ("grey", "rgb", "rgba")
 OBJECTIVE_KINDS = ("image", "style", "spectral", "text", "anchor")
@@ -95,6 +98,8 @@ def _net(d: dict) -> NetworkSpec:
     if "inputs" not in d:
         d["inputs"] = _legacy_inputs(d)
     d.setdefault("first_omega0", 30.0)  # the default before it became 15
+    if d.get("output") == "rgba":  # before schema 5 transparency was an output of its own
+        d["output"], d["alpha"] = "rgb", True
     return NetworkSpec(
         **{
             **d,
@@ -244,6 +249,11 @@ def _validate_net(spec: NetworkSpec, z: list[float], fail) -> None:
         fail(f"activation must be one of {ACTIVATIONS}, got {spec.activation!r}")
     if spec.output not in OUTPUTS:
         fail(f"output must be one of {OUTPUTS}, got {spec.output!r}")
+    for name in ("alpha", "gradient_loop"):
+        if not isinstance(getattr(spec, name), bool):
+            fail(f"{name} must be true or false")
+    if spec.gradient_space not in GRADIENT_SPACES:
+        fail(f"gradient_space must be one of {GRADIENT_SPACES}, got {spec.gradient_space!r}")
     if spec.fourier and spec.activation in ("sine", "mfn"):
         fail(f"fourier features cannot be combined with the {spec.activation} activation")
     if spec.fourier and (not isinstance(spec.fourier_dim, int) or spec.fourier_dim < 1):

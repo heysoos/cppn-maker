@@ -12,7 +12,7 @@ import torch
 from ..document.model import NetworkSpec
 from .cppn import IMAGE_CHANNELS, CPPNNet
 
-_OUTPUT_LABELS = {"rgb": ["r", "g", "b"], "hsv": ["h", "s", "v"], "mono": ["v"], "rgba": ["r", "g", "b", "a"]}
+_OUTPUT_LABELS = {"rgb": ["r", "g", "b"], "hsv": ["h", "s", "v"], "oklab": ["L", "a", "b"], "mono": ["v"]}
 
 
 def chain(net: CPPNNet) -> list[tuple[list[torch.Tensor], torch.Tensor | None]]:
@@ -54,4 +54,4 @@ def input_labels(spec: NetworkSpec) -> list[str]:
 
 
 def output_labels(spec: NetworkSpec) -> list[str]:
-    return list(_OUTPUT_LABELS[spec.output])
+    return list(_OUTPUT_LABELS[spec.output]) + (['alpha'] if spec.alpha else [])

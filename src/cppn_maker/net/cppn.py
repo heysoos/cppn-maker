@@ -27,7 +27,7 @@ from torch import nn
 
 from ..document.model import CPPNLayer, NetworkSpec
 
-_OUT_CHANNELS = {"rgb": 3, "hsv": 3, "mono": 1, "rgba": 4}
+_COLOUR_CHANNELS = {"rgb": 3, "hsv": 3, "oklab": 3, "mono": 1}
 
 # How the Fourier waves are drawn. classic: the original product of two normals, cos and sin on
 # different waves (kept so old seeds look the same). gaussian: B ~ N(0, s^2) (Tancik et al.).
@@ -91,7 +91,19 @@ def n_inputs(spec: NetworkSpec) -> int:
 
 
 def out_channels(spec: NetworkSpec) -> int:
-    return _OUT_CHANNELS[spec.output]
+    return _COLOUR_CHANNELS[spec.output] + (1 if spec.alpha else 0)
+
+
+def output_kinds(spec: NetworkSpec) -> list[str]:
+    """How each output channel leaves the network: "sigmoid" (0..1), "tanh" (-1..1) or "raw" (any
+    real number, for what is periodic: hue, a looped gradient). Alpha is last, always a sigmoid."""
+    kinds = {
+        "rgb": ["sigmoid"] * 3,
+        "hsv": ["raw", "sigmoid", "sigmoid"],
+        "oklab": ["sigmoid", "tanh", "tanh"],
+        "mono": ["raw" if spec.gradient_loop else "sigmoid"],
+    }[spec.output]
+    return kinds + (["sigmoid"] if spec.alpha else [])
 
 
 def seeded_z(seed: int, z_dim: int) -> list[float]:
@@ -162,21 +174,30 @@ class CPPNNet(nn.Module):
         self.hidden = nn.ModuleList(nn.Linear(w[i], w[i + 1]) for i in range(len(w) - 1))
         self.readout = nn.Linear(w[-1], c, bias=self.sine or self.mfn)
 
+    def _finish(self, r: torch.Tensor) -> torch.Tensor:
+        """The readout (N, C) through each channel's output function (see output_kinds)."""
+        kinds = output_kinds(self.spec)
+        if all(k == "sigmoid" for k in kinds):
+            return torch.sigmoid(r)
+        fns = {"sigmoid": torch.sigmoid, "tanh": torch.tanh, "raw": lambda x: x}
+        return torch.stack([fns[k](r[:, i]) for i, k in enumerate(kinds)], dim=1)
+
     def forward(self, inputs: torch.Tensor, z: torch.Tensor) -> torch.Tensor:
-        """inputs (N, n_inputs), z (z_dim,) -> (N, out_channels) in (0, 1)."""
+        """inputs (N, n_inputs), z (z_dim,) -> (N, out_channels): in (0, 1), except hue and a
+        looped gradient (any number) and OKLab's a and b (-1 to 1)."""
         zs = self.spec.z_scale * z
         if self.sine:
             h = torch.cat([inputs, zs.expand(inputs.shape[0], -1)], dim=1)
             h = torch.sin(self.first_omega0 * self.first(h))
             for lin in self.hidden:
                 h = torch.sin(self.hidden_omega0 * lin(h))
-            return torch.sigmoid(self.readout(h))
+            return self._finish(self.readout(h))
         if self.mfn:
             v = torch.cat([inputs, zs.expand(inputs.shape[0], -1)], dim=1)
             h = torch.sin(self.filters[0](v))
             for lin, f in zip(self.hidden, self.filters[1:]):
                 h = lin(h) * torch.sin(f(v))
-            return torch.sigmoid(self.readout(h))
+            return self._finish(self.readout(h))
 
         if self.fourier:
             u = self.inp(self.features(inputs))
@@ -185,7 +206,7 @@ class CPPNNet(nn.Module):
         u = _ACTS[layer_activation(self.spec, 0)](u + self.zin(zs))
         for i, lin in enumerate(self.hidden):
             u = _ACTS[layer_activation(self.spec, i + 1)](lin(u))
-        return torch.sigmoid(self.readout(u))
+        return self._finish(self.readout(u))
 
 
     def features(self, inputs: torch.Tensor) -> torch.Tensor:

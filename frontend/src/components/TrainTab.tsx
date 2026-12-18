@@ -1016,7 +1016,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
       asset = got.id;
     }
     // the newest other layer first
-    const objective = item.make({ asset, layer: others[others.length - 1]?.id ?? null, alpha: layer.net.output === "rgba" });
+    const objective = item.make({ asset, layer: others[others.length - 1]?.id ?? null, alpha: layer.net.alpha });
     setChosenId(objective.id);
     set({ objectives: [...spec.objectives, objective] });
   };
@@ -1127,7 +1127,7 @@ export function TrainTab({ layer }: { layer: CPPNLayer }) {
                 index={i}
                 value={status?.losses.objectives[o.id]}
                 layerId={layer.id}
-                hasAlpha={layer.net.output === "rgba"}
+                hasAlpha={layer.net.alpha}
                 onChange={(patch, gesture) => setObjective(o.id, patch, gesture)}
                 onRemove={() => removeGoal(o.id)}
               />

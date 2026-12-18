@@ -23,6 +23,9 @@ export const PRESET_BASE = {
   z_dim: 16,
   z_scale: 1,
   output: "rgb",
+  alpha: false,
+  gradient_loop: false,
+  gradient_space: "rgb",
   gradient: [[0, "#000000"], [1, "#ffffff"]], // theme-ok: the document's default gradient, not a UI colour
 } as const;
 
@@ -63,6 +66,9 @@ export function presetRecipe(preset: Preset, layer: CPPNLayer, locked: (name: st
   }
   if (locked("output")) {
     props.output = net.output;
+    props.alpha = net.alpha;
+    props.gradient_loop = net.gradient_loop;
+    props.gradient_space = net.gradient_space;
     props.gradient = structuredClone(net.gradient);
   }
   return z ? { name: preset.name, props, z: [...z] } : { name: preset.name, props };

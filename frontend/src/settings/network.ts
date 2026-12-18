@@ -71,8 +71,29 @@ export const NETWORK = {
     options: [
       { value: "rgb", label: "RGB", help: "Three outputs: red, green and blue." },
       { value: "hsv", label: "HSV", help: "Hue, saturation and value: colours wrap around the wheel." },
+      { value: "oklab", label: "OKLab", help: "Lightness, and two colour axes: even-looking colours that stay vivid without clipping." },
       { value: "mono", label: "Gradient", help: "One output through a colour gradient you choose." },
-      { value: "rgba", label: "RGBA", help: "Colour plus transparency. Needed to train a fade or a cut-out." },
+    ],
+  }),
+  alpha: flag({
+    label: "Alpha",
+    help: "One more output: transparency. Works with every colour model. Needed to train a fade or a cut-out.",
+    rebuilds: true,
+    default: false,
+  }),
+  gradient_loop: flag({
+    label: "Loop",
+    help: "The gradient wraps round: after the last colour it blends back to the first, so there is no seam.",
+    default: false,
+  }),
+  gradient_space: choice<NetworkSpec["gradient_space"]>({
+    label: "Mix in",
+    help: "How colours between stops blend. OKLab keeps them even and clean; RGB is the plain blend.",
+    look: "chips",
+    default: "rgb",
+    options: [
+      { value: "rgb", label: "RGB" },
+      { value: "oklab", label: "OKLab" },
     ],
   }),
 };

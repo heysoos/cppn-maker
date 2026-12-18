@@ -43,8 +43,14 @@ export type NetworkSpec = {
   coord_scale: number;
   z_dim: number;
   z_scale: number;
-  output: "rgb" | "mono" | "hsv" | "rgba";
+  /** The colour model of the outputs; `alpha` adds transparency to any of them. */
+  output: "rgb" | "mono" | "hsv" | "oklab";
+  alpha: boolean;
   gradient: GradientStop[];
+  /** Gradient output: the value wraps round and the stops form a loop. */
+  gradient_loop: boolean;
+  /** Gradient output: colours between stops are mixed in this space. */
+  gradient_space: "rgb" | "oklab";
   /** tanh networks: how the starting weights are drawn from the seed (net/cppn.py). Classic: the original draw. */
   init?: InitScheme;
   /** σw: each weight's spread, times 1/√(inputs it has). */

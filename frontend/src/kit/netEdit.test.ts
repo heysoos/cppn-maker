@@ -4,9 +4,9 @@ import { addLayer, dragUnits, nextOutput, sectionFor } from "./netEdit";
 describe("the diagram's edits", () => {
   it("clicking the output steps through the output choices in order", () => {
     expect(nextOutput("rgb")).toBe("hsv");
-    expect(nextOutput("hsv")).toBe("mono");
-    expect(nextOutput("mono")).toBe("rgba");
-    expect(nextOutput("rgba")).toBe("rgb");
+    expect(nextOutput("hsv")).toBe("oklab");
+    expect(nextOutput("oklab")).toBe("mono");
+    expect(nextOutput("mono")).toBe("rgb");
   });
 
   it("dragging a layer up adds units, down takes them away: 40 px doubles or halves them", () => {

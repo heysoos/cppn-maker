@@ -21,7 +21,7 @@ def test_cost_units_counts_every_linear():
 
 
 def test_cost_units_sine():
-    spec = NetworkSpec(widths=[64, 32], z_dim=4, activation="sine", output="rgba")
+    spec = NetworkSpec(widths=[64, 32], z_dim=4, activation="sine", output="rgb", alpha=True)
     assert cost_units(spec) == (3 + 4) * 64 + 64 * 32 + 32 * 4
 
 

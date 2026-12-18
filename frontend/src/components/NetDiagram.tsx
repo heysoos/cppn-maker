@@ -19,10 +19,11 @@ const H = 196;
 
 const OUT_CHANNELS = {
   rgb: [["R", "var(--c-chan-r)"], ["G", "var(--c-chan-g)"], ["B", "var(--c-chan-b)"]],
-  rgba: [["R", "var(--c-chan-r)"], ["G", "var(--c-chan-g)"], ["B", "var(--c-chan-b)"], ["A", "url(#net-chk)"]],
+  oklab: [["L", "var(--c-ink-dim)"], ["a", "var(--c-series-4)"], ["b", "var(--c-series-2)"]],
   hsv: [["H", "var(--c-series-5)"], ["S", "var(--c-series-4)"], ["V", "var(--c-ink-dim)"]],
 } as const;
-const OUT_NAME = { rgb: "RGB", hsv: "HSV", mono: "Gradient", rgba: "RGBA" } as const;
+const OUT_NAME = { rgb: "RGB", hsv: "HSV", oklab: "OKLab", mono: "Gradient" } as const;
+const ALPHA_CHANNEL = ["A", "url(#net-chk)"] as const;
 
 function band(a: { top: number; h: number }, b: { top: number; h: number }, ax: number, bx: number, key: string) {
   const wires = [];
@@ -54,9 +55,10 @@ export function NetDiagram({ layer, onCycleAct, onWidths, onOutput, onPick }: { 
   const first = g.layers[0];
   const last = g.layers[g.layers.length - 1];
   const ox = W - OUT_X_FROM_RIGHT;
-  const chans = net.output === "mono" ? null : OUT_CHANNELS[net.output];
+  const colourChans = net.output === "mono" ? null : OUT_CHANNELS[net.output];
+  const chans = colourChans && net.alpha ? [...colourChans, ALPHA_CHANNEL] : colourChans;
   const out = chans ? { top: g.mid - (chans.length * 22 - 4) / 2, h: chans.length * 22 - 4 } : { top: g.mid - 34, h: 68 };
-  const weights = paramCount(net.widths, inputColumns(net), net.z_dim, net.output === "mono" ? 1 : net.output === "rgba" ? 4 : 3);
+  const weights = paramCount(net.widths, inputColumns(net), net.z_dim, (net.output === "mono" ? 1 : 3) + (net.alpha ? 1 : 0));
   const zMax = Math.max(1, ...layer.z.map(Math.abs));
 
   return (
