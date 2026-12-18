@@ -3,14 +3,15 @@
 // for the whole net, or the band pointed at (see weights/trace.ts).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { helpAttrs } from "../kit/help";
+import { signColours } from "../weights/draws";
 import { smoothSeries, traceRange, traceSeries, type Trace } from "../weights/trace";
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const num = (v: number) => (v === 0 ? "0" : Math.abs(v) >= 0.01 && Math.abs(v) < 1000 ? +v.toPrecision(2) + "" : v.toExponential(1));
 
 const KINDS = {
-  delta: { sym: "Δ", vars: ["--c-dpos", "--c-dneg"], help: "Mean change since training started, per step: + above zero, - below; the line is its mean size." },
-  grad: { sym: "∇", vars: ["--c-gpos", "--c-gneg"], help: "Mean push (minus the gradient, before clipping), smoothed: + above zero, - below; the line is its mean size." },
+  delta: { sym: "Δ", vars: signColours("d"), help: "Mean change since training started, per step: + above zero, - below; the line is its mean size." },
+  grad: { sym: "∇", vars: signColours("g"), help: "Mean push (minus the gradient, before clipping), smoothed: + above zero, - below; the line is its mean size." },
 } as const;
 
 export function WeightsTrace({ trace, kind, band, who, running }: { trace: Trace | null; kind: "delta" | "grad"; band: number | null; who: string; running: boolean }) {
