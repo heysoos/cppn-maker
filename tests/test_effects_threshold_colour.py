@@ -68,3 +68,18 @@ def test_colour_to_alpha_composites_back():
     x = torch.tensor([0.75, 0.75, 0.75, 1.0]).expand(2, 2, 4).clone()
     out = run("colour_to_alpha", p, x)[0, 0]
     assert torch.allclose(out[:3] + torch.ones(3) * (1 - out[3]), torch.tensor([0.75] * 3), atol=1e-4)
+
+
+def test_threshold_each_colour_channel():
+    """RGB switches red, green and blue on their own: eight colours, the opacity kept."""
+    x = torch.tensor([0.6 * 0.5, 0.3 * 0.5, 0.9 * 0.5, 0.5]).expand(2, 2, 4).clone()
+    out = run("threshold", {"level": 0.5, "softness": 0.0, "channel": "rgb"}, x)
+    assert torch.allclose(out[0, 0], torch.tensor([0.5, 0.0, 0.5, 0.5]), atol=1e-5)
+
+
+def test_threshold_each_channel_and_opacity():
+    x = torch.tensor([0.6 * 0.7, 0.3 * 0.7, 0.9 * 0.7, 0.7]).expand(2, 2, 4).clone()
+    out = run("threshold", {"level": 0.5, "softness": 0.0, "channel": "rgba"}, x)
+    assert torch.allclose(out[0, 0], torch.tensor([1.0, 0.0, 1.0, 1.0]), atol=1e-5)
+    x = torch.tensor([0.6 * 0.3, 0.3 * 0.3, 0.9 * 0.3, 0.3]).expand(2, 2, 4).clone()
+    assert run("threshold", {"level": 0.5, "softness": 0.0, "channel": "rgba"}, x).abs().max() == 0

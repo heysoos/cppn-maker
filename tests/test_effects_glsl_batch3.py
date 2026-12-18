@@ -30,3 +30,8 @@ def test_parity_shadow_outline_glow_wide(ctx):
     _check(ctx, "drop_shadow", space, {"distance": 0.1, "angle": 2.0, "blur": 0.05, "colour": "#3366cc"})
     _check(ctx, "outline", space, {"width": 0.04, "smooth": 0.01, "colour": "#ffbf40"})
     _check(ctx, "glow", space, {"radius": 0.08, "threshold": 0.3, "strength": 2.5, "colour": "#ff8040"})
+
+
+def test_parity_threshold_channels(ctx):
+    for channel in ("rgb", "rgba"):
+        _check(ctx, "threshold", space_for(), {"level": 0.4, "softness": 0.1, "channel": channel})

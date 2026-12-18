@@ -1,4 +1,4 @@
-"""Threshold: pushes brightness (or alpha) to all or nothing around a level."""
+"""Threshold: pushes brightness, opacity, or each channel on its own to all or nothing around a level."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ SPEC = EffectSpec(
     kind="threshold",
     label="Threshold",
     group="Tone",
-    help="Turns the picture to black and white, or its transparency to solid and clear, around a level.",
+    help="Switches the picture to black and white, opacity to solid or clear, or each channel off or on, around a level.",
     params=(
         Param("level", "amount", "Level", "The brightness (or opacity) where the switch happens.", 0.5, 0.0, 1.0, icon="threshold"),
         Param("softness", "amount", "Softness", "How gradual the switch is. Zero is a hard edge.", 0.02, 0.0, 0.5),
@@ -18,9 +18,9 @@ SPEC = EffectSpec(
             "channel",
             "choice",
             "Channel",
-            "Switch on how bright the picture is, or on how opaque it is.",
+            "Switch on brightness, on opacity, on red, green and blue each (eight colours), or on those and opacity.",
             "luma",
-            choices=("luma", "alpha"),
+            choices=("luma", "alpha", "rgb", "rgba"),
         ),
     ),
     training="soft",
@@ -48,7 +48,12 @@ def apply(rgba: torch.Tensor, p: dict, soft: bool = False) -> torch.Tensor:
         s = max(s, 0.05)
     level = float(p["level"])
     rgb, a = rgba[..., :3], rgba[..., 3:]
-    if int(p["channel"]) == 1:
+    channel = int(p["channel"])
+    if channel >= 2:
+        # each colour channel on its own (straight colour), and with rgba the opacity too
+        a2 = smooth_step(level, s, a) if channel == 3 else a
+        return torch.cat([smooth_step(level, s, rgb / a.clamp_min(1e-6)) * a2, a2], dim=-1)
+    if channel == 1:
         a2 = smooth_step(level, s, a)
         return torch.cat([rgb / a.clamp_min(1e-6) * a2, a2], dim=-1)
     straight = rgb / a.clamp_min(1e-6)

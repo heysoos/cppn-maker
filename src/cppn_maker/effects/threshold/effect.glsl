@@ -10,6 +10,11 @@ float stepper(float v) {
 vec4 effect() {
     vec4 c = at(vPx);
     float a = c.a;
+    if (p_channel >= 2) {
+        float a2 = p_channel == 3 ? stepper(a) : a;
+        vec3 s = c.rgb / max(a, 1e-6);
+        return vec4(vec3(stepper(s.r), stepper(s.g), stepper(s.b)) * a2, a2);
+    }
     if (p_channel == 1) {
         float a2 = stepper(a);
         return vec4(c.rgb / max(a, 1e-6) * a2, a2);
