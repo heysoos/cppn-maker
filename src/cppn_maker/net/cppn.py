@@ -403,6 +403,9 @@ class NetRegistry:
         # next run carries on from it, so a trained picture is not shaken up by a fresh optimiser
         # at the full learning rate. Dropped when the network is rebuilt.
         self._training: dict[str, tuple[tuple, dict]] = {}
+        # Restore points a layer's weights can be put back to (CPU): "preset", the weights a preset
+        # loaded, and "trained", where its training last stopped. Dropped when the network is rebuilt.
+        self._marks: dict[str, dict[str, tuple[tuple, dict[str, torch.Tensor]]]] = {}
 
     def get(self, layer: CPPNLayer) -> CPPNNet:
         sig = shape_signature(layer.net)
@@ -468,6 +471,28 @@ class NetRegistry:
 
     def drop_anchor(self, layer_id: str) -> None:
         self._anchors.pop(layer_id, None)
+
+    def mark(self, layer: CPPNLayer, kind: str) -> dict[str, torch.Tensor] | None:
+        entry = self._marks.get(layer.id, {}).get(kind)
+        return entry[1] if entry is not None and entry[0] == shape_signature(layer.net) else None
+
+    def set_mark(self, layer: CPPNLayer, kind: str, state: dict[str, torch.Tensor] | None = None) -> None:
+        """Keep these weights (default: the layer's current ones) as its `kind` restore point."""
+        if state is None:
+            state = self.get(layer).state_dict()
+        with torch.inference_mode(False):  # see build_network
+            kept = {k: v.detach().cpu().clone() for k, v in state.items()}
+        self._marks.setdefault(layer.id, {})[kind] = (shape_signature(layer.net), kept)
+
+    def marks(self, layer_id: str) -> dict:
+        """The layer's restore points as kept, for `put_marks` (undo, copies)."""
+        return dict(self._marks.get(layer_id, {}))
+
+    def put_marks(self, layer_id: str, marks: dict) -> None:
+        if marks:
+            self._marks[layer_id] = dict(marks)
+        else:
+            self._marks.pop(layer_id, None)
 
     def anchored(self) -> list[str]:
         return list(self._anchors)

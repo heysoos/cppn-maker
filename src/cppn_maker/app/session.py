@@ -130,6 +130,7 @@ class _Copied:
     original: dict | None
     training: dict | None  # where its training left off
     images: dict[str, Path]  # the image files it uses, to bring along into another project
+    marks: dict = field(default_factory=dict)  # its restore points
 
 
 @dataclass
@@ -143,6 +144,9 @@ class _Entry:
     # layer id -> where its training had left off (None: nowhere) on each side of the step
     before_training: dict = field(default_factory=dict)
     after_training: dict = field(default_factory=dict)
+    # layer id -> its restore points (NetRegistry.marks) on each side of the step
+    before_marks: dict = field(default_factory=dict)
+    after_marks: dict = field(default_factory=dict)
 
 
 def _find(doc: Document, layer_id) -> Layer:
@@ -202,6 +206,8 @@ class Session:
         self._originals: dict[str, dict] = {}  # for the edit being applied: new layer id -> its original weights
         self._edits: dict[str, dict] = {}  # and layer id -> its weights edited by hand (training carries on)
         self._trainings: dict[str, dict] = {}  # and new layer id -> where the layer it copies left off training
+        self._copied_marks: dict[str, dict] = {}  # and new layer id -> the restore points of the layer it copies
+        self._preset_ids: set[str] = set()  # and the layers whose weights a preset loads
         self.path: Path | None = None
         self.dirty = False
         self._undo: list[_Entry] = []
@@ -298,6 +304,7 @@ class Session:
         before = doc_to_json(self.doc)
         new_doc = doc_from_json(before)
         self._originals, self._trainings, self._edits = {}, {}, {}
+        self._copied_marks, self._preset_ids = {}, set()
         try:
             label, created, copy_from = handler(new_doc, cmd)
             validate(new_doc)
@@ -388,6 +395,8 @@ class Session:
         before_weights = {i: self._clone_state(old[i]) for i in changed | edits.keys() if i in old}
         before_training = {i: self.ctx.nets.training(old[i]) for i in changed if i in old}
         copies = {new_id_: self._clone_state(old[src]) for new_id_, src in copy_from.items()}
+        marked = (changed & new.keys()) | self._copied_marks.keys() | (self._preset_ids & new.keys())
+        before_marks = {i: self.ctx.nets.marks(i) for i in marked}
 
         old_doc, old_nets = self.doc, self.ctx.nets.snapshot(changed | copies.keys())
         self.doc = new_doc
@@ -400,10 +409,19 @@ class Session:
                 load_matching(self.ctx.nets.get(new[i]), state)  # what no longer fits stays as seeded
             for i, state in edits.items():
                 load_matching(self.ctx.nets.get(new[i]), state)
+            for i in changed & new.keys():
+                self.ctx.nets.put_marks(i, {})  # a rebuilt network has none of its old restore points
+            for i, marks in self._copied_marks.items():
+                self.ctx.nets.put_marks(i, marks)
+            for i in self._preset_ids & new.keys():
+                self.ctx.nets.set_mark(new[i], "preset")
+            after_marks = {i: self.ctx.nets.marks(i) for i in marked}
             after_weights = {i: self._clone_state(new[i]) for i in changed | edits.keys() if i in new}
         except Exception as e:  # e.g. out of memory: leave everything exactly as it was
             self.doc = old_doc
             self.ctx.nets.restore(old_nets)
+            for i, marks in before_marks.items():
+                self.ctx.nets.put_marks(i, marks)
             raise CommandError(f"that network could not be built: {e}") from e
         for i in edits:
             self._bump(i)
@@ -421,15 +439,18 @@ class Session:
             for i, state in before_training.items():
                 last.before_training.setdefault(i, state)
                 last.after_training[i] = None
+            for i, marks in before_marks.items():
+                last.before_marks.setdefault(i, marks)
+            last.after_marks.update(after_marks)
             if json.loads(last.after) == json.loads(last.before) and not last.before_weights and not last.before_training:
                 self._undo.pop()  # the gesture ended where it began (a cancelled transform): nothing to undo
         else:
-            self._undo.append(_Entry(label, before, doc_to_json(new_doc), before_weights, after_weights, gesture, before_training, dict.fromkeys(before_training)))
+            self._undo.append(_Entry(label, before, doc_to_json(new_doc), before_weights, after_weights, gesture, before_training, dict.fromkeys(before_training), before_marks, after_marks))
             del self._undo[:-UNDO_DEPTH]
         self._redo.clear()
         self.dirty = True
 
-    def _restore(self, doc_json: str, weights: dict, touched: set[str], training: dict) -> None:
+    def _restore(self, doc_json: str, weights: dict, touched: set[str], training: dict, marks: dict) -> None:
         self.doc = doc_from_json(doc_json)
         layers = {l.id: l for l in self.doc.layers}
         for i in touched:
@@ -442,6 +463,8 @@ class Session:
                 self.ctx.nets.set_training(layers[i], state)
             else:
                 self.ctx.nets.drop_training(i)
+        for i, kept in marks.items():
+            self.ctx.nets.put_marks(i, kept)
         self.dirty = True
 
     # --------------------------------------------------------------- training
@@ -714,6 +737,9 @@ class Session:
         layer.trained_steps += steps
         entry = _Entry("Train layer", before, doc_to_json(self.doc), {layer.id: segment["weights"]}, {layer.id: self._clone_state(layer)})
         entry.before_training, entry.after_training = {layer.id: segment["training"]}, {layer.id: self.ctx.nets.training(layer)}
+        entry.before_marks = {layer.id: self.ctx.nets.marks(layer.id)}
+        self.ctx.nets.set_mark(layer, "trained")
+        entry.after_marks = {layer.id: self.ctx.nets.marks(layer.id)}
         self._undo.append(entry)
         del self._undo[:-UNDO_DEPTH]
         self._redo.clear()
@@ -771,7 +797,7 @@ class Session:
         if not self._undo:
             return False
         entry = self._undo.pop()
-        self._restore(entry.before, entry.before_weights, entry.before_weights.keys() | entry.after_weights.keys(), entry.before_training)
+        self._restore(entry.before, entry.before_weights, entry.before_weights.keys() | entry.after_weights.keys(), entry.before_training, entry.before_marks)
         self._redo.append(entry)
         return True
 
@@ -780,7 +806,7 @@ class Session:
         if not self._redo:
             return False
         entry = self._redo.pop()
-        self._restore(entry.after, entry.after_weights, entry.before_weights.keys() | entry.after_weights.keys(), entry.after_training)
+        self._restore(entry.after, entry.after_weights, entry.before_weights.keys() | entry.after_weights.keys(), entry.after_training, entry.after_marks)
         self._undo.append(entry)
         return True
 
@@ -884,6 +910,7 @@ class Session:
         name = str(cmd["name"])
         apply_net_props(layer, cmd.get("props", {}), cmd.get("z"))
         weights = self.presets.weights(name)
+        self._preset_ids.add(layer.id)
         return f"Preset: {name}", None, ({layer.id: weights} if weights else {})
 
     def _op_set_train(self, doc, cmd):
@@ -918,6 +945,7 @@ class Session:
             "outputs": wview.output_labels(layer.net),
             "version": self._weights_version.get(layer_id, 0),
             "original": self.ctx.nets.anchor(layer) is not None,
+            "restore": ["seed"] + [k for k in ("preset", "trained") if self.ctx.nets.mark(layer, k) is not None],
         }
 
     def _editable(self, doc, cmd) -> tuple[CPPNLayer, CPPNNet]:
@@ -984,12 +1012,17 @@ class Session:
         return "Edit weights", None, {}
 
     def _op_reset_weights(self, doc, cmd):
-        """Put back the weights `to` "start" (as seeded), "zero" or "original" (from before training):
+        """Put back the weights `to` "seed" (as seeded; "start" too), "preset" (as a preset loaded them),
+        "trained" (where training last stopped), "zero" or "original" (from before training):
         all of them, or one `layer`, `neuron` (its bias too; with `bias` true, its bias only) or `input`."""
         layer, net = self._editable(doc, cmd)
         to = cmd["to"]
-        if to == "start":
+        if to in ("seed", "start"):
             source = build_network(layer.net, "cpu").state_dict()
+        elif to in ("preset", "trained"):
+            source = self.ctx.nets.mark(self._layer_by_id(layer.id), to)
+            if source is None:
+                raise CommandError(f"this layer has no {to} weights to go back to")
         elif to == "original":
             source = self.ctx.nets.anchor(self._layer_by_id(layer.id))
             if source is None:
@@ -997,7 +1030,7 @@ class Session:
         elif to == "zero":
             source = None
         else:
-            raise CommandError(f"reset weights to 'start', 'zero' or 'original', not {to!r}")
+            raise CommandError(f"reset weights to 'seed', 'preset', 'trained', 'zero' or 'original', not {to!r}")
         chain = wview.chain(net)
         i, j, k = self._where(chain, cmd)
         only_bias = bool(cmd.get("bias"))
@@ -1032,7 +1065,7 @@ class Session:
                         w[j, k] = sw[j, k]
                     wview.write(parts, w)
         self._edits[layer.id] = {key: v.detach().cpu().clone() for key, v in net.state_dict().items()}
-        what = {"start": "Restore weights", "zero": "Zero weights", "original": "Weights to original"}[to]
+        what = {"start": "Weights to seed", "seed": "Weights to seed", "preset": "Weights to preset", "trained": "Weights to trained", "zero": "Zero weights", "original": "Weights to original"}[to]
         return what, None, {}
 
     def _op_reseed(self, doc, cmd):
@@ -1381,6 +1414,8 @@ class Session:
         training = self.ctx.nets.training(source) if isinstance(source, CPPNLayer) else None
         if training is not None:
             self._trainings[dup.id] = training
+        if isinstance(source, CPPNLayer):
+            self._copied_marks[dup.id] = self.ctx.nets.marks(source.id)
         return "Duplicate layer", dup.id, ({dup.id: source.id} if isinstance(source, CPPNLayer) else {})
 
     def copy_layers(self, layer_ids: list[str]) -> int:
@@ -1396,7 +1431,8 @@ class Session:
             original = self.ctx.nets.anchor(layer) if net else None
             images = {a: self.ctx.assets.path(a) for a in referenced_assets(Document(self.doc.canvas, [layer]))}
             training = copy.deepcopy(self.ctx.nets.training(layer)) if net else None
-            copied.append(_Copied(copy.deepcopy(layer), self._clone_state(layer) if net else None, {k: v.clone() for k, v in original.items()} if original else None, training, images))
+            marks = {k: (sig, {n: t.clone() for n, t in s.items()}) for k, (sig, s) in self.ctx.nets.marks(layer.id).items()} if net else {}
+            copied.append(_Copied(copy.deepcopy(layer), self._clone_state(layer) if net else None, {k: v.clone() for k, v in original.items()} if original else None, training, images, marks))
         if copied:
             self._clipboard = copied
         return len(copied)
@@ -1425,6 +1461,8 @@ class Session:
                 self._originals[layer.id] = item.original
             if item.training is not None:
                 self._trainings[layer.id] = item.training
+            if item.marks:
+                self._copied_marks[layer.id] = item.marks
         return ("Paste layer" if len(self._clipboard) == 1 else "Paste layers"), created, weights
 
     def _op_move_layer(self, doc, cmd):
