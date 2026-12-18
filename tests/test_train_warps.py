@@ -50,6 +50,7 @@ def _step(s, layer, monkeypatch, pixel_path: bool):
 
 CASES = {
     "mirror line": ("mirror", {"centre": [0.13, -0.07], "angle": 0.4}),
+    "mirror 6": ("mirror", {"centre": [0.05, 0.02], "angle": 0.2, "segments": 6}),
     "mirror 4": ("mirror", {"centre": [0.11, 0.05], "angle": 0.3, "segments": 4}),
     "twirl": ("twirl", {"centre": [0.1, -0.05], "angle": 2.0, "radius": 0.6}),
 }
@@ -143,3 +144,32 @@ def test_warped_points_clamp_to_the_canvas_as_the_picture_does(tmp_path):
     pts = T.layer_points(L, s.doc.canvas, torch.tensor([[0.9, 0.0]]), region)
     edge = to_layer_space(torch.tensor([[-1.0 + 1.0 / 96, 0.0]]), L.transform)  # the first pixel centre
     assert torch.allclose(pts, edge, atol=1e-5)
+
+
+def _evaluations(s, layer, monkeypatch):
+    """How many points the network is asked at in one step."""
+    asked = []
+    real = T.Trainer._made
+
+    def made(self, net, z, l, block, part=None):
+        out = real(self, net, z, l, block, part)
+        asked.append(out.shape[0])
+        return out
+
+    monkeypatch.setattr(T.Trainer, "_made", made)
+    torch.manual_seed(0)
+    s.train_start(layer)
+    s.train_run(60.0, until_step=1)
+    return sum(asked)
+
+
+def test_a_kaleidoscope_asks_the_network_once_per_spot_it_reads(tmp_path, monkeypatch):
+    s, layer = _session(tmp_path, [("mirror", {"segments": 6, "centre": [0.05, 0.02]})])
+    n = _evaluations(s, layer, monkeypatch)
+    cells = 96 * 96
+    assert cells / 12 < n < 0.15 * cells, n  # one wedge of twelve, and a border for the bilinear reads
+
+
+def test_a_warp_that_reads_most_spots_asks_at_every_point(tmp_path, monkeypatch):
+    s, layer = _session(tmp_path, [("twirl", {"angle": 2.0, "radius": 0.6})])
+    assert _evaluations(s, layer, monkeypatch) == 96 * 96

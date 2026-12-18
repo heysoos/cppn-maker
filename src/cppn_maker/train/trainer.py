@@ -17,7 +17,7 @@ import torch.nn.functional as F
 from ..device import memory_limit
 from ..document.model import CPPNLayer, Document, Objective
 from ..composite.compositor import composite_region, effected, groups, padded
-from ..effects.base import Space, short_side
+from ..effects.base import Space, sample_at, short_side
 from ..effects.registry import active_effects, effects as effect_modules, split_warps, stack_reach, warp_points
 from ..net.coords import Region, canvas_region, pixel_size, region_grid, to_layer_space
 from ..net.cppn import CPPNNet, fourier_window
@@ -90,15 +90,47 @@ def layer_points(layer: CPPNLayer, canvas, xy: torch.Tensor, region: Region) -> 
     return to_layer_space(xy, layer.transform)
 
 
-def through_effects(rgba: torch.Tensor, layer: CPPNLayer, region: Region, crop: tuple[int, int, int, int] = (0, 0, 0, 0), *, canvas) -> torch.Tensor:
+SHARED_READS = 0.6  # the grid asks the network only at the spots its warps read when they are fewer than this share of its points
+
+
+def shared_reads(layer: CPPNLayer, canvas, grid: Region, device) -> dict | None:
+    """For a grid whose warps read the same spots for many of its pixels (a kaleidoscope reads one
+    wedge of twelve): the grid of the whole canvas at the grid's pixel size they read from
+    ("source"), the cells of it they read, each with its bilinear neighbours ("cells", flat indices),
+    and where each of the grid's pixels reads ("cols", "rows", (H, W), in the source's pixels). The
+    network is then asked once per cell and the picture read from them, as the canvas reads it.
+    None without warps, or when they read SHARED_READS of the grid's points or more: asking at
+    every moved point is then cheaper."""
+    warps = split_effects(layer)[0]
+    if not warps:
+        return None
+    source, _ = padded(grid, math.inf, canvas)
+    xy = warp_points(region_grid(grid, device), warps, Space(grid, layer.transform, short_side(canvas)), canvas_region(canvas))
+    dx, dy = (source.x1 - source.x0) / source.width, (source.y1 - source.y0) / source.height
+    cols, rows = (xy[..., 0] - source.x0) / dx, (xy[..., 1] - source.y0) / dy
+    c0 = torch.floor(cols - 0.5).long().clamp(0, source.width - 1)
+    r0 = torch.floor(rows - 0.5).long().clamp(0, source.height - 1)
+    read = torch.zeros(source.height, source.width, dtype=torch.bool, device=device)
+    for r in (r0, (r0 + 1).clamp(max=source.height - 1)):
+        for c in (c0, (c0 + 1).clamp(max=source.width - 1)):
+            read[r, c] = True
+    cells = torch.nonzero(read.flatten()).flatten()
+    if cells.numel() >= SHARED_READS * grid.width * grid.height:
+        return None
+    return {"source": source, "cells": cells, "cols": cols, "rows": rows}
+
+
+def through_effects(rgba: torch.Tensor, layer: CPPNLayer, region: Region, crop: tuple[int, int, int, int] = (0, 0, 0, 0), *, canvas, reads: dict | None = None) -> torch.Tensor:
     """Straight-alpha (H, W, 4) pixels on `region` as the canvas shows the layer: its colour settings, then its
     effects (see compositor.effected), in their training form; then cut back by `crop` (left, top, right, bottom)
     pixels, when `region` was padded for effects that read around them. Straight alpha in and out. `canvas` sets
     what effect sizes are shares of (its short side). The warps are left out: the pixels were drawn at the
-    points they move (see layer_points)."""
+    points they move (see layer_points), or `rgba` is the source of `reads` (see shared_reads) and they
+    are read from it here."""
     if not through(layer):
         return rgba
-    out = effected(rgba, layer, split_effects(layer)[1], Space(region, layer.transform, short_side(canvas)), training=True)
+    resample = None if reads is None else (lambda pre: sample_at(pre, reads["cols"], reads["rows"]))
+    out = effected(rgba, layer, split_effects(layer)[1], Space(region, layer.transform, short_side(canvas)), training=True, resample=resample)
     left, top, right, bottom = crop
     return out[top : out.shape[0] - bottom, left : out.shape[1] - right]
 
@@ -157,7 +189,7 @@ class Trainer:
         self._targets: dict = {}
         self._vgg = None
         self._slice: dict = {}  # what the current slice trains on: document, layer, grid
-        self._grid: tuple | None = None  # (key, layer-space coords, network inputs), kept while the key holds
+        self._grid: tuple | None = None  # (key, layer-space coords, network inputs, shared_reads), kept while the key holds
         self._focus: tuple | None = None  # (key, (region, crop)): the grid fitted to the targets' area
         self._cloud: tuple | None = None  # (key, what scattered points are drawn from and compared with)
         # The patches the last step looked at, for showing: {"step", "zoom", "size", "boxes" (K, 4) in
@@ -736,16 +768,21 @@ class Trainer:
             # the grid itself, so they are built once and kept until one of those changes.
             grid_key = (json.dumps([dataclasses.asdict(layer.net), dataclasses.asdict(layer.transform), [dataclasses.asdict(e) for e in split_effects(layer)[0]]], sort_keys=True, default=str), canvas_grid, aspect)
             if self._grid is None or self._grid[0] != grid_key:
-                flat = layer_points(layer, canvas, region_grid(canvas_grid, ctx.device), canvas_grid).reshape(-1, 2)
+                with torch.no_grad():
+                    reads = shared_reads(layer, canvas, canvas_grid, ctx.device)
+                if reads is None:
+                    flat = layer_points(layer, canvas, region_grid(canvas_grid, ctx.device), canvas_grid).reshape(-1, 2)
+                else:  # only the spots the warps read, once each
+                    flat = to_layer_space(region_grid(reads["source"], ctx.device).reshape(-1, 2)[reads["cells"]], layer.transform)
                 with torch.no_grad():
                     fixed = build_inputs(layer.net, flat, ctx, aspect, px) if spec.coord_noise <= 0 else None
-                self._grid = (grid_key, flat, fixed)
-            _, flat, fixed = self._grid
+                self._grid = (grid_key, flat, fixed, reads)
+            _, flat, fixed, reads = self._grid
             if fixed is None and spec.coord_noise <= 0:  # noise was just turned off
                 with torch.no_grad():
                     fixed = build_inputs(layer.net, flat, ctx, aspect, px)
-                self._grid = (grid_key, flat, fixed)
-            self._look(doc, layer, region, crop, keys, flat if canvas_grid == region else None)
+                self._grid = (grid_key, flat, fixed, reads)
+            self._look(doc, layer, region, crop, keys, flat if canvas_grid == region and reads is None else None)
             z0 = torch.tensor(layer.z, dtype=torch.float32, device=ctx.device)
             with torch.no_grad():
                 weight = render_mask(layer, canvas, region, ctx) if spec.mask_aware else None
@@ -801,7 +838,13 @@ class Trainer:
                     shown = there[..., -1] if cloud["masked"] else None
                     for i, o in enumerate(scattered):
                         values[o.id] = self._loss(o, out, shown, net, target=there[..., 5 * i : 5 * i + 5])
-                rgba = through_effects(made["grid"].reshape(canvas_grid.height, canvas_grid.width, 4), layer, canvas_grid, pad, canvas=canvas) if grid_picture else None
+                rgba = None
+                if grid_picture and reads is not None:  # the read spots into a picture of the whole canvas, read as the canvas reads it
+                    src = reads["source"]
+                    drawn = made["grid"].new_zeros(src.height * src.width, 4).index_copy(0, reads["cells"], made["grid"])
+                    rgba = through_effects(drawn.reshape(src.height, src.width, 4), layer, canvas_grid, pad, canvas=canvas, reads=reads)
+                elif grid_picture:
+                    rgba = through_effects(made["grid"].reshape(canvas_grid.height, canvas_grid.width, 4), layer, canvas_grid, pad, canvas=canvas)
                 for o in this_grid:
                     values[o.id] = self._loss(o, rgba, weight, net)
                 if cut is not None:  # the whole canvas and the close-ups count the same
