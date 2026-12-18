@@ -27,11 +27,18 @@ const ALPHA_CHANNEL = ["A", "url(#net-chk)"] as const;
 
 function band(a: { top: number; h: number }, b: { top: number; h: number }, ax: number, bx: number, key: string) {
   const wires = [];
+  const mx = (ax + bx) / 2;
+  // the same level-in, level-out curve as the weights drawer's links
+  const curve = (y0: number, y1: number) => `C ${mx} ${y0}, ${mx} ${y1}, ${bx} ${y1}`;
   for (let k = 0; k < 4; k++)
-    for (let m = 0; m < 4; m += 2) wires.push(<line key={`${key}-${k}-${m}`} className="net-wire" x1={ax} y1={a.top + (a.h * (k + 0.5)) / 4} x2={bx} y2={b.top + (b.h * (m + 0.5)) / 4} />);
+    for (let m = 0; m < 4; m += 2) {
+      const [y0, y1] = [a.top + (a.h * (k + 0.5)) / 4, b.top + (b.h * (m + 0.5)) / 4];
+      wires.push(<path key={`${key}-${k}-${m}`} className="net-wire net-wire-band" d={`M${ax} ${y0} ${curve(y0, y1)}`} />);
+    }
+  const back = `C ${mx} ${b.top + b.h}, ${mx} ${a.top + a.h}, ${ax} ${a.top + a.h}`;
   return (
     <g key={key}>
-      <polygon className="net-band" points={`${ax},${a.top} ${bx},${b.top} ${bx},${b.top + b.h} ${ax},${a.top + a.h}`} />
+      <path className="net-band" d={`M${ax} ${a.top} ${curve(a.top, b.top)} L${bx} ${b.top + b.h} ${back} Z`} />
       {wires}
     </g>
   );

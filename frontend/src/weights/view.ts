@@ -145,3 +145,29 @@ export function hit(cols: Column[], x: number, y: number): { column: number; ind
   });
   return best;
 }
+
+type Pt = readonly [number, number] | number[];
+
+/** A link's two control points (x1, y1, x2, y2): it leaves and arrives level, like the Network tab's wires. */
+export function wire(a: Pt, b: Pt): [number, number, number, number] {
+  const mx = (a[0] + b[0]) / 2;
+  return [mx, a[1], mx, b[1]];
+}
+
+/** The point at t (0 to 1) along a link's curve. */
+export function wirePoint(a: Pt, b: Pt, t: number): [number, number] {
+  const [c1x, c1y, c2x, c2y] = wire(a, b);
+  const u = 1 - t;
+  const k0 = u * u * u, k1 = 3 * u * u * t, k2 = 3 * u * t * t, k3 = t * t * t;
+  return [k0 * a[0] + k1 * c1x + k2 * c2x + k3 * b[0], k0 * a[1] + k1 * c1y + k2 * c2y + k3 * b[1]];
+}
+
+/** Squared distance from (x, y) to a link's curve, away from its two ends. */
+export function wireDist2(a: Pt, b: Pt, x: number, y: number): number {
+  let best = Infinity;
+  for (let s = 3; s <= 47; s++) {
+    const [px, py] = wirePoint(a, b, s / 50);
+    best = Math.min(best, (px - x) ** 2 + (py - y) ** 2);
+  }
+  return best;
+}

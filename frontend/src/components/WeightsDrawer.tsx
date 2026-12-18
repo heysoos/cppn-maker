@@ -10,7 +10,7 @@ import type { CPPNLayer } from "../protocol";
 import { HoverScope } from "../kit/HoverScope";
 import { helpAttrs } from "../kit/help";
 import { newGestureId, selectedLayer, useApp } from "../state/store";
-import { allParams, columnSizes, inputGroups, neuronLabel, type WeightLayer, type WeightsView } from "../weights/view";
+import { allParams, columnSizes, inputGroups, neuronLabel, wire, wireDist2, type WeightLayer, type WeightsView } from "../weights/view";
 import { allWeights, useWeights } from "../weights/useWeights";
 import { rulerMax } from "../weights/draws";
 import { bandAt, bandNames, bandScales, condense, decodeGrads, difference, gainAt, inkScale, linkShare, neuronShare, percentile, refLabel, smoothShares, spreadLabels, stack, type Grads } from "../weights/live";
@@ -476,7 +476,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
         g.lineWidth = st.width;
         g.beginPath();
         g.moveTo(a[st.j][0], a[st.j][1]);
-        g.lineTo(b[st.i][0], b[st.i][1]);
+        g.bezierCurveTo(...wire(a[st.j], b[st.i]), b[st.i][0], b[st.i][1]);
         g.stroke();
       }
     });
@@ -662,10 +662,7 @@ function Network({ layer, rates, view, mode, grads, focus, setFocus, hover, setH
       if (k.l === 0 && groups && first && first.member(k.i, groups.of[k.j]) !== k.j) continue;
       const a = posOf(k.l, k.j);
       const b = geom.pos[k.l + 1][k.i];
-      const dx = b[0] - a[0];
-      const dy = b[1] - a[1];
-      const t = Math.max(0.06, Math.min(0.94, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
-      const d = (a[0] + t * dx - x) ** 2 + (a[1] + t * dy - y) ** 2;
+      const d = wireDist2(a, b, x, y);
       if (d < bd) [bd, best] = [d, { l: k.l, i: k.i, j: k.j }];
     }
     return best;

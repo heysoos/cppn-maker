@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allParams, barRange, columnSizes, inputGroups, decode, cellAt, cellGrid, hit, layout, neuronLabel, outgoing, topInputs, weight } from "./view";
+import { wire, wireDist2, wirePoint, allParams, barRange, columnSizes, inputGroups, decode, cellAt, cellGrid, hit, layout, neuronLabel, outgoing, topInputs, weight } from "./view";
 
 const b64 = (values: number[]) => {
   const bytes = new Uint8Array(new Float32Array(values).buffer);
@@ -95,5 +95,20 @@ describe("weights view", () => {
     const [col] = layout([512], 100, 200, 10);
     expect(Math.min(...col.ys)).toBeGreaterThanOrEqual(10);
     expect(Math.max(...col.ys)).toBeLessThanOrEqual(190);
+  });
+});
+
+describe("wire", () => {
+  it("leaves and arrives level, crossing the straight line at its middle", () => {
+    const w = wire([0, 0], [100, 40]);
+    expect(w).toEqual([50, 0, 50, 40]);
+    expect(wirePoint([0, 0], [100, 40], 0.5)).toEqual([50, 20]);
+  });
+  it("is near points on the curve and far from points on the straight chord", () => {
+    const a: [number, number] = [0, 0];
+    const b: [number, number] = [100, 100];
+    const [x, y] = wirePoint(a, b, 0.2);
+    expect(wireDist2(a, b, x, y)).toBeLessThan(1);
+    expect(wireDist2(a, b, 20, 20)).toBeGreaterThan(25);
   });
 });
