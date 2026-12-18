@@ -3,6 +3,7 @@
     document.json                    versioned document (deflated)
     weights/<layer_id>.safetensors   one per CPPN layer (stored)
     anchors/<layer_id>.safetensors   a layer's weights from before it was trained, where kept (stored)
+    marks/<kind>/<layer_id>.safetensors  its restore points: "preset" and "trained" weights (stored)
     training/<layer_id>.json         where a layer's training left off: step, loss history, optimiser settings,
                                      and the settings changed during its runs (events)
     training/<layer_id>.safetensors  the optimiser's tensors for it (stored)
@@ -82,6 +83,10 @@ def save_project(
                     anchor = nets.anchor(layer)
                     if anchor is not None:
                         z.writestr(f"anchors/{layer.id}.safetensors", safetensors.torch.save({k: v.contiguous() for k, v in anchor.items()}))
+                    for kind in ("preset", "trained"):
+                        mark = nets.mark(layer, kind)
+                        if mark is not None:
+                            z.writestr(f"marks/{kind}/{layer.id}.safetensors", safetensors.torch.save({k: v.contiguous() for k, v in mark.items()}))
                     training = nets.training(layer)
                     if training is not None:
                         meta, tensors = _pack_training(training)
@@ -144,6 +149,17 @@ def load_project(path: Path, device, workdir: Path) -> tuple[Document, NetRegist
                     nets.set_anchor(layer, reference.state_dict())
                 except Exception:
                     pass  # an original that no longer fits is simply not kept
+            for kind in ("preset", "trained"):
+                name = f"marks/{kind}/{layer.id}.safetensors"
+                if isinstance(layer, CPPNLayer) and name in names:
+                    try:
+                        reference = CPPNNet(layer.net)
+                        reference.load_state_dict(safetensors.torch.load(z.read(name)))
+                        nets.set_mark(layer, kind, reference.state_dict())
+                    except Exception:
+                        pass  # a restore point that no longer fits is simply not kept
+            if isinstance(layer, CPPNLayer) and layer.trained_steps > 0 and f"weights/{layer.id}.safetensors" in names and nets.mark(layer, "trained") is None:
+                nets.set_mark(layer, "trained")  # saved before restore points were kept: its weights are where training left them
             name = f"training/{layer.id}.json"
             if isinstance(layer, CPPNLayer) and name in names:
                 try:

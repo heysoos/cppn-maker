@@ -57,7 +57,7 @@ export type NetworkSpec = {
   init_k?: number;
   seed: number;
 };
-export type InitScheme = "classic" | "normal" | "orthogonal" | "student_t" | "sparse";
+export type InitScheme = "classic" | "normal" | "orthogonal" | "student_t" | "sparse" | "xavier" | "kaiming";
 
 /** The engine's defaults for a new network: what right-click reset goes back to. */
 export const DEFAULT_NET = {
@@ -333,7 +333,7 @@ export type Command =
   | { op: "set_train"; id: string; props: Partial<TrainSpec> }
   | { op: "reseed"; id: string; seed: number }
   | { op: "set_weights"; id: string; layer: number; neuron: number; input?: number; value?: number; weights?: number[]; bias?: number }
-  | { op: "reset_weights"; id: string; to: "start" | "zero" | "original"; layer?: number; neuron?: number; input?: number; bias?: boolean }
+  | { op: "reset_weights"; id: string; to: "seed" | "preset" | "trained" | "start" | "zero" | "original"; layer?: number; neuron?: number; input?: number; bias?: boolean }
   | { op: "set_z"; id: string; z: number[] }
   | { op: "add_paint"; above?: string }
   // with `tip`, dabs of that tip (`flow` per dab, `seed` for its random parts); without, the original line brush (`feather`)
@@ -392,7 +392,7 @@ export type ServerMessage =
   | { type: "error"; message: string; ack?: number }
   | { type: "picked"; purpose: string; req: number | null; path: string | null }
   | { type: "render_none"; layer: string; kind: "layer" | "mask" | "thumb"; req: number }
-  | { type: "variations"; layer: string; mode: "seed" | "z" | "preset"; req: number; items: ({ seed: number; z: number[] } | null)[]; names?: string[] }
+  | { type: "variations"; layer: string; mode: "seed" | "z" | "preset" | "init"; req: number; items: ({ seed: number; z: number[] } | null)[]; names?: string[] }
   | { type: "export_progress"; stage: "image" | "layers"; done: number; total: number }
   | { type: "export_done"; path: string }
   | { type: "export_cancelled" };

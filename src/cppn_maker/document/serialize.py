@@ -34,7 +34,7 @@ SCHEMA_VERSION = 4
 
 ACTIVATIONS = ("tanh", "sine", "mfn")
 FOURIER_MODES = ("classic", "gaussian", "uniform", "grid", "octaves")  # as in net/cppn.py
-INITS = ("classic", "normal", "orthogonal", "student_t", "sparse")  # as in net/cppn.py
+INITS = ("classic", "normal", "orthogonal", "student_t", "sparse", "xavier", "kaiming")  # as in net/cppn.py
 LAYER_ACTIVATIONS = ("none", "tanh", "sin", "cos", "abs", "sigmoid", "gauss", "gabor", "finer")
 OUTPUTS = ("rgb", "mono", "hsv", "rgba")
 MASK_CHANNELS = ("alpha", "luma", "r", "g", "b")

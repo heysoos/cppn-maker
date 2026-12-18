@@ -15,6 +15,75 @@
   stroke-width: 1;
 }
 
+/* One tile per way of drawing: this layer's picture drawn that way, a chart of the spread, the name. */
+.init-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-1);
+  margin: var(--s-1) 0 var(--s-2);
+}
+
+.init-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 3px 4px;
+  background: var(--c-well);
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-1);
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.init-tile:hover {
+  border-color: var(--c-ink-faint);
+  color: var(--c-ink);
+}
+
+.init-tile[data-on] {
+  border-color: var(--c-accent);
+  color: var(--c-ink);
+}
+
+.init-tile canvas,
+.init-preview canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  background: var(--c-well);
+  border-radius: 3px;
+}
+
+.init-tile .init-glyph {
+  width: 40px;
+  height: 16px;
+  color: var(--c-ink-faint);
+}
+
+.init-tile[data-on] .init-glyph {
+  color: var(--c-accent);
+}
+
+/* The pad, and beside it the chosen draw's picture, larger. */
+.init-pad-row {
+  display: flex;
+  gap: var(--s-2);
+  align-items: flex-start;
+}
+
+.init-pad-row .scale-pad {
+  flex: 1;
+  min-width: 0;
+}
+
+.init-preview {
+  width: 128px;
+  margin-top: var(--s-2);
+}
+
 .init-glyph line {
   stroke: var(--c-ink-faint);
 }
@@ -78,19 +147,6 @@
 
 .scale-pad[data-disabled] .scale-pad-area {
   cursor: not-allowed;
-}
-
-.scale-pad-cross {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.scale-pad-cross::before,
-.scale-pad-cross::after {
-  content: "";
-  position: absolute;
-  background: var(--c-line);
 }
 
 .scale-pad-dot {
@@ -224,6 +280,15 @@
   flex-wrap: wrap;
 }
 
+.neuron-head:first-child {
+  flex-wrap: nowrap;
+}
+
+.neuron-head:first-child .neuron-name {
+  flex: 1;
+  text-align: center;
+}
+
 .neuron-name {
   min-width: 0;
   white-space: nowrap;
@@ -231,11 +296,53 @@
   text-overflow: ellipsis;
 }
 
-.neuron-rows {
+/* The picked neuron's bias, then its weights in and out as grids of cells. */
+.neuron-grids {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   padding: var(--s-1) var(--s-2);
+}
+
+.neuron-grid-title,
+.weights-restore-label {
+  color: var(--c-ink-faint);
+  font-size: var(--fs-small);
+}
+
+.neuron-cells {
+  flex-basis: 0;
+  min-height: 18px;
+  overflow: hidden;
+}
+
+.neuron-cells canvas {
+  display: block;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.neuron-readout {
+  padding: 2px var(--s-2) var(--s-1);
+  color: var(--c-ink-dim);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.neuron-none {
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-3);
+  color: var(--c-ink-dim);
+  text-align: center;
+}
+
+.weights-restore {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
 }
 
 .weight-row {
@@ -295,3 +402,4 @@
 .weight-fill[data-sign="neg"] {
   background: var(--c-series-2);
 }
+

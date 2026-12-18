@@ -192,6 +192,22 @@ export const WeightsIcon = () => (
     <path d="M4.300 3.700 11.700 5.300M4.300 8 11.700 5.700M4.300 8l7.400 2.300M4.300 12.300l7.400-1.600" />
   </Icon>
 );
+/** Back to how the seed drew it: a seed with a sprout. */
+export const SeedIcon = () => (
+  <Icon>
+    <path d="M8 14c-2.500 0-4-1.700-4-3.800S6 6.500 8 6.500s4 1.600 4 3.700S10.500 14 8 14z" />
+    <path d="M8 6.500V4M8 4c0-1.500 1.200-2.500 3-2.500 0 1.600-1.200 2.500-3 2.500zM8 4.500C8 3.300 7 2.500 5.500 2.500c0 1.300 1 2 2.500 2" />
+  </Icon>
+);
+/** Back to what a preset loaded: a grid of preset tiles, one picked. */
+export const PresetIcon = () => (
+  <Icon>
+    <rect x="2.500" y="2.500" width="4.500" height="4.500" rx="1" />
+    <rect x="9" y="2.500" width="4.500" height="4.500" rx="1" />
+    <rect x="2.500" y="9" width="4.500" height="4.500" rx="1" />
+    <rect x="9" y="9" width="4.500" height="4.500" rx="1" fill="currentColor" />
+  </Icon>
+);
 /** Close a drawer or panel. */
 export const CloseIcon = () => (
   <Icon>

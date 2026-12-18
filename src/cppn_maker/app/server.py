@@ -48,6 +48,8 @@ from .session import CommandError, Session, apply_net_props, mask_key
 from ..train.losses import vgg_weights_present
 from .worker import BACKGROUND, FAST, RENDER, Worker
 
+INIT_FIELDS = ("init", "init_weight", "init_bias", "init_nu", "init_k")  # what a starting-weights preview may change
+
 TRAIN_SLICE_S = 0.04  # an edit never waits on training longer than about this
 TRAIN_STATUS_EVERY_S = 0.2
 
@@ -459,7 +461,7 @@ class Engine:
     def _variations(self, conn: Connection, msg: dict) -> None:
         layer_id, mode, req = msg["layer"], msg["mode"], msg["req"]
         count, size = int(msg.get("count", 9)), int(msg.get("size", 96))
-        slot = (layer_id, "presets" if mode == "preset" else "variations")
+        slot = (layer_id, mode if mode in ("preset", "init") else "variations")
         self.latest[slot] = req
 
         def job():
@@ -473,22 +475,27 @@ class Engine:
             candidates = []
             # preset mode: the recipes to draw come from the UI, which has merged in what the user
             # locked ({name, net, z?}); without them, every preset as it is stored
-            items = msg.get("items") if mode == "preset" else []
-            if items is None:
+            items = msg.get("items") if mode in ("preset", "init") else []
+            if items is None and mode == "preset":
                 items = [{"name": p["name"], "net": p["net"], "z": p.get("z")} for p in self.presets.list()]
-            items = items[:MAX_PRESET_TILES]
+            items = (items or [])[:MAX_PRESET_TILES]
             names = [str(item.get("name", "")) for item in items]
             for item in items:
                 # this layer's seed (and latent, unless the preset has its own), in the preset's network
                 candidate = copy.deepcopy(layer)
                 candidate.id = f"variation-{secrets.token_hex(4)}"
                 try:
-                    apply_net_props(candidate, {k: v for k, v in item["net"].items() if k in PRESET_FIELDS}, item.get("z"))
+                    if mode == "init":  # the layer as it is, drawn afresh from its seed the way asked
+                        if set(item["net"]) - set(INIT_FIELDS):
+                            raise ValueError("only starting-weight settings")
+                        apply_net_props(candidate, item["net"])
+                    else:
+                        apply_net_props(candidate, {k: v for k, v in item["net"].items() if k in PRESET_FIELDS}, item.get("z"))
                     validate_net(candidate.net, candidate.z)
                 except Exception:
                     candidate = None  # a recipe this version cannot build: its tile stays empty
                 candidates.append(candidate)
-            for _ in range(0 if mode == "preset" else count):
+            for _ in range(0 if mode in ("preset", "init") else count):
                 candidate = copy.deepcopy(layer)
                 if mode == "seed":
                     candidate.id = f"variation-{secrets.token_hex(4)}"
@@ -526,7 +533,7 @@ class Engine:
                     except RenderCancelled:
                         raise
                     except Exception:
-                        if mode != "preset":
+                        if mode not in ("preset", "init"):
                             raise
                         continue  # a saved preset this version cannot build: leave its tile empty
                     head = {"kind": "variation", "layer": layer_id, "req": req, "index": index, "width": region.width, "height": region.height, "final": True}
