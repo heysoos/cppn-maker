@@ -2330,3 +2330,20 @@ input[type="range"]::-moz-range-thumb {
   color: var(--c-ink-faint);
   background: none;
 }
+
+/* a pop-up window's title bar moves it; a double-click puts it back in the middle */
+[data-handle] {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+[data-handle]:active {
+  cursor: grabbing;
+}
+[data-handle] :is(input, textarea) {
+  cursor: text;
+  user-select: text;
+}
+[data-handle] :is(button, label, [role="tab"]) {
+  cursor: pointer;
+}

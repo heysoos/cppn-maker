@@ -8,6 +8,7 @@ import { Button, IconButton, NumberField, Slider } from "../components/controls"
 import { TrashIcon } from "../components/icons";
 import { Choice } from "../kit/Choice";
 import { helpAttrs } from "../kit/help";
+import { useMovable } from "../kit/move";
 import type { CPPNLayer, GradientStop, NetworkSpec } from "../protocol";
 import { newGestureId, useApp } from "../state/store";
 import { lchToRgb, rgbToHex } from "./colour";
@@ -96,6 +97,7 @@ export function PaletteBar({ pal, onOpen }: { pal: Palette; onOpen?: () => void 
 }
 
 export function PaletteWindow({ layer, onClose }: { layer: CPPNLayer; onClose: () => void }) {
+  const win = useMovable("palette");
   const sendCmd = useApp((s) => s.sendCmd);
   const net = layer.net;
   const pal = paletteOf(net);
@@ -159,8 +161,8 @@ export function PaletteWindow({ layer, onClose }: { layer: CPPNLayer; onClose: (
 
   return (
     <div className="scrim" onPointerDown={onScrimDown}>
-      <div className="pw" role="dialog" aria-label="Palette" aria-modal="true">
-        <div className="pw-head">
+      <div className="pw" role="dialog" aria-label="Palette" aria-modal="true" ref={win.ref} style={win.style}>
+        <div className="pw-head" {...win.handle}>
           Palette
           <button type="button" className="pw-x" aria-label="Close" onClick={cancel} {...helpAttrs("Close", "Puts the palette back as it was.", "Esc closes")}>
             ×
