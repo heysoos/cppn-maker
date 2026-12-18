@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { hexToRgb, labToRgb, lchToRgb, rgbToHex, rgbToLab, rgbToLch } from "./colour";
+import { COSINES, cosineFrom, COSINE_DEFAULT, harmonyHues, harmonyStops, HARMONY_DEFAULT, layout, paletteCss, pickedStops, RAMPS, sample } from "./palette";
+
+const close = (a: number[], b: number[], tol = 1e-3) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i], -Math.log10(tol)));
+
+describe("colour", () => {
+  it("goes to OKLab and back", () => {
+    for (const hex of ["#000000", "#ffffff", "#c2410c", "#21918c", "#ff2a6d"]) close(labToRgb(rgbToLab(hexToRgb(hex))), hexToRgb(hex));
+  });
+  it("white is L 1 and grey has no chroma", () => {
+    close(rgbToLab([1, 1, 1]), [1, 0, 0]);
+    expect(rgbToLch([0.5, 0.5, 0.5])[1]).toBeLessThan(1e-4);
+  });
+  it("a colour outside sRGB keeps its hue and lightness", () => {
+    const c = lchToRgb(0.7, 0.4, 150); // far too vivid a green
+    c.forEach((v) => expect(v).toBeGreaterThanOrEqual(0) && expect(v).toBeLessThanOrEqual(1));
+    const [L, , h] = rgbToLch(c);
+    expect(L).toBeCloseTo(0.7, 2);
+    expect(h).toBeCloseTo(150, 0);
+  });
+  it("hex round trips", () => expect(rgbToHex(hexToRgb("#5a0a0a"))).toBe("#5a0a0a"));
+});
+
+describe("sample", () => {
+  const bw = { stops: [[0, "#000000"], [1, "#ffffff"]] as [number, string][], loop: false, space: "rgb" as const };
+  it("mixes between stops and clamps outside", () => {
+    close(sample(bw, 0.25), [0.25, 0.25, 0.25]);
+    close(sample(bw, -3), [0, 0, 0]);
+    close(sample(bw, 7), [1, 1, 1]);
+  });
+  it("loops like the engine: stops squeezed to leave a blend back to the first", () => {
+    expect(layout(bw.stops, true).pos).toEqual([0, 0.5, 1]);
+    const loop = { ...bw, loop: true };
+    close(sample(loop, 0.5), [1, 1, 1]);
+    close(sample(loop, 0.75), [0.5, 0.5, 0.5]);
+    close(sample(loop, 1.25), sample(loop, 0.25));
+    close(sample(loop, -0.25), sample(loop, 0.75));
+  });
+  it("leaves stops alone when they already leave room", () => {
+    expect(layout([[0, "#000000"], [0.5, "#ffffff"]], true).pos).toEqual([0, 0.5, 1]);
+  });
+  it("mixes in OKLab when asked: the middle of black to white is lighter than in RGB", () => {
+    const mid = sample({ ...bw, space: "oklab" }, 0.5)[0];
+    expect(mid).toBeGreaterThan(0.3);
+    expect(mid).toBeLessThan(0.6);
+    expect(Math.abs(mid - 0.5)).toBeGreaterThan(0.01);
+  });
+  it("draws a CSS gradient", () => expect(paletteCss(bw, 2)).toBe("linear-gradient(90deg, #000000 0.0%, #808080 50.0%, #ffffff 100.0%)"));
+});
+
+describe("ways of making stops", () => {
+  it("every preset is valid hex, ascending", () => {
+    for (const p of [...RAMPS, ...COSINES]) {
+      expect(p.stops.length).toBeGreaterThanOrEqual(2);
+      p.stops.forEach(([pos, c], i) => {
+        expect(c).toMatch(/^#[0-9a-f]{6}$/);
+        if (i) expect(pos).toBeGreaterThan(p.stops[i - 1][0]);
+      });
+    }
+  });
+  it("cosine palettes join up when they loop", () => {
+    for (const p of COSINES) {
+      const s = { stops: p.stops, loop: true, space: "rgb" as const };
+      close(sample(s, 0.9999), sample(s, 0), 0.1);
+    }
+    expect(cosineFrom(COSINE_DEFAULT).length).toBeGreaterThanOrEqual(8);
+  });
+  it("harmony hues", () => {
+    expect(harmonyHues("opposite", 30, 30)).toEqual([30, 210]);
+    expect(harmonyHues("neighbours", 10, 30)).toEqual([340, 10, 40]);
+    expect(harmonyHues("split", 0, 30)).toEqual([0, 150, 210]);
+    expect(harmonyHues("square", 0, 0)).toHaveLength(4);
+  });
+  it("harmony stops: a dark start and light end unless looping", () => {
+    const s = harmonyStops(HARMONY_DEFAULT, false);
+    expect(s).toHaveLength(4);
+    expect(s[0][0]).toBe(0);
+    expect(s[3][0]).toBe(1);
+    expect(rgbToLab(hexToRgb(s[0][1]))[0]).toBeLessThan(rgbToLab(hexToRgb(s[3][1]))[0]);
+    const l = harmonyStops(HARMONY_DEFAULT, true);
+    expect(l).toHaveLength(2);
+    expect(l[1][0]).toBe(0.5);
+  });
+  it("picked colours go dark to light", () => {
+    expect(pickedStops(["#ffffff", "#000000", "#808080"]).map((s) => s[1])).toEqual(["#000000", "#808080", "#ffffff"]);
+    expect(pickedStops(["#123456"])).toEqual([[0, "#123456"], [1, "#123456"]]);
+  });
+});
