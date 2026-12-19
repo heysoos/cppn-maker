@@ -37,7 +37,7 @@ bar, the tools, dialogs) the same text shows as a tooltip.
 - Shift- or Ctrl-click selects several; moving, scaling, rotating and layer settings apply to all of them.
 - Drag down the eye or target column to switch many layers at once.
 - Right-click a layer for masks and clipping. A clipped layer shows only where the layer below it does.
-- A mask is **Made from** an image, another layer, or the layer itself (Layer tab, Mask), read through its **Alpha**, **Light**, **R**, **G** or **B**. A layer's mask stays live: a CPPN source follows its network as it trains. Painting on such a mask turns it into pixels first; undo brings the link back.
+- A mask's **Source** (Layer tab, Mask) is a row of tiles: **None**, **Image**, **Paint** (switches on the mask brush) or **Layer** (another layer or this one, picked from a row of chips), read through its **Alpha**, **Light**, **R**, **G** or **B**. A layer's mask stays live: a CPPN source follows its network as it trains. Painting on such a mask turns it into pixels first; undo brings the link back.
 - CPPN and imported image layers are live: their pixels come from their settings, so the brush paints only their mask. **Rasterize** (right-click, or the brush bar when Pixels is picked) turns one into pixels you can paint, looking the same; undo brings the live layer back. **+ Layer above** paints on a new layer instead.
 - What the brush paints follows the thumbnails: click a layer's picture to paint its pixels, its mask thumbnail to paint the mask (the one painted is outlined). Alt-click the mask thumbnail to see the mask alone; the overlay shows it in red over the artwork. B on a live layer paints its mask.
 - A target layer is left out of the artwork and the export; it is what other layers train toward.
@@ -83,12 +83,12 @@ The tab keeps the network diagram on top and shows one section at a time, picked
 - The chip in the section's header says where the weights stand (Seed, Preset, Trained, Edited,
   Training); the icons beside it put them back to the seed, the preset or where training stopped.
 - **Show weights** opens a drawer under the canvas with the whole network: **Weights** (red above
-  zero, blue below), **Δ Change** (how far each has moved; green and purple) and **∇ Gradients**
+  zero, blue below), **Change** (how far each has moved; green and purple) and **Gradients**
   (how hard training pushes each; ochre and teal). The colours are colourblind-safe and fade out
   near zero. Under the histogram and the gradient share, a trace plots the change or the push
   against the training step, for whatever you point at, or the whole network. Drag a neuron to scale its weights (below zero flips them); click it to edit its
   weights and bias one by one; right-click restores. Editing weights stops a running training.
-- **Learning rates**: in ∇ Gradients, drag up or down (or scroll) on a column, a neuron, or one of
+- **Learning rates**: in Gradients, drag up or down (or scroll) on a column, a neuron, or one of
   a picked neuron's links to set its rate relative to the layer's. Alt-click freezes it,
   right-click resets it. Pink is faster, violet slower, grey hatched frozen. The Train tab's
   Learning section has **Learning rates** (opens this view), **Reset rates** and an **N custom**
@@ -105,7 +105,7 @@ Start, the loss chart and **Run** stay on top; the rail at the left picks **Goal
 - A layer with **Alpha** on (any colour model) becomes opaque where its target is. **Outside target** sets what its alpha is trained to elsewhere: Ignore (unconstrained), Transparent, or Feathered (a fade around the target's outline, with a width and an edge shift). **Vignette** fades toward the canvas edges: transparency on an RGBA layer, otherwise brightness. Its **Channels** row can put it on any of them, a plain black-and-white vignette or one on red, green or blue.
 - **Keep the original**: hold on to the layer's look from before training, by style, by weights, or both.
   Update replaces the kept original with the layer as it is now.
-- **Look at** (under Sampling) chooses where a step compares the layer with its targets. Canvas is an even grid and the default. Target fits that grid to the part the image goals cover, so a cut-out is seen more closely. Scattered draws new points every step where the goals ask for something, so the layer also learns the target between the grid's pixels; Emphasis on detail sends more points to edges and texture, and Points per step trades speed against a noisier loss (a slider that ends at what fits in video memory with the layer's network; Same as the grid follows the even grid's count). Goals that compare whole pictures (structure, style, spectrum, layout) always use the grid. Patches looks at the whole canvas on the grid and, every step, at a few close-up squares cut where the image goals have detail; every image goal is compared on them too, structure and layout included. A step's patches never overlap. Smallest patch and Largest patch set how much of the canvas they cover, and each patch picks a size in between; Patch resolution is the pixels every patch is drawn at, so a smaller patch looks closer. The patches are shown under the Sampling picture: each one's target and, while the layer trains, what the layer makes there. The yellow **+** at the end of the strip draws a patch of your own: outline any shape on the Sampling picture (Esc cancels). Every step looks at it, and only inside it counts; drawn patches are outlined in yellow, come first in the strip, and each has a × to remove it, with **Clear** for all. **Whole canvas** (on by default) keeps the even grid in every step; off, only the patches count.
+- **Area** (under Sampling) chooses where a step compares the layer with its targets. Canvas is an even grid and the default. Target fits that grid to the part the image goals cover, so a cut-out is seen more closely. Scattered draws new points every step where the goals ask for something, so the layer also learns the target between the grid's pixels; Emphasis on detail sends more points to edges and texture, and Points per step trades speed against a noisier loss (a slider that ends at what fits in video memory with the layer's network; Same as the grid follows the even grid's count). Goals that compare whole pictures (structure, style, spectrum, layout) always use the grid. Patches looks at the whole canvas on the grid and, every step, at a few close-up squares cut where the image goals have detail; every image goal is compared on them too, structure and layout included. A step's patches never overlap. Smallest patch and Largest patch set how much of the canvas they cover, and each patch picks a size in between; Patch resolution is the pixels every patch is drawn at, so a smaller patch looks closer. The patches are shown under the Sampling picture: each one's target and, while the layer trains, what the layer makes there. The yellow **+** at the end of the strip draws a patch of your own: outline any shape on the Sampling picture (Esc cancels). Every step looks at it, and only inside it counts; drawn patches are outlined in yellow, come first in the strip, and each has a × to remove it, with **Clear** for all. **Whole canvas** (on by default) keeps the even grid in every step; off, only the patches count.
 - Settings can be changed while training runs. Each run is one undo step. So can the network's latent scale, input scale, activations and output colours: the picture jumps, and training then pulls it back toward its goals. Changing the network's shape, inputs or latent size ends the run but keeps the trained weights that fit: new neurons and inputs start silent, and a layer added at the end starts as a pass-through. A new seed, activation, frequency or starting-weight setting rerolls a trained layer, after asking.
 - A heavy step (many points or patches, a high resolution, a large network) that does not fit in the free video memory is worked through in chunks instead of stopping or crawling. Between chunks the canvas can redraw, and an edit makes the step give way. A step that fits is taken whole, which is fastest.
 - An image goal's **Errors and scales** fold: **Absolute** errors keep edges sharper than **Squared**; **Scales** also compares blurred copies, so the layout counts more.
@@ -184,6 +184,15 @@ any time.
 - A paragraph box never loses text: a **+** on its corner means lines are hidden, and double-clicking a handle fits the box to the text.
 - The box handles reshape the box and the text reflows (Shift keeps proportions, Alt resizes from the centre). Ctrl+drag, the Scale tool or the transform box scale the whole layer instead, and the size shows in pt.
 - **Convert to point / paragraph text** is in the Type section and the layer's right-click menu; nothing moves.
+- Editing: Shift or Ctrl with the arrows, Home/End and Ctrl+A select; double-click selects a word,
+  triple-click a line; copy and paste are plain text. Ctrl+Enter, Esc or a click outside commits;
+  Esc on a new, empty layer removes it. Double-click the text with the Move tool, or its **T**
+  thumbnail, to edit it again.
+- The font picker searches, shows each name in its own font, lists recent fonts first, and the
+  arrows preview fonts live. **More** holds H/V scale, Baseline, Stroke position, Kerning and All
+  caps. Size is in pt at the document's dpi; one style per layer.
+- The layer is named after its text until you rename it. The brush paints on a new layer above
+  text; **Rasterize** turns it into pixels.
 
 ## Tools and shortcuts
 

@@ -54,6 +54,7 @@ On macOS and Linux the program is `.venv/bin/cppn-maker` instead. Add a project 
 | `train` `layer` `steps?` `seconds?` | Train toward the layer's objectives for that many more steps, carrying on from where the layer's training stopped, then stop. One undo step. |
 | `undo`, `redo` | Step through history. |
 | `import_image` `path` | Bring in an image; returns its asset id. |
+| `list_fonts` `query?` | Installed font families and their styles, for `add_text` and `set_text`. |
 | `save_project` `path` `overwrite?` | Write a `.cppn` file. |
 | `export` `path` `width?` `format?` `supersample?` `overwrite?` | Write `png8`, `tiff16` or `bigtiff16` at any size. |
 
@@ -79,6 +80,8 @@ Speed on an RTX 3080 laptop: a 512 px render takes about 20 ms, a sheet of eight
 | `add_cppn` | `preset?` (a shape preset), `seed?`, `id?` (name the new layer, so later commands in a batch can refer to it) |
 | `add_image` | `asset`, `id?` (as for `add_cppn`) |
 | `add_paint` | `above?`, `id?` |
+| `add_text` | `props`, `transform?`, `above?`, `id?` (as for `add_cppn`). `props` as for `set_text`; the layer's name follows its text until renamed |
+| `set_text` | `id`, `props`: `text`, `font` (a family from `list_fonts`), `style`, `size` (pt at the document's dpi), `leading` (pt; null = auto, 120% of size), `tracking` (1/1000 em), `kerning`, `align` (`left`, `center`, `right`, `justify`), `color`, `stroke_color`, `stroke_width` (canvas px), `stroke_position` (`outside`, `center`, `inside`), `hscale`, `vscale`, `baseline` (pt), `caps`, `box` (null for point text, or [width, height] in pt for a paragraph that wraps; lines that don't fit are kept and draw again when the box grows). One style per layer. Scaling through `set_layer` `transform.scale` stays in the transform; only the app bakes it into the size. `rasterize_layer` turns text into pixels |
 | `duplicate_layer`, `remove_layer` | `id` |
 | `rasterize_layer` | `id`: a CPPN layer or imported image becomes pixels at the canvas's full resolution, looking the same, ready to paint. Keeps name, blend, opacity, effects, mask and target. Stops training on it |
 | `apply_effects` | `id`: bake the layer's active effects into pixels at the canvas's full resolution (like `rasterize_layer`), then clear them. Keeps name, blend, opacity, clip, mask and target. Fails when there are no effects switched on. Stops training on it |

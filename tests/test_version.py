@@ -47,10 +47,11 @@ def test_the_changelog_describes_this_version():
 UI_ONLY_COMMANDS = {"paste_layers"}
 
 
-def test_every_command_is_in_the_mcp_reference():
-    import re
+def test_every_command_and_tool_is_in_the_mcp_reference():
+    from cppn_maker.app.session import Session
+    from cppn_maker.mcp.studio import TOOLS
 
-    session = (ROOT / "src" / "cppn_maker" / "app" / "session.py").read_text(encoding="utf-8")
     reference = (ROOT / "docs" / "mcp.md").read_text(encoding="utf-8")
-    ops = set(re.findall(r"def _op_(\w+)", session)) - UI_ONLY_COMMANDS
-    assert sorted(op for op in ops if f"`{op}`" not in reference) == []
+    ops = {name[len("_op_"):] for name in dir(Session) if name.startswith("_op_")} - UI_ONLY_COMMANDS
+    tools = {tool["name"] for tool in TOOLS}
+    assert sorted(name for name in ops | tools if f"`{name}`" not in reference) == []
